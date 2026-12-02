@@ -1,0 +1,7 @@
+{
+  "name": "health-care",
+  "private": true,
+  "scripts": {
+    "dev": "node scripts/dev.js"
+  }
+}
