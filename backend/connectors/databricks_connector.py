@@ -15,7 +15,7 @@ from db.postgres_connector import PostgresConnector
 class DatabricksConnector:
     """
     Unified Database Connector for Healthcare Lakehouse APIs.
-    Operates natively against PostgreSQL (host: rivesca.eu.db.rivestack.io),
+    Operates natively against PostgreSQL (host from POSTGRES_HOST),
     providing high-performance, resilient data access for all clinical views,
     Gold schemas, Bronze tables, and LLM discharge summarization agents.
     """

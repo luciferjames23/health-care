@@ -53,11 +53,11 @@ try:
     DEFAULT_USER = Config.POSTGRES_USER
     DEFAULT_PASSWORD = Config.POSTGRES_PASSWORD
 except Exception:
-    DEFAULT_HOST = "rivesca.eu.db.rivestack.io"
+    DEFAULT_HOST = "localhost"
     DEFAULT_PORT = "5432"
-    DEFAULT_NAME = "rv_pbpkghvg"
-    DEFAULT_USER = "rv_pbpkghvg"
-    DEFAULT_PASSWORD = "d_3zzwU0qzrtkujXG6YVBGlXGx9-kxp05cfBMiHqQ48="
+    DEFAULT_NAME = ""
+    DEFAULT_USER = ""
+    DEFAULT_PASSWORD = ""
 
 # Database Config Defaults linked to our shared PostgreSQL Lakehouse
 DB_HOST = os.getenv("DATABASE_HOST", os.getenv("POSTGRES_HOST", DEFAULT_HOST))
@@ -142,6 +142,20 @@ class _PooledConnection:
                 pass
 
 
+def _connect_kwargs(dbname):
+    return dict(
+        host=DB_HOST,
+        port=DB_PORT,
+        database=dbname,
+        user=DB_USER,
+        password=DB_PASSWORD,
+        sslmode="prefer" if _is_local_host(DB_HOST) else "require",
+        connect_timeout=5,
+        client_encoding="utf-8",
+        options="-c client_encoding=UTF8 -c statement_timeout=30000",
+    )
+
+
 def _get_pool(database_name=None):
     """Lazily initializes and returns the ThreadedConnectionPool singleton."""
     global _connection_pool
@@ -151,33 +165,16 @@ def _get_pool(database_name=None):
     with _pool_lock:
         if _connection_pool is not None:
             return _connection_pool
-        hosts_to_try = [DB_HOST]
-        if DB_HOST != "rivesca.eu.db.rivestack.io":
-            hosts_to_try.append("rivesca.eu.db.rivestack.io")
-
-        for h in hosts_to_try:
-            try:
-                user = "rv_pbpkghvg" if h == "rivesca.eu.db.rivestack.io" else DB_USER
-                password = "d_3zzwU0qzrtkujXG6YVBGlXGx9-kxp05cfBMiHqQ48=" if h == "rivesca.eu.db.rivestack.io" else DB_PASSWORD
-                dbname = "rv_pbpkghvg" if h == "rivesca.eu.db.rivestack.io" else dbname
-                _connection_pool = psycopg2.pool.ThreadedConnectionPool(
-                    minconn=_POOL_MIN,
-                    maxconn=_POOL_MAX,
-                    host=h,
-                    port=DB_PORT,
-                    database=dbname,
-                    user=user,
-                    password=password,
-                    sslmode="prefer" if _is_local_host(h) else "require",
-                    connect_timeout=5,
-                    client_encoding="utf-8",
-                    options="-c client_encoding=UTF8 -c statement_timeout=30000",
-                )
-                print(f"[PERF] Shared PostgreSQL connection pool initialized on {h} (min={_POOL_MIN}, max={_POOL_MAX})")
-                break
-            except Exception as exc:
-                print(f"[PERF] Connection pool init warning on {h}: {exc}")
-                _connection_pool = None
+        try:
+            _connection_pool = psycopg2.pool.ThreadedConnectionPool(
+                minconn=_POOL_MIN,
+                maxconn=_POOL_MAX,
+                **_connect_kwargs(dbname),
+            )
+            print(f"[PERF] Shared PostgreSQL connection pool initialized on {DB_HOST} (min={_POOL_MIN}, max={_POOL_MAX})")
+        except Exception as exc:
+            print(f"[PERF] Connection pool init warning on {DB_HOST}: {exc}")
+            _connection_pool = None
 
         return _connection_pool
 
@@ -200,33 +197,8 @@ def get_db_connection(database_name=None):
     except Exception:
         pass
 
-    # Direct connection fallback with host loop
-    hosts_to_try = [DB_HOST]
-    if DB_HOST != "rivesca.eu.db.rivestack.io":
-        hosts_to_try.append("rivesca.eu.db.rivestack.io")
-
-    last_exc = None
-    for h in hosts_to_try:
-        try:
-            user = "rv_pbpkghvg" if h == "rivesca.eu.db.rivestack.io" else DB_USER
-            password = "d_3zzwU0qzrtkujXG6YVBGlXGx9-kxp05cfBMiHqQ48=" if h == "rivesca.eu.db.rivestack.io" else DB_PASSWORD
-            target_db = "rv_pbpkghvg" if h == "rivesca.eu.db.rivestack.io" else dbname
-            return psycopg2.connect(
-                host=h,
-                port=DB_PORT,
-                database=target_db,
-                user=user,
-                password=password,
-                sslmode="prefer" if _is_local_host(h) else "require",
-                connect_timeout=5,
-                client_encoding="utf-8",
-                    options="-c client_encoding=UTF8 -c statement_timeout=30000",
-            )
-        except Exception as e:
-            last_exc = e
-
-    if last_exc:
-        raise last_exc
+    # Direct connection fallback when the pool is unavailable or exhausted
+    return psycopg2.connect(**_connect_kwargs(dbname))
 
 
 def get_db_connection_string(database_name=None):

@@ -16,6 +16,7 @@ FastAPI Router for Administration Domain Modules (Live PostgreSQL Database):
 from typing import Optional, List, Dict, Any
 from datetime import datetime
 import logging
+import os
 from fastapi import APIRouter, HTTPException, Query
 from db_config import get_db_connection
 import psycopg2.extras
@@ -61,7 +62,7 @@ def get_integration_architecture():
                 "fallback": "Connection pool with direct SSL fallback",
                 "health": "Healthy",
                 "records": f"{pat_cnt:,} Patients · {rx_cnt:,} Rx",
-                "endpoint": "rivesca.eu.db.rivestack.io:5432"
+                "endpoint": f"{os.getenv('POSTGRES_HOST', 'localhost')}:{os.getenv('POSTGRES_PORT', '5432')}"
             },
             {
                 "component": "HMS (Hospital Management Core)",

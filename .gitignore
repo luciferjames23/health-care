@@ -245,3 +245,14 @@ chrome_shot_profile/
 .DS_Store
 Thumbs.db
 
+
+# Local-only artefacts (docs drafts, demo media, render output)
+*.docx
+*.pptx
+*.mp4
+*.mp3
+*.wav
+.video-tools/
+tmp/
+docs/
+backend/venv/

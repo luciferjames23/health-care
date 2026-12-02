@@ -1,6 +1,6 @@
 """
 Database connector and queries for Hospital Radiology AI.
-Connects directly to the PostgreSQL Lakehouse database (rv_pbpkghvg).
+Connects directly to the PostgreSQL Lakehouse database configured via POSTGRES_* env vars.
 """
 import logging
 from typing import Any, Dict, List, Optional

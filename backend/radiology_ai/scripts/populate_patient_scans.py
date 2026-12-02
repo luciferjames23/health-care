@@ -1,6 +1,6 @@
 """
 Script to:
-1. Connect to PostgreSQL (rv_pbpkghvg) using radiology_ai.db credentials.
+1. Connect to PostgreSQL using radiology_ai.db credentials.
 2. Initialize the 'radiology_scan' table if not exists.
 3. Fetch currently admitted patients from admissions table (discharge_status = 'Admitted').
 4. Randomly map each unique scan case in Patient_id.xlsx to a currently admitted patient_id.
