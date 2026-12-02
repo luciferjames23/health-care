@@ -60,7 +60,7 @@ DEPARTMENT_SYMPTOM_MAP = {
         "eczema", "psoriasis", "itching", "itchying", "skin itching", "scalp", "itchy", "skin is itchy", "my skin is itchy", "itchy skin"
     ],
     "General Medicine": [
-        "fever", "fevr", "fevar", "feveer", "feverr", "fevereee", "high fever", "high temperature", "running a temperature", "running temperature", "temperature", "feverish", "cold", "cld", "cough", "couggh", "flu", "viral fever", "corona", "corona virus", "covid", "covid 19", "covid-19", "viral",
+        "fever", "fevr", "fevar", "feveer", "feverr", "fevereee", "high fever", "high temperature", "running a temperature", "running temperature", "temperature", "feverish", "cold", "cld", "cough", "couggh", "flu", "influenza", "viral fever", "corona", "corona virus", "covid", "covid 19", "covid-19", "viral",
         "general weakness", "body pain", "body ache", "fatigue", "vomiting", "stomach", "stomach pain", "stomach ache",
         "diarrhea", "headache", "hedache", "migraine",
         "nausea", "dizziness"
@@ -235,6 +235,18 @@ SPECIALIST_MAP = {
 }
 
 
+def _symptom_in_text(symptom: str, text: str) -> bool:
+    """
+    Matches a symptom keyword at the start of a word, so it never fires inside an
+    unrelated word ("back" in "feedback", "skin" in "asking", "ear" in "year").
+    Compound forms still match ("backache", "breathless", "coughing").
+    Keywords of 3 letters or fewer must be whole words (plurals allowed), because as
+    prefixes they collide with common words ("ear" -> "earliest", "kid" -> "kidney").
+    """
+    tail = r"(?:s|es)?(?![a-z0-9])" if len(symptom) <= 3 else ""
+    return re.search(r"(?<![a-z0-9])" + re.escape(symptom) + tail, text) is not None
+
+
 def map_symptom_to_department(message_text: str, is_child: bool = False) -> Tuple[Optional[str], Optional[str], List[str]]:
     """
     Maps natural language text to a canonical DB department, medical reason, and symptoms list.
@@ -269,7 +281,7 @@ def map_symptom_to_department(message_text: str, is_child: bool = False) -> Tupl
     if not mapped_department:
         # Check Dermatology FIRST (hair, skin, scalp)
         for sym in DEPARTMENT_SYMPTOM_MAP["Dermatology"]:
-            if sym in msg_lower:
+            if _symptom_in_text(sym, msg_lower):
                 found_symptoms.append(sym)
                 if not mapped_department:
                     mapped_department = "Dermatology"
@@ -281,7 +293,7 @@ def map_symptom_to_department(message_text: str, is_child: bool = False) -> Tupl
         for dept in SPECIFIC_DEPTS:
             sym_list = DEPARTMENT_SYMPTOM_MAP.get(dept, [])
             for sym in sym_list:
-                if sym in msg_lower:
+                if _symptom_in_text(sym, msg_lower):
                     found_symptoms.append(sym)
                     if not mapped_department:
                         mapped_department = dept
@@ -456,6 +468,8 @@ def route_patient_message(message_text: str, current_state: Optional[dict] = Non
         router_intent = "PATIENT_REGISTRATION"
     elif raw_intent == "PATIENT_DETAILS_UPDATE":
         router_intent = "PATIENT_DETAILS_UPDATE"
+    elif raw_intent == "FEEDBACK":
+        router_intent = "FEEDBACK"
 
     # Context Retention Rule: If in active BOOK_APPOINTMENT flow and patient provides symptom/date/time
     curr_intent = current_state.get("intent")

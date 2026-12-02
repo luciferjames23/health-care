@@ -26,6 +26,8 @@ import agent.patient_identification_service as patient_id_service
 import agent.response_validator as response_validator
 import agent.grounding_validator as grounding_validator
 import agent.conversation_stages as conversation_stages
+import agent.reason_for_visit as reason_for_visit
+import services.appointment_payments as appointment_payments
 import agent.feedback_agent as feedback_agent
 from utils.phone_utils import get_phone_query_condition, get_phone_query_params, normalize_phone, extract_whatsapp_number, to_canonical_e164, parse_and_normalize_phone
 import utils.cache_service as cache_service
@@ -792,9 +794,17 @@ def fetch_patient_appointments(patient_id: int = None, whatsapp_number: str = No
 _DOCTOR_CACHE = {}
 
 def resolve_doctor_details(doctor_id: int) -> dict:
-    """Helper to query doctor name, department, and profile details from the database (cached in memory)."""
+    """
+    Helper to query doctor name, department, and profile details from the database.
+    The profile is cached in memory; the consultation fee is always read fresh because it
+    drives payment amounts and reschedule refunds/balances.
+    """
     if doctor_id in _DOCTOR_CACHE:
-        return _DOCTOR_CACHE[doctor_id]
+        cached = dict(_DOCTOR_CACHE[doctor_id])
+        current_fee = appointment_payments.get_doctor_fee(doctor_id)
+        if current_fee is not None:
+            cached["consultation_fee"] = float(current_fee)
+        return cached
 
     conn = db_config.get_db_connection()
     cur = conn.cursor()
@@ -1816,6 +1826,42 @@ def handle_unknown_patient_identification_flow(
     }
 
 
+def resolve_reason_for_visit(llm_route: Optional[dict], message_text: Optional[str] = None) -> Optional[str]:
+    """
+    Concise "Reason for Visit" for this turn: the router's extracted reason (LLM structured
+    medical_reason, or rule-based symptoms when the LLM is unavailable); otherwise the
+    patient's own words only when they already form a short complaint (e.g. "knee pain").
+    Never returns a full sentence; returns None so callers keep their existing default.
+    """
+    route = llm_route or {}
+    return (
+        reason_for_visit.clean_reason_for_visit(route.get("medical_reason"))
+        or reason_for_visit.clean_reason_for_visit(route.get("symptoms"))
+        or reason_for_visit.clean_reason_for_visit(message_text)
+    )
+
+
+def discard_pending_booking(state: dict) -> tuple:
+    """
+    Abandons the appointment draft awaiting confirmation (Cancel on the confirmation card)
+    and releases the conversation from the confirmation stage.
+    Returns (response_text, interactive_buttons).
+    """
+    state["confirmation_pending"] = False
+    state["confirmation_details"] = {}
+    state["intent"] = "GREETING"
+    if state.get("conversation_state") == "CONFIRMATION_PENDING":
+        state["conversation_state"] = "ACTIVE"
+    if state.get("booking_stage") == conversation_stages.Stage.AWAITING_CONFIRMATION.value:
+        state["booking_stage"] = None
+    buttons = [
+        {"id": "btn_book_appt", "title": "Book Appointment"},
+        {"id": "btn_hosp_info", "title": "Hospital Information"}
+    ]
+    state["interactive_buttons"] = buttons
+    return "Appointment booking cancelled. How else can I help you today?", buttons
+
+
 def ensure_patient_selected(conversation_code: str, state: dict, current_lang: str, action_intent: str) -> tuple:
     """
     Validates patient selection for multi-patient WhatsApp contact numbers.
@@ -2540,69 +2586,22 @@ def is_appointment_already_paid(state: dict, appointment_id_val=None, booking_id
 
 def get_appointment_paid_amount(booking_id: str = None, appt_db_id: int = None, state: dict = None) -> float:
     """
-    Retrieves net valid payment amount for an appointment from the DB (total payments minus total refunds).
+    Net amount actually paid for an appointment (payments received minus refunds).
+    Delegates to services.appointment_payments, the single source of truth.
     """
     if not booking_id and not appt_db_id and state:
         booking_id = state.get("modifying_booking_id") or state.get("booking_id") or state.get("selected_booking_id")
-
-    conn = db_config.get_db_connection()
-    cur = conn.cursor()
-    total_paid = 0.0
-    total_refunded = 0.0
-    try:
-        if appt_db_id:
-            cur.execute("""
-                SELECT COALESCE(SUM(amount), 0.0) FROM payments
-                WHERE appointment_id = %s AND UPPER(payment_status) IN ('SUCCESS', 'PAID', 'COMPLETED');
-            """, (appt_db_id,))
-            r = cur.fetchone()
-            if r and r[0] is not None:
-                total_paid = float(r[0])
-
-            cur.execute("""
-                SELECT COALESCE(SUM(refund_amount), 0.0) FROM refunds
-                WHERE appointment_id = %s AND UPPER(status) IN ('SUCCESS', 'COMPLETED');
-            """, (appt_db_id,))
-            rf = cur.fetchone()
-            if rf and rf[0] is not None:
-                total_refunded = float(rf[0])
-
-        elif booking_id:
-            cur.execute("""
-                SELECT COALESCE(SUM(p.amount), 0.0), a.id
-                FROM appointments a
-                LEFT JOIN payments p ON p.appointment_id = a.id AND UPPER(p.payment_status) IN ('SUCCESS', 'PAID', 'COMPLETED')
-                WHERE (a.booking_id = %s OR CAST(a.id AS VARCHAR) = %s)
-                GROUP BY a.id;
-            """, (str(booking_id), str(booking_id)))
-            r = cur.fetchone()
-            if r:
-                total_paid = float(r[0]) if r[0] is not None else 0.0
-                a_id = r[1]
-                if a_id:
-                    cur.execute("""
-                        SELECT COALESCE(SUM(refund_amount), 0.0) FROM refunds
-                        WHERE appointment_id = %s AND UPPER(status) IN ('SUCCESS', 'COMPLETED');
-                    """, (a_id,))
-                    rf = cur.fetchone()
-                    if rf and rf[0] is not None:
-                        total_refunded = float(rf[0])
-    except Exception as e:
-        print(f"[GET_PAID_AMT_ERR] Error fetching paid amount from DB: {e}")
-    finally:
-        cur.close()
-        conn.close()
-
-    net_amount = max(0.0, total_paid - total_refunded)
-    return net_amount
+    if not appt_db_id and booking_id:
+        appt_db_id = appointment_payments.resolve_appointment_db_id(booking_id)
+    return float(appointment_payments.get_appointment_amount_paid(appt_db_id))
 
 
 def calculate_appointment_balance(booking_id: str = None, doctor_id: int = None, state: dict = None) -> tuple:
     """
-    Computes business calculation for balance due:
-    new_total_fee = consultation fee of new doctor
-    amount_already_paid = SUM of valid successful payments from DB for this appointment
-    balance_due = MAX(new_total_fee - amount_already_paid, 0.0)
+    Fee difference when an appointment moves to `doctor_id`:
+    new_total_fee = consultation fee of the new doctor
+    amount_already_paid = net amount paid for THIS appointment (single source of truth)
+    balance_due = additional amount to collect (0 when the new fee is not higher)
 
     Returns tuple (new_total_fee: float, amount_already_paid: float, balance_due: float)
     """
@@ -2611,7 +2610,7 @@ def calculate_appointment_balance(booking_id: str = None, doctor_id: int = None,
 
     doc_info = resolve_doctor_details(doctor_id) if doctor_id else None
     if doc_info and doc_info.get("consultation_fee"):
-        new_total_fee = float(doc_info["consultation_fee"])
+        new_total_fee = doc_info["consultation_fee"]
     else:
         new_total_fee = 800.0
 
@@ -2620,10 +2619,10 @@ def calculate_appointment_balance(booking_id: str = None, doctor_id: int = None,
     if target_b_id:
         amount_already_paid = get_appointment_paid_amount(booking_id=target_b_id, state=state)
     elif state and state.get("original_paid_amount") is not None:
-        amount_already_paid = float(state.get("original_paid_amount") or 0.0)
+        amount_already_paid = state.get("original_paid_amount") or 0.0
 
-    balance_due = max(new_total_fee - amount_already_paid, 0.0)
-    return new_total_fee, amount_already_paid, balance_due
+    settlement = appointment_payments.compute_reschedule_settlement(amount_already_paid, new_total_fee)
+    return float(settlement["new_fee"]), float(settlement["amount_paid"]), float(settlement["additional_due"])
 
 
 def get_or_create_patient_bill(patient_id: int, bill_number: str = "INV-2026-8841", default_amount: float = 4850.0) -> tuple:
@@ -2667,34 +2666,12 @@ def get_or_create_patient_bill(patient_id: int, bill_number: str = "INV-2026-884
 
 def calculate_bill_payments(bill_id: int, patient_id: int = None) -> float:
     """
-    Retrieves net valid payments for a hospital bill (total payments minus total refunds).
+    Net valid payments for a hospital bill (payments received minus refunds).
+    Delegates to services.appointment_payments, the single source of truth.
     """
     if not bill_id:
         return 0.0
-    conn = db_config.get_db_connection()
-    cur = conn.cursor()
-    try:
-        cur.execute("""
-            SELECT COALESCE(SUM(amount), 0.0) FROM payments
-            WHERE bill_id = %s AND UPPER(payment_status) IN ('SUCCESS', 'PAID', 'COMPLETED');
-        """, (bill_id,))
-        r = cur.fetchone()
-        paid = float(r[0]) if r and r[0] is not None else 0.0
-
-        cur.execute("""
-            SELECT COALESCE(SUM(refund_amount), 0.0) FROM refunds
-            WHERE bill_id = %s AND UPPER(status) IN ('SUCCESS', 'COMPLETED');
-        """, (bill_id,))
-        rf = cur.fetchone()
-        refunded = float(rf[0]) if rf and rf[0] is not None else 0.0
-
-        return max(0.0, paid - refunded)
-    except Exception as e:
-        print(f"[CALC_BILL_PAYMENTS_ERR] {e}")
-    finally:
-        cur.close()
-        conn.close()
-    return 0.0
+    return float(appointment_payments.get_bill_amount_paid(bill_id))
 
 
 def handle_feedback_workflow(
@@ -4973,6 +4950,18 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                 "language": current_lang,
                 "interactive_buttons": state["interactive_buttons"]
             }
+        elif btn_id == "btn_cancel_appt" and state.get("confirmation_pending"):
+            # "Cancel Appointment" on the booking confirmation card abandons the draft;
+            # it must not open the cancel-an-existing-appointment flow.
+            resp, buttons = discard_pending_booking(state)
+            state_manager.save_conversation_state(conversation_code, state)
+            log_message_to_db(conversation_code, "AI_AGENT", resp, current_lang, "BOOK_APPOINTMENT", state)
+            return {
+                "response": resp,
+                "intent": "BOOK_APPOINTMENT",
+                "language": current_lang,
+                "interactive_buttons": buttons
+            }
         elif btn_id == "btn_cancel_appt":
             is_sel, p_res = ensure_patient_selected(conversation_code, state, current_lang, action_intent="CANCEL_APPOINTMENT")
             if not is_sel:
@@ -5136,8 +5125,7 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                         d_str = d_str.strftime("%d-%b-%Y")
                     elif isinstance(d_str, str) and " " in d_str and len(d_str) >= 10:
                         try:
-                            from datetime import datetime
-                            d_str = datetime.strptime(d_str[:11].strip(), "%d %b %Y").strftime("%d-%b-%Y")
+                            d_str = datetime.datetime.strptime(d_str[:11].strip(), "%d %b %Y").strftime("%d-%b-%Y")
                         except Exception:
                             d_str = d_str[:10].replace(" ", "-")
                     scan_label = f"{xray_code} | {bp} | {d_str}"
@@ -5183,8 +5171,7 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                     dt = dt.strftime("%d-%b-%Y")
                 elif isinstance(dt, str) and " " in dt and len(dt) >= 10:
                     try:
-                        from datetime import datetime
-                        dt = datetime.strptime(dt[:11].strip(), "%d %b %Y").strftime("%d-%b-%Y")
+                        dt = datetime.datetime.strptime(dt[:11].strip(), "%d %b %Y").strftime("%d-%b-%Y")
                     except Exception:
                         dt = dt[:10].replace(" ", "-")
                 stat = scan.get("status") or scan.get("review_status") or "Completed"
@@ -5264,8 +5251,7 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                 dt = dt.strftime("%d-%b-%Y")
             elif isinstance(dt, str) and " " in dt and len(dt) >= 10:
                 try:
-                    from datetime import datetime
-                    dt = datetime.strptime(dt[:11].strip(), "%d %b %Y").strftime("%d-%b-%Y")
+                    dt = datetime.datetime.strptime(dt[:11].strip(), "%d %b %Y").strftime("%d-%b-%Y")
                 except Exception:
                     dt = dt[:10].replace(" ", "-")
 
@@ -5318,8 +5304,7 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                 dt = dt.strftime("%d-%b-%Y")
             elif isinstance(dt, str) and " " in dt and len(dt) >= 10:
                 try:
-                    from datetime import datetime
-                    dt = datetime.strptime(dt[:11].strip(), "%d %b %Y").strftime("%d-%b-%Y")
+                    dt = datetime.datetime.strptime(dt[:11].strip(), "%d %b %Y").strftime("%d-%b-%Y")
                 except Exception:
                     dt = dt[:10].replace(" ", "-")
             findings = scan.get("findings") or "No acute abnormality detected."
@@ -5923,7 +5908,8 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                 date_str=appt_date,
                 time_str=appt_time,
                 reason=reason,
-                user_id=None
+                user_id=None,
+                payment_id=pay_id
             )
 
             # If slot unavailable because it was already booked by same session/patient, recover booking_id
@@ -6256,24 +6242,9 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                     log_message_to_db(conversation_code, "AI_AGENT", resp, current_lang, "RESCHEDULE_APPOINTMENT", state)
                     return {"response": resp, "intent": "RESCHEDULE_APPOINTMENT", "language": current_lang, "interactive_buttons": pay_method_buttons}
 
-                # CASE B: NEW FEE < ORIGINAL PAID (Refund)
-                refund = 0.0
+                # CASE B: NEW FEE < ORIGINAL PAID (Refund) — refunded only after the change is committed
+                settlement = appointment_payments.compute_reschedule_settlement(orig_paid, new_fee)
                 refund_msg = ""
-                if new_fee < orig_paid:
-                    refund = orig_paid - new_fee
-                    pat_id_ref = pat_info.get("patient_id") or state.get("patient_id")
-                    try:
-                        from services.payment_refund_service import process_mock_refund
-                        ref_res = process_mock_refund(
-                            patient_id=pat_id_ref,
-                            refund_amount=refund,
-                            refund_reason="Rescheduled to lower fee doctor via WhatsApp",
-                            appointment_id=None,
-                            conversation_code=conversation_code
-                        )
-                    except Exception as e:
-                        print(f"[REFUND_DB_ERR] Error inserting refund: {e}")
-                    refund_msg = f"\n\n💳 *Mock Refund Successful*\nRefund Amount: ₹{int(refund)}\nNew Fee: ₹{int(new_fee)} (Originally Paid: ₹{int(orig_paid)})"
 
                 # Commit modification to appointment table
                 res_mod = tool_registry.tool_reschedule_appointment(
@@ -6284,6 +6255,29 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                     reason="Modified by patient via WhatsApp",
                     new_doctor_id=doc_id
                 )
+
+                if res_mod.get("success") and settlement["refund_due"] > 0:
+                    fmt = appointment_payments.format_inr
+                    appt_db_id_ref = appointment_payments.resolve_appointment_db_id(modifying_b_id)
+                    pat_id_ref = pat_info.get("patient_id") or state.get("patient_id")
+                    ref_res = appointment_payments.refund_appointment(
+                        appointment_id=appt_db_id_ref,
+                        patient_id=pat_id_ref,
+                        amount=settlement["refund_due"],
+                        reason="Rescheduled to lower fee doctor via WhatsApp",
+                        conversation_code=conversation_code
+                    )
+                    if ref_res["success"]:
+                        refund_msg = (
+                            f"\n\n💳 *Mock Refund Successful*\nRefund Amount: {fmt(ref_res['refunded'])}\n"
+                            f"New Fee: {fmt(settlement['new_fee'])} (Originally Paid: {fmt(settlement['amount_paid'])})"
+                        )
+                    else:
+                        print(f"[RESCHEDULE_REFUND_ERR] booking={modifying_b_id} due={settlement['refund_due']} refunded={ref_res['refunded']} error={ref_res['error']}")
+                        refund_msg = (
+                            f"\n\n💳 *Refund of {fmt(settlement['refund_due'])} is pending.* "
+                            f"Our billing desk will complete it and confirm with you."
+                        )
 
                 state["modifying_booking_id"] = None
                 state["original_paid_amount"] = None
@@ -6632,22 +6626,22 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                 d_str = a_date.strftime("%d %B %Y") if hasattr(a_date, "strftime") else str(a_date)
 
                 # Process refund if appointment was paid
-                paid_amt = get_appointment_paid_amount(appt_db_id=appt_db_id)
+                paid_amt = appointment_payments.get_appointment_amount_paid(appt_db_id)
                 refund_notice = ""
                 if paid_amt > 0:
-                    try:
-                        from services.payment_refund_service import process_mock_refund
-                        ref_res = process_mock_refund(
-                            patient_id=a_pat_id or pat_id,
-                            refund_amount=paid_amt,
-                            refund_reason="Full refund on appointment cancellation",
-                            appointment_id=appt_db_id,
-                            conversation_code=conversation_code
-                        )
-                        if ref_res.get("success"):
-                            refund_notice = f"\n\n💳 *Mock Refund Processed: ₹{int(paid_amt)}*\nRefund Reference: {ref_res.get('refund_reference')}"
-                    except Exception as ref_err:
-                        print(f"[CANCELLATION_REFUND_ERR] {ref_err}")
+                    fmt = appointment_payments.format_inr
+                    ref_res = appointment_payments.refund_appointment(
+                        appointment_id=appt_db_id,
+                        patient_id=a_pat_id or pat_id,
+                        amount=paid_amt,
+                        reason="Full refund on appointment cancellation",
+                        conversation_code=conversation_code
+                    )
+                    if ref_res["success"]:
+                        refund_notice = f"\n\n💳 *Mock Refund Processed: {fmt(ref_res['refunded'])}*\nRefund Reference: {', '.join(ref_res['references'])}"
+                    else:
+                        print(f"[CANCELLATION_REFUND_ERR] appointment={appt_db_id} due={paid_amt} refunded={ref_res['refunded']} error={ref_res['error']}")
+                        refund_notice = f"\n\n💳 *Refund of {fmt(paid_amt)} is pending.* Our billing desk will complete it and confirm with you."
                 
                 resp = (
                     f"✅ *Appointment Cancelled Successfully*\n\n"
@@ -6704,15 +6698,9 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                     if r:
                         b_id, doc_id, dept_id, a_date, a_time, p_name, doc_n, dept_n, fee_val = r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], (float(r[8]) if r[8] else 800.0)
                         
-                        cur.execute("""
-                            SELECT COALESCE(SUM(amount), 0) FROM payments
-                            WHERE appointment_id = %s AND payment_status = 'SUCCESS';
-                        """, (appt_db_id,))
-                        pay_r = cur.fetchone()
-                        if pay_r and pay_r[0] > 0:
-                            paid_val = float(pay_r[0])
-                        else:
-                            paid_val = fee_val
+                        # What the patient actually paid for THIS appointment (net of refunds);
+                        # never the doctor's fee re-derived as "paid".
+                        paid_val = float(appointment_payments.get_appointment_amount_paid(appt_db_id, cur=cur))
                 finally:
                     cur.close()
                     conn.close()
@@ -6740,7 +6728,7 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                         f"• *Department*: {dept_n}\n"
                         f"• *Date*: {d_str}\n"
                         f"• *Time*: {t_str}\n"
-                        f"• *Amount Paid*: ₹{int(paid_val)}\n\n"
+                        f"• *Amount Paid*: {appointment_payments.format_inr(paid_val)}\n\n"
                         f"What detail would you like to change?"
                     )
                     buttons = [
@@ -7084,19 +7072,20 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                 reason = state["entities"].get("reason") or "General Consultation"
 
                 modifying_b_id = state.get("modifying_booking_id")
-                orig_paid = float(state.get("original_paid_amount") or 0.0)
-                new_fee = float(doc_info.get("consultation_fee") or 800)
+                new_fee = doc_info.get("consultation_fee") or 800
 
                 fee_line = ""
                 if modifying_b_id:
-                    if new_fee == orig_paid:
-                        fee_line = f"\nConsultation Fee: ₹{int(new_fee)} (Already Paid — No Extra Charge)"
-                    elif new_fee < orig_paid:
-                        refund_val = orig_paid - new_fee
-                        fee_line = f"\nNew Fee: ₹{int(new_fee)} | Originally Paid: ₹{int(orig_paid)}\n💰 *Mock Refund: ₹{int(refund_val)}*"
+                    orig_paid = get_appointment_paid_amount(booking_id=modifying_b_id)
+                    state["original_paid_amount"] = orig_paid
+                    settlement = appointment_payments.compute_reschedule_settlement(orig_paid, new_fee)
+                    fmt = appointment_payments.format_inr
+                    if settlement["refund_due"] > 0:
+                        fee_line = f"\nNew Fee: {fmt(settlement['new_fee'])} | Originally Paid: {fmt(settlement['amount_paid'])}\n💰 *Mock Refund: {fmt(settlement['refund_due'])}*"
+                    elif settlement["additional_due"] > 0:
+                        fee_line = f"\nNew Fee: {fmt(settlement['new_fee'])} | Originally Paid: {fmt(settlement['amount_paid'])}\n💳 *Balance Due: {fmt(settlement['additional_due'])}*"
                     else:
-                        bal_val = new_fee - orig_paid
-                        fee_line = f"\nNew Fee: ₹{int(new_fee)} | Originally Paid: ₹{int(orig_paid)}\n💳 *Balance Due: ₹{int(bal_val)}*"
+                        fee_line = f"\nConsultation Fee: {fmt(settlement['new_fee'])} (Already Paid — No Extra Charge)"
 
                 card_details = {
                     "patient_name": pat_name or "Patient",
@@ -9241,6 +9230,10 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
             {"id": "btn_book_appt", "title": "Book Appointment"}
         ]
         
+    elif intent == "FEEDBACK":
+        # Typed or spoken feedback requests enter the same AG-05 workflow as the Feedback button.
+        return handle_feedback_workflow(conversation_code, state, message_text, current_lang, btn_id, metadata=metadata)
+
     elif intent == "HUMAN_ESCALATION":
         conn = db_config.get_db_connection()
         cur = conn.cursor()
@@ -9290,8 +9283,10 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
             state["entities"]["reason"] = med_reason
             state["appointment_reason"] = med_reason
         elif state["entities"].get("reason") is None and not any(w in message_text.lower() for w in ["dr.", "dr ", "pediatrics", "cardiology", "dermatology", "general medicine", "orthopedics"]):
-            state["entities"]["reason"] = message_text.strip()
-            state["appointment_reason"] = message_text.strip()
+            short_reason = reason_for_visit.clean_reason_for_visit(message_text)
+            if short_reason:
+                state["entities"]["reason"] = short_reason
+                state["appointment_reason"] = short_reason
 
 
     elif intent == "DOCTOR_AVAILABILITY":
@@ -10294,14 +10289,7 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                             f"Please reply with your preferred appointment time."
                         )
             elif is_negative or msg_clean in ["btn_cancel_appt", "cancel"]:
-                state["confirmation_pending"] = False
-                state["confirmation_details"] = {}
-                state["intent"] = "GREETING"
-                response_text = "Appointment booking cancelled. How else can I help you today?"
-                state["interactive_buttons"] = [
-                    {"id": "btn_book_appt", "title": "Book Appointment"},
-                    {"id": "btn_hosp_info", "title": "Hospital Information"}
-                ]
+                response_text, _ = discard_pending_booking(state)
             elif msg_clean in ["btn_change_appt", "change details", "change"]:
                 state["confirmation_pending"] = False
                 state["change_pending"] = True
@@ -10486,14 +10474,16 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                 state["booking_stage"] = None
                 state["previous_question"] = None
 
-                # Use current message text if provided, otherwise extracted reason
+                # Department mapping reads the patient's full answer; the stored and displayed
+                # reason is the concise complaint extracted from it, never the raw sentence.
                 if message_text and not message_text.strip().lower().startswith("btn_") and message_text.strip().lower() not in _generic_booking_kws:
-                    symptom_input = message_text.strip()
+                    symptom_source_text = message_text.strip()
                 else:
-                    symptom_input = extracted_reason or "consultation"
+                    symptom_source_text = extracted_reason or "consultation"
+                symptom_input = resolve_reason_for_visit(llm_route, symptom_source_text) or "Consultation"
 
                 extracted_dept_id = llm_route.get("department_id")
-                dept_name = extracted_dept or entity_extractor.map_symptom_to_department_name(symptom_input)
+                dept_name = extracted_dept or entity_extractor.map_symptom_to_department_name(symptom_source_text)
 
                 conn = db_config.get_db_connection()
                 cur = conn.cursor()
@@ -10510,7 +10500,7 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                         row = cur.fetchone()
                     if not row:
                         response_text = (
-                            f"Could you tell me a bit more about your *{symptom_input}* problem "
+                            f"Could you tell me a bit more about your *{symptom_source_text}* problem "
                             f"so I can connect you with the right specialist?"
                         )
                         state["booking_stage"] = "AWAITING_SYMPTOM"
@@ -10557,7 +10547,7 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                 state["department_name"] = resolved_dept_name
                 state["selected_department_name"] = resolved_dept_name
                 state["selected_department_id"] = dept_id
-                state["entities"]["reason"] = symptom_input.capitalize()
+                state["entities"]["reason"] = symptom_input
                 state["entities"]["doctor_id"] = None
                 state["doctor_name"] = None
                 state["selected_doctor_id"] = None
@@ -10627,7 +10617,7 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                     )
                 else:
                     response_text = (
-                        f"For *{symptom_input.capitalize()}*, you should consult our *\"{resolved_dept_name}\"* department.\n\n"
+                        f"For *{symptom_input}*, you should consult our *\"{resolved_dept_name}\"* department.\n\n"
                         f"Here are the available {spec_plural}:\n"
                         f"{doc_text_block}\n\n"
                         f"Which doctor would you like to consult?"
@@ -10655,7 +10645,9 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                     if field_type == "patient_name":
                         state["entities"]["patient_name_override"] = val
                     elif field_type == "reason":
-                        state["entities"]["reason"] = val
+                        new_reason = resolve_reason_for_visit(llm_route, val)
+                        if new_reason:
+                            state["entities"]["reason"] = new_reason
                     elif field_type == "time":
                         parsed_t = entity_extractor.parse_natural_time(val.lower())
                         if parsed_t:
@@ -10949,8 +10941,10 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                 med_reason_val = llm_route.get("medical_reason") or (extracted.get("symptoms")[0] if extracted.get("symptoms") else None)
                 if med_reason_val:
                     state["entities"]["reason"] = med_reason_val
-                elif not entity_extractor.is_date_or_time_expression(message_text) and not entity_extractor.is_command_phrase(message_text):
-                    state["entities"]["reason"] = message_text.strip()
+                else:
+                    short_reason = reason_for_visit.clean_reason_for_visit(message_text)
+                    if short_reason:
+                        state["entities"]["reason"] = short_reason
 
             pat_id = state["patient_id"]
             doc_id = state["entities"]["doctor_id"]
@@ -11175,7 +11169,9 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                 d_row = cur.fetchone()
                 if d_row:
                     state["entities"]["department_id"] = d_row[0]
-                    state["entities"]["reason"] = msg_raw
+                    dep_reason = resolve_reason_for_visit(llm_route, msg_raw)
+                    if dep_reason:
+                        state["entities"]["reason"] = dep_reason
             finally:
                 cur.close()
                 conn.close()
@@ -11237,7 +11233,9 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                 d_row = cur.fetchone()
                 if d_row:
                     state["entities"]["department_id"] = d_row[0]
-                    state["entities"]["reason"] = symptom_text
+                    dep_reason = resolve_reason_for_visit(llm_route, symptom_text)
+                    if dep_reason:
+                        state["entities"]["reason"] = dep_reason
             finally:
                 cur.close()
                 conn.close()
@@ -11358,7 +11356,9 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
         if dept_id:
             state["entities"]["department_id"] = dept_id
         if state["entities"].get("reason") is None and not any(kw in message_text.lower() for kw in ["dr.", "dr ", "doctor", "pediatrics", "cardiology", "dermatology"]):
-            state["entities"]["reason"] = message_text.strip()
+            short_reason = resolve_reason_for_visit(llm_route, message_text)
+            if short_reason:
+                state["entities"]["reason"] = short_reason
 
 
     elif intent == "DOCTOR_AVAILABILITY":

@@ -12,10 +12,54 @@ Step 5.2 — Hospital
 
 import abc
 import os
+import ssl
 import base64
+import threading
 import requests
 import json
+from requests.adapters import HTTPAdapter
 import db_config
+
+# (connect, read) timeouts for STT provider calls
+_STT_HTTP_TIMEOUT = (5, 15)
+
+
+class _SystemTrustAdapter(HTTPAdapter):
+    """
+    Verifies TLS against the operating system's certificate store (in addition to certifi).
+    Hosts behind TLS-inspecting proxies or antivirus web shields, whose root CA is trusted by
+    the OS but not by certifi, then verify correctly instead of failing every request.
+    """
+    def init_poolmanager(self, *args, **kwargs):
+        kwargs["ssl_context"] = ssl.create_default_context()
+        return super().init_poolmanager(*args, **kwargs)
+
+
+_http_session = None
+_http_session_lock = threading.Lock()
+
+
+def _get_http_session() -> requests.Session:
+    """Shared keep-alive session for STT providers (avoids a TLS handshake per voice note)."""
+    global _http_session
+    if _http_session is None:
+        with _http_session_lock:
+            if _http_session is None:
+                session = requests.Session()
+                adapter = _SystemTrustAdapter(pool_connections=10, pool_maxsize=10)
+                session.mount("https://", adapter)
+                _http_session = session
+    return _http_session
+
+
+def _get_gemini_api_key() -> str:
+    """GEMINI_API_KEY, or LLM_API_KEY when the configured LLM provider is Gemini."""
+    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if gemini_key:
+        return gemini_key
+    if os.getenv("LLM_PROVIDER", "").strip().lower() in ("gemini", "google"):
+        return os.getenv("LLM_API_KEY", "").strip()
+    return ""
 
 class SpeechToTextProvider(abc.ABC):
     @abc.abstractmethod
@@ -184,7 +228,7 @@ class GroqWhisperSpeechToTextProvider(SpeechToTextProvider):
                         if iso_lang:
                             data["language"] = iso_lang
 
-                    res = requests.post(url, headers=headers, files=files, data=data, timeout=15, verify=verify_ssl)
+                    res = _get_http_session().post(url, headers=headers, files=files, data=data, timeout=_STT_HTTP_TIMEOUT, verify=verify_ssl)
                     print(f"[GROQ_WHISPER_RESPONSE] model={model_name} http_status={res.status_code}")
                     if res.status_code == 200:
                         res_json = res.json()
@@ -251,9 +295,9 @@ class GeminiSpeechToTextProvider(SpeechToTextProvider):
             }
 
         db_config.load_dotenv(override=True)
-        api_key = os.getenv("LLM_API_KEY", "")
+        api_key = _get_gemini_api_key()
         if not api_key:
-            print("[VOICE_STT_FAILED] Missing LLM_API_KEY for Gemini STT provider")
+            print("[VOICE_STT_FAILED] No Gemini API key configured (GEMINI_API_KEY) for Gemini STT provider")
             return {
                 "success": False,
                 "text": "",
@@ -313,9 +357,15 @@ class GeminiSpeechToTextProvider(SpeechToTextProvider):
             }
 
             for model_name in models_to_try:
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
                 try:
-                    res = requests.post(url, json=payload, headers={"Content-Type": "application/json"}, timeout=15, verify=verify_ssl)
+                    res = _get_http_session().post(
+                        url,
+                        json=payload,
+                        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+                        timeout=_STT_HTTP_TIMEOUT,
+                        verify=verify_ssl
+                    )
                     print(f"[VOICE_GEMINI_RESPONSE] model={model_name} http_status={res.status_code}")
                     if res.status_code != 200:
                         print(f"[VOICE_GEMINI_FAILED] model={model_name} HTTP {res.status_code}: {res.text[:200]}")

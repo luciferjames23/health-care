@@ -747,7 +747,7 @@ def send_audio_message(to_number: str, audio_data_uri_or_path: str) -> dict:
             "type": "audio",
             "audio": {"id": media_id}
         }
-        res = requests.post(url, json=payload, headers=headers, timeout=10)
+        res = get_http_session().post(url, json=payload, headers=headers, timeout=10)
         res.raise_for_status()
         resp_data = res.json()
         msg_id = None
@@ -809,7 +809,7 @@ def upload_media(file_path: str) -> str | None:
             data = {
                 "messaging_product": "whatsapp"
             }
-            res = requests.post(url, files=files, data=data, headers=headers, timeout=20)
+            res = get_http_session().post(url, files=files, data=data, headers=headers, timeout=20)
             res.raise_for_status()
             return res.json().get("id")
     except Exception as e:
@@ -920,7 +920,7 @@ def download_media(media_id: str) -> str | None:
     try:
         # Step 1: Retrieve media URL
         url_metadata = f"{get_api_url()}/{media_id}"
-        res_metadata = requests.get(url_metadata, headers=headers, timeout=10)
+        res_metadata = get_http_session().get(url_metadata, headers=headers, timeout=10)
         res_metadata.raise_for_status()
         download_url = res_metadata.json().get("url")
         
@@ -928,7 +928,7 @@ def download_media(media_id: str) -> str | None:
             return None
 
         # Step 2: Download binary stream
-        res_binary = requests.get(download_url, headers=headers, timeout=30)
+        res_binary = get_http_session().get(download_url, headers=headers, timeout=30)
         res_binary.raise_for_status()
         
         # Save extension based on content-type

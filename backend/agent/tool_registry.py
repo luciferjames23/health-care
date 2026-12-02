@@ -86,7 +86,7 @@ def tool_get_available_slots(conversation_code: str, doctor_id: int, date_str: s
         log_agent_action(conversation_code, "GET_AVAILABLE_SLOTS", "DOCTOR_AVAILABILITY", input_data, {}, "FAILED", err_msg)
         return {"success": False, "error": err_msg}
 
-def tool_book_appointment(conversation_code: str, patient_id: int, doctor_id: int, department_id: int, date_str: str, time_str: str, reason: str, user_id: int = None) -> dict:
+def tool_book_appointment(conversation_code: str, patient_id: int, doctor_id: int, department_id: int, date_str: str, time_str: str, reason: str, user_id: int = None, payment_id: int = None) -> dict:
     input_data = {
         "patient_id": patient_id, "doctor_id": doctor_id, "department_id": department_id,
         "date_str": date_str, "time_str": time_str, "reason": reason, "created_by_user_id": user_id
@@ -95,7 +95,7 @@ def tool_book_appointment(conversation_code: str, patient_id: int, doctor_id: in
         res = appointment_service.book_appointment(
             patient_id=patient_id, doctor_id=doctor_id, department_id=department_id,
             date_str=date_str, time_str=time_str, patient_reason=reason,
-            booking_source="WHATSAPP_TEXT", created_by_user_id=user_id
+            booking_source="WHATSAPP_TEXT", created_by_user_id=user_id, payment_id=payment_id
         )
         log_agent_action(conversation_code, "BOOK_APPOINTMENT", "BOOK_APPOINTMENT", input_data, res, "SUCCESS")
         return {"success": True, "data": res}

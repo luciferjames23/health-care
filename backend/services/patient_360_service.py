@@ -1346,18 +1346,19 @@ def ensure_appointment_bill_and_payment(
         # 2. Check or create/update payment
         final_pay_id = None
         if payment_id:
+            # Link the payment the patient actually made. Its amount is what was charged and
+            # is never overwritten with a recomputed fee.
             cur.execute("""
                 UPDATE payments
                 SET bill_id = %s,
                     appointment_id = %s,
                     patient_id = %s,
-                    amount = %s,
                     payment_status = 'SUCCESS',
                     payment_method = COALESCE(NULLIF(%s, ''), payment_method, 'UPI'),
                     transaction_reference = COALESCE(NULLIF(%s, ''), transaction_reference, %s),
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = %s;
-            """, (bill_id, a_id, pat_id, final_amt, payment_method, txn_ref, txn_ref, payment_id))
+            """, (bill_id, a_id, pat_id, payment_method, txn_ref, txn_ref, payment_id))
             final_pay_id = payment_id
         else:
             cur.execute("""
@@ -1559,15 +1560,8 @@ def pay_patient_outstanding_balance(
                         "message": "Payment already processed (idempotent)."
                     }
 
-            cur.execute("""
-                SELECT COALESCE(SUM(amount), 0) FROM payments
-                WHERE bill_id = %s AND UPPER(payment_status) IN ('SUCCESS', 'PAID', 'COMPLETED');
-            """, (b_id,))
-            already_paid = float(cur.fetchone()[0] or 0.0)
-
-            cur.execute("SELECT COALESCE(SUM(refund_amount), 0) FROM refunds WHERE bill_id = %s AND UPPER(status) IN ('SUCCESS', 'COMPLETED')", (b_id,))
-            already_refunded = float(cur.fetchone()[0] or 0.0)
-            net_already_paid = max(0.0, already_paid - already_refunded)
+            from services.appointment_payments import get_bill_amount_paid
+            net_already_paid = float(get_bill_amount_paid(b_id, cur=cur))
 
             verified_outstanding = max(0.0, due_baseline - net_already_paid)
             if verified_outstanding <= 0.0:

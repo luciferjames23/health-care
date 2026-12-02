@@ -277,6 +277,14 @@ PATTERNS = {
     ],
 }
 
+# Unambiguous "I want to give feedback" requests. Unlike PATTERNS["FEEDBACK"], this excludes
+# generic words ("rate", "review", "experience", "complaint") that also occur in normal
+# booking replies, so it is safe to use for leaving an active workflow.
+EXPLICIT_FEEDBACK_PATTERN = (
+    r"\b(feedback|feed\s*back|grievance|btn_feedback|btn_cat_feedback)\b|"
+    r"(கருத்து|प्रतिक्रिया|అభిప్రాయం|അഭിപ്രായം|ಅಭಿಪ್ರಾಯ|رائے)"
+)
+
 # Short/ambiguous messages that must NEVER trigger intent reset
 SHORT_CONTEXT_MESSAGES = {
     # Digits — likely time or option selection
@@ -386,6 +394,8 @@ def detect_intent(text: str, current_intent: str = None) -> str:
             return "RESCHEDULE_APPOINTMENT"
         if "APPOINTMENT_STATUS" in matched_intents:
             return "APPOINTMENT_STATUS"
+        if re.search(EXPLICIT_FEEDBACK_PATTERN, text_lower, re.IGNORECASE):
+            return "FEEDBACK"
 
         # Allow BOOK_APPOINTMENT → DOCTOR_AVAILABILITY for explicit slot queries
         if current_intent == "BOOK_APPOINTMENT" and "DOCTOR_AVAILABILITY" in matched_intents:

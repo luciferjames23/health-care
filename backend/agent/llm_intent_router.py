@@ -53,6 +53,7 @@ if backend_dir not in sys.path:
 # ---------------------------------------------------------------------------
 import agent.date_normalizer as date_normalizer
 import agent.entity_extractor as entity_extractor
+from agent.reason_for_visit import clean_reason_for_visit
 import agent.language_service as language_service
 import db_config
 import agent.llm_providers as llm_providers  # Centralized provider abstraction (GPT-6 Luna etc.)
@@ -429,6 +430,14 @@ RULES FOR EACH FIELD:
    - ONLY extract if the patient describes a symptom or medical reason in THIS message.
    - NEVER put a doctor's name, department name, or intent label (e.g. "Book Appointment") into this field.
    - If no symptom is mentioned in THIS message → set medical_reason=null.
+   - It is the "Reason for Visit" shown to the patient and doctor: a short normalised complaint
+     of 1-5 words, in English (translate if the patient used another language), lower case,
+     multiple complaints separated by commas. Examples: "fever", "headache",
+     "stomach pain, vomiting", "diabetes follow-up".
+   - Include ONLY the symptom, condition or purpose. NEVER include scheduling words (book,
+     appointment, consult, doctor, today, tomorrow), dates, times, durations, severity filler,
+     greetings or the rest of the sentence. Put the supporting original words in reason_raw_quote.
+   - NEVER add a symptom or diagnosis the patient did not mention.
 
 2. doctor_name:
    - ONLY if the patient explicitly names a specific doctor in THIS message (e.g. "I want Dr. Arun").
@@ -723,10 +732,8 @@ def _validate_and_normalise(parsed: dict, message_text: str, current_state: dict
         symptoms = []
     symptoms = [str(s).strip() for s in symptoms if str(s).strip()]
 
-    # --- Medical Reason ---
-    med_reason = parsed.get("medical_reason")
-    if not med_reason and symptoms:
-        med_reason = ", ".join(symptoms)
+    # --- Medical Reason (Reason for Visit) ---
+    med_reason = clean_reason_for_visit(parsed.get("medical_reason")) or clean_reason_for_visit(symptoms)
 
     # --- DOB & DOB Ambiguity ---
     dob_raw = parsed.get("date_of_birth") or parsed.get("patient_dob") or parsed.get("dob")
@@ -840,8 +847,8 @@ def _validate_and_normalise(parsed: dict, message_text: str, current_state: dict
         duration_val = interp.duration
         if not symptoms and interp.symptoms:
             symptoms = interp.symptoms
-        if not med_reason and interp.medical_reason:
-            med_reason = interp.medical_reason
+        if not med_reason:
+            med_reason = clean_reason_for_visit(interp.symptoms) or clean_reason_for_visit(interp.medical_reason)
         if not dept and interp.department:
             dept = interp.department
     except Exception:
@@ -1108,7 +1115,7 @@ def _rule_based_fallback(
             booking_for = "CHILD"
 
         symptoms = interp.symptoms or rule_result.get("symptoms", [])
-        reason = interp.medical_reason or (", ".join(symptoms) if symptoms else None)
+        reason = clean_reason_for_visit(symptoms) or clean_reason_for_visit(interp.medical_reason)
         if interp.department and not dept:
             dept = interp.department
 

@@ -10,6 +10,7 @@ Step 5.3 — Real WhatsApp Channel Layer Integration
 """
 
 from fastapi import APIRouter, Query, HTTPException, Request, Response, BackgroundTasks
+from starlette.concurrency import run_in_threadpool
 
 from pydantic import BaseModel
 from typing import Optional, List, Tuple
@@ -21,7 +22,9 @@ import hmac
 import hashlib
 import asyncio
 import threading
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
+import time
+import traceback
 
 if hasattr(sys.stdout, "reconfigure"):
     try:
@@ -346,7 +349,7 @@ def resolve_context_aware_interactive_titles(agent_res: dict) -> Tuple[str, str]
     return list_title, sec_title
 
 
-def process_and_send_reply(session_code: str, sender_num: str, message_id: str, body_text: str, button_id: str = None):
+def process_and_send_reply(session_code: str, sender_num: str, message_id: str, body_text: str, button_id: str = None, language_override: str = None):
     t_total_start = time.monotonic()
     masked_num = f"***{sender_num[-4:]}" if sender_num and len(sender_num) >= 4 else "****"
     print(f"[TRACE_WH] [PROCESS_REPLY_ENTER] wamid={message_id} | session={session_code} | text='{body_text}' | button_id={button_id}")
@@ -407,6 +410,7 @@ def process_and_send_reply(session_code: str, sender_num: str, message_id: str, 
             conversation_code=session_code,
             patient_code=None,
             message_text=body_text,
+            language_override=language_override,
             interactive_id=button_id
         )
         t_agent_ms = int((time.monotonic() - t_agent_start) * 1000)
@@ -517,53 +521,114 @@ def _global_whatsapp_flush_callback(phone_num: str, merged_text: str, metadata: 
 _aggregator.set_flush_callback(_global_whatsapp_flush_callback)
 
 
+# Voice path configuration. STT runs on a dedicated pool so a hard deadline can be
+# enforced; on expiry the patient receives a fallback reply instead of an endless "typing...".
+_VOICE_STT_TIMEOUT_SECONDS = float(os.getenv("VOICE_STT_TIMEOUT_SECONDS", "25"))
+_voice_stt_executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="voice-stt")
+
+_VOICE_RETRY_BUTTONS = [
+    {"id": "btn_try_again_voice", "title": "Try Again"},
+    {"id": "btn_type_message", "title": "Type Message"}
+]
+
+_VOICE_FALLBACK_MESSAGES = {
+    "MEDIA_UNAVAILABLE": {
+        "ENGLISH": "Sorry, I couldn't access your voice message. Please try again.",
+        "TAMIL": "மன்னிக்கவும், உங்கள் குரல் செய்தியை அணுக முடியவில்லை. மீண்டும் முயற்சிக்கவும்.",
+        "HINDI": "क्षमा करें, मैं आपका वॉयस संदेश प्राप्त नहीं कर सका। कृपया फिर से प्रयास करें।",
+        "TELUGU": "క్షమించండి, మీ వాయిస్ సందేశాన్ని పొందలేకపోయాను. దయచేసి మళ్లీ ప్రయత్నించండి.",
+        "MALAYALAM": "ക്ഷമിക്കണം, നിങ്ങളുടെ വോയ്സ് സന്ദേശം ലഭ്യമാക്കാൻ കഴിഞ്ഞില്ല. ദയവായി വീണ്ടും ശ്രമിക്കുക.",
+        "KANNADA": "ಕ್ಷಮಿಸಿ, ನಿಮ್ಮ ಧ್ವನಿ ಸಂದೇಶವನ್ನು ಪಡೆಯಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+        "URDU": "معذرت، میں آپ کا وائس پیغام حاصل نہیں کر سکا۔ براہ کرم دوبارہ کوشش کریں۔"
+    },
+    "NOT_UNDERSTOOD": {
+        "ENGLISH": "Sorry, I couldn't understand your voice message. Please try again.",
+        "TAMIL": "மன்னிக்கவும், உங்கள் குரல் செய்தியைப் புரிந்துகொள்ள முடியவில்லை. மீண்டும் முயற்சிக்கவும்.",
+        "HINDI": "क्षमा करें, मैं आपका वॉयस संदेश समझ नहीं सका। कृपया फिर से प्रयास करें।",
+        "TELUGU": "క్షమించండి, మీ వాయిస్ సందేశాన్ని అర్థం చేసుకోలేకపోయాను. దయచేసి మళ్లీ ప్రయత్నించండి.",
+        "MALAYALAM": "ക്ഷമിക്കണം, നിങ്ങളുടെ വോയ്സ് സന്ദേശം മനസ്സിലാക്കാൻ കഴിഞ്ഞില്ല. ദയവായി വീണ്ടും ശ്രമിക്കുക.",
+        "KANNADA": "ಕ್ಷಮಿಸಿ, ನಿಮ್ಮ ಧ್ವನಿ ಸಂದೇಶವನ್ನು ಅರ್ಥಮಾಡಿಕೊಳ್ಳಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+        "URDU": "معذرت، میں آپ کا وائس پیغام سمجھ نہیں سکا۔ براہ کرم دوبارہ کوشش کریں۔"
+    }
+}
+
+
+def _get_session_language(session_id: str) -> str:
+    """Returns the conversation's current language, used to localize voice fallback replies."""
+    try:
+        import agent.state_manager as state_manager
+        state = state_manager.get_conversation_state(session_id)
+        return str(state.get("language") or "ENGLISH").upper()
+    except Exception as exc:
+        print(f"[VOICE_LANGUAGE_LOOKUP_FAILED] session={session_id} | error={exc}")
+        return "ENGLISH"
+
+
+def _send_voice_fallback(session_id: str, from_number: str, msg_id: str, reason_key: str):
+    """Sends a localized fallback reply. Any outbound message also clears the typing indicator."""
+    messages = _VOICE_FALLBACK_MESSAGES[reason_key]
+    language = _get_session_language(session_id)
+    text = messages.get(language, messages["ENGLISH"])
+    whatsapp_client.send_button_message(from_number, text, _VOICE_RETRY_BUTTONS)
+    record_whatsapp_message_id(session_id, msg_id)
+
+
+def _transcribe_with_deadline(audio_path: str) -> dict:
+    """Runs STT on the voice pool and enforces an overall deadline across provider fallbacks."""
+    future = _voice_stt_executor.submit(speech_to_text.get_stt_provider().transcribe, audio_path)
+    try:
+        return future.result(timeout=_VOICE_STT_TIMEOUT_SECONDS)
+    except FuturesTimeoutError:
+        print(f"[VOICE_TRANSCRIPTION_TIMEOUT] path={os.path.basename(audio_path)} | deadline={_VOICE_STT_TIMEOUT_SECONDS}s")
+        return {"success": False, "text": "", "language": None, "confidence": 0.0, "error": "STT_TIMEOUT"}
+
+
 def process_voice_reply(session_id: str, from_number: str, msg_id: str, audio_data: dict):
+    """
+    Voice message pipeline (runs as a background task, after the webhook has returned 200
+    and the read receipt + typing indicator have been sent):
+    download -> speech-to-text -> shared text reply pipeline (process_and_send_reply).
+    Every exit path sends exactly one reply, so the typing indicator always ends.
+    """
+    t_start = time.perf_counter()
+    timings = {}
+    outcome = "error"
     media_id = audio_data.get("id")
     temp_audio_path = None
     print(f"[VOICE_MESSAGE_RECEIVED] wamid={msg_id}, media_id={media_id}, from={from_number}")
 
-
-    if not media_id:
-        err_msg = "Sorry, I couldn't access your voice message. Please try again."
-        action_buttons = [
-            {"id": "btn_try_again_voice", "title": "Try Again"},
-            {"id": "btn_type_message", "title": "Type Message"}
-        ]
-        whatsapp_client.send_button_message(from_number, err_msg, action_buttons)
-        record_whatsapp_message_id(session_id, msg_id)
-        return {"status": "error", "detail": "Missing voice media id"}
-
-    # Download audio from Meta
-    temp_audio_path = whatsapp_client.download_media(media_id)
-    if not temp_audio_path or not os.path.exists(temp_audio_path) or os.path.getsize(temp_audio_path) == 0:
-        print(f"[VOICE_MEDIA_DOWNLOAD_FAILED] media_id={media_id}")
-        err_msg = "Sorry, I couldn't access your voice message. Please try again."
-        action_buttons = [
-            {"id": "btn_try_again_voice", "title": "Try Again"},
-            {"id": "btn_type_message", "title": "Type Message"}
-        ]
-        whatsapp_client.send_button_message(from_number, err_msg, action_buttons)
-        record_whatsapp_message_id(session_id, msg_id)
-        return {"status": "error", "detail": "Media download failed"}
+    def _mark(stage: str, since: float) -> float:
+        now = time.perf_counter()
+        timings[stage] = int((now - since) * 1000)
+        return now
 
     try:
+        if not media_id:
+            outcome = "missing_media_id"
+            _send_voice_fallback(session_id, from_number, msg_id, "MEDIA_UNAVAILABLE")
+            return {"status": "error", "detail": "Missing voice media id"}
+
+        t = time.perf_counter()
+        temp_audio_path = whatsapp_client.download_media(media_id)
+        t = _mark("download", t)
+        if not temp_audio_path or not os.path.exists(temp_audio_path) or os.path.getsize(temp_audio_path) == 0:
+            print(f"[VOICE_MEDIA_DOWNLOAD_FAILED] media_id={media_id}")
+            outcome = "download_failed"
+            _send_voice_fallback(session_id, from_number, msg_id, "MEDIA_UNAVAILABLE")
+            return {"status": "error", "detail": "Media download failed"}
+
         print(f"[VOICE_TRANSCRIPTION_STARTED] media_id={media_id}")
-        stt_provider = speech_to_text.get_stt_provider()
-        stt_res = stt_provider.transcribe(temp_audio_path)
-        
+        stt_res = _transcribe_with_deadline(temp_audio_path)
+        t = _mark("stt", t)
+
         transcript = (stt_res.get("text") or "").strip() if stt_res.get("success") else ""
         detected_lang = stt_res.get("language") or "ENGLISH"
 
         invalid_transcripts = ["", "voice", "audio", "message", "none", "null"]
         if not stt_res.get("success") or not transcript or transcript.lower() in invalid_transcripts:
             print(f"[VOICE_TRANSCRIPTION_FAILED] media_id={media_id}, error={stt_res.get('error')}")
-            err_msg = "Sorry, I couldn't understand your voice message. Please try again."
-            action_buttons = [
-                {"id": "btn_try_again_voice", "title": "Try Again"},
-                {"id": "btn_type_message", "title": "Type Message"}
-            ]
-            whatsapp_client.send_button_message(from_number, err_msg, action_buttons)
-            record_whatsapp_message_id(session_id, msg_id)
+            outcome = "stt_failed"
+            _send_voice_fallback(session_id, from_number, msg_id, "NOT_UNDERSTOOD")
             return {"status": "error", "detail": "STT transcription failed"}
 
         print(f"[VOICE_TRANSCRIPTION_COMPLETED] transcript='{transcript}', lang={detected_lang}")
@@ -583,46 +648,27 @@ def process_voice_reply(session_id: str, from_number: str, msg_id: str, audio_da
             },
             message_type="VOICE"
         )
+        t = _mark("db_log", t)
 
-        # Process transcript through Agent Core
-        agent_res = agent_service.process_agent_message(
-            conversation_code=session_id,
-            patient_code=None,
-            message_text=transcript,
-            language_override=detected_lang
-        )
+        # Same reply pipeline as typed text, so voice and text behave identically.
+        # It sends its own error reply if the agent fails, so the typing indicator still ends.
+        agent_res = process_and_send_reply(session_id, from_number, msg_id, transcript, language_override=detected_lang)
+        t = _mark("reply", t)
+        if not agent_res:
+            outcome = "reply_failed"
+            return {"status": "error", "detail": "Reply pipeline failed"}
+
         print(f"[AI_RESPONSE_GENERATED] intent={agent_res.get('intent')}, lang={agent_res.get('language')}")
-        
-        response_text = agent_res["response"]
+        response_text = agent_res.get("response", "")
         final_lang = agent_res.get("language", detected_lang)
-        interactive_buttons = agent_res.get("interactive_buttons", [])
 
-        # Synthesize voice response
-        tts_provider = text_to_speech.get_tts_provider()
-        tts_res = tts_provider.synthesize(response_text, language=final_lang)
-
-        if interactive_buttons:
-            agent_res = response_validator.normalize_interactive_type(agent_res)
-            list_title, sec_title = resolve_context_aware_interactive_titles(agent_res)
-            send_res = whatsapp_client.send_button_message(
-                from_number,
-                response_text,
-                interactive_buttons,
-                list_button_title=list_title,
-                section_title=sec_title,
-                interactive_type=agent_res.get("interactive_type")
-            )
-        else:
-            send_res = whatsapp_client.send_text_message(from_number, response_text)
-
-        outbound_wamid = send_res.get("message_id") if isinstance(send_res, dict) else None
-        if outbound_wamid:
-            record_outbound_wamid(session_id, outbound_wamid)
-
-        if tts_res.get("success") and tts_res.get("audio_data"):
+        # Spoken reply follows the text reply, only when a real (non-simulated) TTS provider is configured.
+        tts_res = text_to_speech.get_tts_provider().synthesize(response_text, language=final_lang)
+        if tts_res.get("success") and tts_res.get("audio_data") and not tts_res.get("simulated"):
             whatsapp_client.send_audio_message(from_number, tts_res["audio_data"])
+        _mark("tts", t)
 
-        record_whatsapp_message_id(session_id, msg_id)
+        outcome = "success"
         return {
             "status": "success",
             "message_id": msg_id,
@@ -632,12 +678,24 @@ def process_voice_reply(session_id: str, from_number: str, msg_id: str, audio_da
             "language": final_lang,
             "response": response_text
         }
+    except Exception as exc:
+        outcome = "exception"
+        print(f"[VOICE_PIPELINE_ERROR] wamid={msg_id} | error={exc}")
+        traceback.print_exc()
+        try:
+            _send_voice_fallback(session_id, from_number, msg_id, "NOT_UNDERSTOOD")
+        except Exception as send_exc:
+            print(f"[VOICE_FALLBACK_SEND_FAILED] wamid={msg_id} | error={send_exc}")
+        return {"status": "error", "detail": "Voice pipeline error"}
     finally:
         if temp_audio_path and os.path.exists(temp_audio_path):
             try:
                 os.remove(temp_audio_path)
-            except Exception:
-                pass
+            except OSError as cleanup_exc:
+                print(f"[VOICE_TEMP_CLEANUP_FAILED] path={temp_audio_path} | error={cleanup_exc}")
+        stages = " ".join(f"{k}={v}ms" for k, v in timings.items())
+        total_ms = int((time.perf_counter() - t_start) * 1000)
+        print(f"[VOICE_PERF] wamid={msg_id} outcome={outcome} {stages} total={total_ms}ms")
 
 
 @router.get("/webhook")
@@ -696,7 +754,8 @@ async def receive_webhook(request: Request, background_tasks: BackgroundTasks):
     except Exception as e:
         raise HTTPException(status_code=400, detail="Invalid JSON payload")
 
-    return handle_whatsapp_webhook(payload, background_tasks)
+    # The handler does synchronous DB and file work; run it off the event loop.
+    return await run_in_threadpool(handle_whatsapp_webhook, payload, background_tasks)
 
 
 def handle_whatsapp_webhook(payload: dict, background_tasks: Optional[BackgroundTasks] = None) -> dict:
@@ -898,7 +957,15 @@ def handle_whatsapp_webhook(payload: dict, background_tasks: Optional[Background
         # 2. Voice/Audio Message flow
         elif msg_type in ["audio", "voice"]:
             audio_data = message_data.get("audio") or message_data.get("voice") or {}
-            return process_voice_reply(session_id, from_number, msg_id, audio_data)
+            # Queued after the typing indicator task: Meta gets 200 immediately and the
+            # patient sees "typing..." before download/transcription begins.
+            background_tasks.add_task(process_voice_reply, session_id, from_number, msg_id, audio_data)
+            return {
+                "status": "success",
+                "message_id": msg_id,
+                "session_id": session_id,
+                "detail": "Voice message queued"
+            }
 
         return {"status": "ok", "detail": f"Unsupported message type: {msg_type}"}
 

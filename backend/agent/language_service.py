@@ -725,6 +725,35 @@ def get_main_menu_buttons(language: str = "ENGLISH") -> list:
 
 
 
+# Appointment confirmation prompts referenced by the booking flow (re-prompt while a booking
+# awaits confirmation, and the "change details" menu).
+BOOKING_CONFIRMATION_PROMPTS = {
+    "CONFIRM_APPOINTMENT_PROMPT": {
+        "ENGLISH": "Please confirm your appointment by choosing an option below.",
+        "TAMIL": "கீழே உள்ள விருப்பங்களில் ஒன்றைத் தேர்ந்தெடுத்து உங்கள் சந்திப்பை உறுதிப்படுத்தவும்.",
+        "HINDI": "कृपया नीचे दिए गए विकल्पों में से एक चुनकर अपनी अपॉइंटमेंट की पुष्टि करें।",
+        "TELUGU": "దయచేసి క్రింది ఎంపికలలో ఒకదాన్ని ఎంచుకుని మీ అపాయింట్‌మెంట్‌ను నిర్ధారించండి.",
+        "MALAYALAM": "താഴെയുള്ള ഓപ്ഷനുകളിൽ ഒന്ന് തിരഞ്ഞെടുത്ത് നിങ്ങളുടെ അപ്പോയിന്റ്മെന്റ് സ്ഥിരീകരിക്കുക.",
+        "KANNADA": "ದಯವಿಟ್ಟು ಕೆಳಗಿನ ಆಯ್ಕೆಗಳಲ್ಲಿ ಒಂದನ್ನು ಆರಿಸಿ ನಿಮ್ಮ ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ ಅನ್ನು ಖಚಿತಪಡಿಸಿ.",
+        "URDU": "براہ کرم نیچے دیے گئے اختیارات میں سے ایک منتخب کر کے اپنی اپائنٹمنٹ کی تصدیق کریں۔"
+    },
+    "CHANGE_DETAILS_PROMPT": {
+        "ENGLISH": "What detail would you like to change?",
+        "TAMIL": "எந்த விவரத்தை மாற்ற விரும்புகிறீர்கள்?",
+        "HINDI": "आप कौन सा विवरण बदलना चाहते हैं?",
+        "TELUGU": "మీరు ఏ వివరాన్ని మార్చాలనుకుంటున్నారు?",
+        "MALAYALAM": "ഏത് വിവരമാണ് നിങ്ങൾ മാറ്റാൻ ആഗ്രഹിക്കുന്നത്?",
+        "KANNADA": "ನೀವು ಯಾವ ವಿವರವನ್ನು ಬದಲಾಯಿಸಲು ಬಯಸುತ್ತೀರಿ?",
+        "URDU": "آپ کون سی تفصیل تبدیل کرنا چاہتے ہیں؟"
+    }
+}
+
+for _p_key, _lang_map in BOOKING_CONFIRMATION_PROMPTS.items():
+    for _l_code, _p_text in _lang_map.items():
+        if _l_code in TRANSLATIONS:
+            TRANSLATIONS[_l_code].setdefault(_p_key, _p_text)
+
+
 def translate_response(key: str, language: str = "ENGLISH", **kwargs) -> str:
     """Translates a system message key into the selected language."""
     lang = language.upper() if language else "ENGLISH"

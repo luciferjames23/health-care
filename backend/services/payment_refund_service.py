@@ -129,12 +129,8 @@ def process_mock_payment(
 
         # 7. Update Bill Status if BILL_PAYMENT
         if bill_id:
-            cur.execute("""
-                SELECT COALESCE(SUM(amount), 0) FROM payments
-                WHERE bill_id = %s AND payment_status = 'SUCCESS';
-            """, (bill_id,))
-            total_paid_row = cur.fetchone()
-            total_paid = float(total_paid_row[0]) if total_paid_row else 0.0
+            from services.appointment_payments import get_bill_amount_paid
+            total_paid = float(get_bill_amount_paid(bill_id, cur=cur))
 
             cur.execute("SELECT net_amount FROM bills WHERE bill_id = %s;", (bill_id,))
             b_row = cur.fetchone()
@@ -300,20 +296,8 @@ def process_mock_refund(
 
         # 8. Recalculate Bill Status if Bill Payment
         if target_bill_id:
-            cur.execute("""
-                SELECT COALESCE(SUM(amount), 0) FROM payments
-                WHERE bill_id = %s AND payment_status = 'SUCCESS';
-            """, (target_bill_id,))
-            net_paid_row = cur.fetchone()
-            total_success_paid = float(net_paid_row[0]) if net_paid_row else 0.0
-
-            cur.execute("""
-                SELECT COALESCE(SUM(refund_amount), 0) FROM refunds
-                WHERE bill_id = %s AND status = 'SUCCESS';
-            """, (target_bill_id,))
-            total_refunded_bill = float(cur.fetchone()[0])
-
-            net_bill_paid = max(0.0, total_success_paid - total_refunded_bill)
+            from services.appointment_payments import get_bill_amount_paid
+            net_bill_paid = float(get_bill_amount_paid(target_bill_id, cur=cur))
 
             cur.execute("SELECT net_amount FROM bills WHERE bill_id = %s;", (target_bill_id,))
             b_row = cur.fetchone()

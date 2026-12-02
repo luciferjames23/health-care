@@ -372,7 +372,8 @@ def extract_entities(text: str) -> dict:
     normalized_symptoms = [symptom_norm_map.get(s, s) for s in found_symptoms]
 
     if normalized_symptoms:
-        entities["reason"] = f"Symptoms: {', '.join(normalized_symptoms)}"
+        from agent.reason_for_visit import clean_reason_for_visit
+        entities["reason"] = clean_reason_for_visit(normalized_symptoms) or clean_reason_for_visit(normalized_symptoms[:1])
     elif "checkup" in text_lower or "regular checkup" in text_lower:
         entities["reason"] = "Regular Checkup"
 
