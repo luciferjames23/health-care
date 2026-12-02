@@ -1,12 +1,39 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { apiService } from '../services/api';
 import SearchInput from './SearchInput';
+import SearchableSelect from './SearchableSelect';
 import TablePagination from './TablePagination';
 import { TableSkeleton } from './ModuleLoadingScreen';
 import { LoadingSpinner, ButtonSpinner } from './LoadingSpinner';
 import { Clock, Calendar, AlertCircle, CheckCircle } from 'lucide-react';
 
 const DAYS = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'];
+const VIEW_TABS = ['roster', 'schedules'];
+
+// The open tab and schedule filters live in the URL query (?tab=&doctor=&day=) so a page
+// refresh reopens exactly the same view instead of the default Doctor tab.
+function readViewParam(name) {
+  try {
+    return new URLSearchParams(window.location.search).get(name) || '';
+  } catch {
+    return '';
+  }
+}
+
+function writeViewParams(params) {
+  try {
+    const url = new URL(window.location.href);
+    Object.entries(params).forEach(([key, value]) => {
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    });
+    if (url.href !== window.location.href) {
+      window.history.replaceState(window.history.state, '', url.href);
+    }
+  } catch {
+    // URL sync is a convenience; the view keeps working without it.
+  }
+}
 
 export function format12HourTime(timeStr) {
   if (!timeStr) return '—';
@@ -27,7 +54,7 @@ export function format12HourTime(timeStr) {
   return `${padHours}:${minutes} ${ampm}`;
 }
 
-export default function DoctorsView({ onNavigate, userRole = 'Hospital Management', initialTab = 'roster' }) {
+export default function DoctorsView({ onNavigate, userRole = 'Hospital Management', initialTab }) {
   const [loading, setLoading] = useState(false);
   const [doctors, setDoctors] = useState([]);
   const [departmentsList, setDepartmentsList] = useState([]);
@@ -56,12 +83,19 @@ export default function DoctorsView({ onNavigate, userRole = 'Hospital Managemen
     }
   }, [search]);
   const [actionSuccess, setActionSuccess] = useState('');
-  const [activeTab, setActiveTab] = useState(initialTab || 'roster'); // 'roster' | 'schedules'
+  // 'roster' | 'schedules' — the URL wins (page refresh), then the parent's initialTab, then 'roster'.
+  const [activeTab, setActiveTab] = useState(() => {
+    const fromUrl = readViewParam('tab');
+    return VIEW_TABS.includes(fromUrl) ? fromUrl : (initialTab || 'roster');
+  });
 
+  // Apply a new initialTab only when the parent actually changes it, not on the first render.
+  const initialTabRef = React.useRef(initialTab);
   useEffect(() => {
-    if (initialTab) {
+    if (initialTab && initialTab !== initialTabRef.current) {
       setActiveTab(initialTab);
     }
+    initialTabRef.current = initialTab;
   }, [initialTab]);
 
   // Add Doctor Modal State
@@ -100,9 +134,20 @@ export default function DoctorsView({ onNavigate, userRole = 'Hospital Managemen
   });
   const [editLoading, setEditLoading] = useState(false);
 
-  const [schedDoctorFilter, setSchedDoctorFilter] = useState('');
-  const [schedDayFilter, setSchedDayFilter] = useState('');
-  const [schedDoctorId, setSchedDoctorId] = useState('');
+  const [schedDoctorFilter, setSchedDoctorFilter] = useState(() => readViewParam('doctor'));
+  const [schedDayFilter, setSchedDayFilter] = useState(() => {
+    const day = readViewParam('day').toUpperCase();
+    return DAYS.includes(day) ? day : '';
+  });
+  const [schedDoctorId, setSchedDoctorId] = useState(() => readViewParam('doctor'));
+
+  useEffect(() => {
+    writeViewParams({
+      tab: activeTab,
+      doctor: activeTab === 'schedules' ? schedDoctorFilter : '',
+      day: activeTab === 'schedules' ? schedDayFilter : '',
+    });
+  }, [activeTab, schedDoctorFilter, schedDayFilter]);
   const [schedDay, setSchedDay] = useState('MONDAY');
   const [schedStartTime, setSchedStartTime] = useState('09:00');
   const [schedEndTime, setSchedEndTime] = useState('17:00');
@@ -421,6 +466,20 @@ export default function DoctorsView({ onNavigate, userRole = 'Hospital Managemen
     return doctors.filter(d => (d.status || '').toUpperCase() === 'ACTIVE');
   }, [doctors]);
 
+  // Options for the searchable doctor dropdowns (same labels as the former native selects).
+  const activeDoctorOptions = useMemo(() => activeDoctors.map(d => ({
+    value: String(d.id),
+    label: `${d.display_name || `Dr. ${d.first_name} ${d.last_name}`} (${d.department_name || d.department || 'General'})`,
+  })), [activeDoctors]);
+  const doctorFilterOptions = useMemo(
+    () => [{ value: '', label: `All Doctors (${activeDoctors.length} Total)` }, ...activeDoctorOptions],
+    [activeDoctorOptions, activeDoctors.length]
+  );
+  const doctorFormOptions = useMemo(
+    () => [{ value: '', label: '— Select Doctor —' }, ...activeDoctorOptions],
+    [activeDoctorOptions]
+  );
+
   const selectedDoctorObj = useMemo(() => {
     if (!schedDoctorFilter) return null;
     return activeDoctors.find(d => String(d.id) === String(schedDoctorFilter)) ||
@@ -687,18 +746,16 @@ export default function DoctorsView({ onNavigate, userRole = 'Hospital Managemen
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
             <div style={{ background: '#fff', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '12px 16px' }}>
               <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '.04em' }}>Active Doctor Filter</div>
-              <select
+              <SearchableSelect
+                ariaLabel="Active doctor filter"
                 value={schedDoctorFilter}
-                onChange={e => handleSelectDoctorFilter(e.target.value)}
+                onChange={handleSelectDoctorFilter}
+                options={doctorFilterOptions}
+                placeholder={`All Doctors (${activeDoctors.length} Total)`}
+                searchPlaceholder="Search doctor or department…"
+                noResultsText="No doctors match your search"
                 style={{ width: '100%', marginTop: '6px', height: '32px', padding: '0 8px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '12.5px', fontWeight: 600, color: '#0f172a' }}
-              >
-                <option value="">All Doctors ({activeDoctors.length} Total)</option>
-                {activeDoctors.map(d => (
-                  <option key={d.id} value={d.id}>
-                    {d.display_name || `Dr. ${d.first_name} ${d.last_name}`} ({d.department_name || d.department || 'General'})
-                  </option>
-                ))}
-              </select>
+              />
             </div>
 
             <div style={{ background: '#fff', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '12px 16px' }}>
@@ -744,19 +801,16 @@ export default function DoctorsView({ onNavigate, userRole = 'Hospital Managemen
                 <label style={{ fontSize: '12px', fontWeight: 600, color: '#334155', display: 'block', marginBottom: '4px' }}>
                   Doctor <span style={{ color: '#dc2626' }}>*</span>
                 </label>
-                <select
+                <SearchableSelect
+                  ariaLabel="Doctor"
                   value={schedDoctorId}
-                  onChange={e => setSchedDoctorId(e.target.value)}
+                  onChange={setSchedDoctorId}
+                  options={doctorFormOptions}
+                  placeholder="— Select Doctor —"
+                  searchPlaceholder="Search doctor or department…"
+                  noResultsText="No doctors match your search"
                   style={{ width: '100%', height: '34px', padding: '0 8px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '12.5px' }}
-                  required
-                >
-                  <option value="">— Select Doctor —</option>
-                  {activeDoctors.map(d => (
-                    <option key={d.id} value={d.id}>
-                      {d.display_name || `Dr. ${d.first_name} ${d.last_name}`} ({d.department_name || d.department || 'General'})
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
 
               <div>
@@ -842,18 +896,16 @@ export default function DoctorsView({ onNavigate, userRole = 'Hospital Managemen
 
               <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
                 <div style={{ minWidth: '170px' }}>
-                  <select
+                  <SearchableSelect
+                    ariaLabel="Filter schedules by doctor"
                     value={schedDoctorFilter}
-                    onChange={e => handleSelectDoctorFilter(e.target.value)}
+                    onChange={handleSelectDoctorFilter}
+                    options={doctorFilterOptions}
+                    placeholder={`All Doctors (${activeDoctors.length} Total)`}
+                    searchPlaceholder="Search doctor or department…"
+                    noResultsText="No doctors match your search"
                     style={{ height: '32px', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '0 8px', fontSize: '12px', fontWeight: 500, color: '#15181b', background: '#fff', width: '100%' }}
-                  >
-                    <option value="">All Doctors ({activeDoctors.length} Total)</option>
-                    {activeDoctors.map(d => (
-                      <option key={d.id} value={d.id}>
-                        {d.display_name || `Dr. ${d.first_name} ${d.last_name}`} ({d.department_name || d.department || 'General'})
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
 
                 <div style={{ minWidth: '120px' }}>

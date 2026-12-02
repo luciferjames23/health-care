@@ -1311,7 +1311,7 @@ export function FinancialRevenueView({ initialTab = "billing", onOpenDrawer, onO
             )}
 
             {/* Table Rows */}
-            {!loadingBills && displayBills.map((b) => {
+            {!loadingBills && displayBills.map((b, idx) => {
               const isOutpatient = b.patient_type_code === "OP" || b.is_inpatient === false;
               const est = Number(b.gross_amount) || Number(b.total) || 1;
               const act = Number(b.total) || 0;

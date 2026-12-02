@@ -177,21 +177,29 @@ export const LoadingSpinner: React.FC<LoadingSpinnerProps> = ({
 };
 
 /**
- * Convenient in-button spinner helper
+ * Convenient in-button spinner helper.
+ * `loading` controls visibility: pass the in-flight flag (`loading={saving}`) and the spinner
+ * shows only while it is true. When omitted, the caller renders it conditionally itself.
  */
-export const ButtonSpinner: React.FC<{ size?: number; color?: string; style?: React.CSSProperties }> = ({
+export const ButtonSpinner: React.FC<{ size?: number; color?: string; style?: React.CSSProperties; loading?: boolean }> = ({
   size = 14,
   color = 'currentColor',
   style = {},
-}) => (
-  <LoadingSpinner
-    inline
-    size={size}
-    color={color}
-    trackColor="rgba(255, 255, 255, 0.25)"
-    style={{ marginRight: 6, ...style }}
-  />
-);
+  loading,
+}) => {
+  if (loading === false) {
+    return null;
+  }
+  return (
+    <LoadingSpinner
+      inline
+      size={size}
+      color={color}
+      trackColor="rgba(255, 255, 255, 0.25)"
+      style={{ marginRight: 6, ...style }}
+    />
+  );
+};
 
 /**
  * Convenient table/card overlay spinner helper
