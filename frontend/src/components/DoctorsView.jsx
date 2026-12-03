@@ -1290,6 +1290,33 @@ export default function DoctorsView({ onNavigate, userRole = 'Hospital Managemen
                 </div>
               </div>
 
+              <div style={{ display: 'flex', gap: '12px' }}>
+                <div style={{ flex: 1 }}>
+                  <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#52585e' }}>Department</label>
+                  <select value={editForm.department_id} onChange={e => setEditForm({ ...editForm, department_id: e.target.value })} style={{ width: '100%', height: '32px', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '0 8px', fontSize: '12px' }}>
+                    <option value="">— Select Department —</option>
+                    {departmentsList.map(d => (
+                      <option key={d.id} value={String(d.id)}>{d.department_name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div style={{ flex: 1 }}>
+                  <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#52585e' }}>Qualification</label>
+                  <input value={editForm.qualification} onChange={e => setEditForm({ ...editForm, qualification: e.target.value })} placeholder="e.g. MD, MBBS" style={{ width: '100%', height: '32px', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '0 8px', fontSize: '12px' }} />
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '12px' }}>
+                <div style={{ flex: 1 }}>
+                  <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#52585e' }}>Consultation Fee (₹)</label>
+                  <input type="number" min="0" step="1" value={editForm.consultation_fee} onChange={e => setEditForm({ ...editForm, consultation_fee: e.target.value })} placeholder="500" style={{ width: '100%', height: '32px', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '0 8px', fontSize: '12px' }} />
+                </div>
+                <div style={{ flex: 1 }}>
+                  <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#52585e' }}>Experience (Years)</label>
+                  <input type="number" min="0" step="1" value={editForm.experience_years} onChange={e => setEditForm({ ...editForm, experience_years: e.target.value })} placeholder="5" style={{ width: '100%', height: '32px', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '0 8px', fontSize: '12px' }} />
+                </div>
+              </div>
+
               <div style={{ display: 'flex', gap: '12px', background: '#f8fafc', padding: '10px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
                 <div style={{ flex: 1 }}>
                   <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#0f172a' }}>Update Username</label>
