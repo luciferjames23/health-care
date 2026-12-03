@@ -1,0 +1,116 @@
+{
+  "version": "6.3",
+  "screens": [
+    {
+      "id": "REGISTRATION",
+      "title": "രോഗി രജിസ്ട്രേഷൻ",
+      "terminal": true,
+      "success": true,
+      "data": {
+        "full_name": {
+          "type": "string",
+          "__example__": "Jacky K"
+        },
+        "phone": {
+          "type": "string",
+          "__example__": "+919876543210"
+        },
+        "email": {
+          "type": "string",
+          "__example__": "jacky@example.com"
+        },
+        "max_date": {
+          "type": "string",
+          "__example__": "2026-12-02"
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextSubheading",
+            "text": "രജിസ്റ്റർ ചെയ്യാൻ നിങ്ങളുടെ വിവരങ്ങൾ പൂരിപ്പിക്കുക."
+          },
+          {
+            "type": "TextInput",
+            "name": "full_name",
+            "label": "മുഴുവൻ പേര്",
+            "input-type": "text",
+            "required": true,
+            "min-chars": 2,
+            "max-chars": 80,
+            "helper-text": "തിരിച്ചറിയൽ രേഖയിലുള്ളതുപോലെ",
+            "init-value": "${data.full_name}"
+          },
+          {
+            "type": "DatePicker",
+            "name": "date_of_birth",
+            "label": "ജനന തീയതി",
+            "required": true,
+            "max-date": "${data.max_date}",
+            "helper-text": "നിങ്ങളുടെ ജനന തീയതി തിരഞ്ഞെടുക്കുക"
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "gender",
+            "label": "ലിംഗം",
+            "required": true,
+            "data-source": [
+              {
+                "id": "Male",
+                "title": "പുരുഷൻ"
+              },
+              {
+                "id": "Female",
+                "title": "സ്ത്രീ"
+              },
+              {
+                "id": "Other",
+                "title": "മറ്റുള്ളവ"
+              }
+            ]
+          },
+          {
+            "type": "TextInput",
+            "name": "phone",
+            "label": "ഫോൺ നമ്പർ",
+            "input-type": "phone",
+            "required": true,
+            "helper-text": "രാജ്യ കോഡ് ഉൾപ്പെടെ മൊബൈൽ നമ്പർ",
+            "init-value": "${data.phone}"
+          },
+          {
+            "type": "TextInput",
+            "name": "email",
+            "label": "ഇമെയിൽ",
+            "input-type": "email",
+            "required": false,
+            "helper-text": "ഐച്ഛികം, അപ്പോയിന്റ്മെന്റ് വിവരങ്ങൾക്ക്",
+            "init-value": "${data.email}"
+          },
+          {
+            "type": "OptIn",
+            "name": "consent",
+            "label": "ചികിത്സയ്ക്കും അപ്പോയിന്റ്മെന്റ് സേവനങ്ങൾക്കുമായി എന്റെ വിവരങ്ങൾ ആശുപത്രി സൂക്ഷിക്കാൻ ഞാൻ സമ്മതിക്കുന്നു.",
+            "required": true
+          },
+          {
+            "type": "Footer",
+            "label": "സമർപ്പിക്കുക",
+            "on-click-action": {
+              "name": "complete",
+              "payload": {
+                "full_name": "${form.full_name}",
+                "date_of_birth": "${form.date_of_birth}",
+                "gender": "${form.gender}",
+                "phone": "${form.phone}",
+                "email": "${form.email}",
+                "consent": "${form.consent}"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -685,6 +685,67 @@ def send_registration_flow_message(to_number: str, text: str, current_lang: str 
     return send_button_message(to_number, text, buttons)
 
 
+def send_flow_message(
+    to_number: str,
+    body_text: str,
+    flow_id: str,
+    flow_token: str,
+    flow_cta: str,
+    screen: str,
+    data: Optional[dict] = None,
+    mode: str = "published",
+) -> dict:
+    """
+    Sends an interactive WhatsApp Flow (native form) message.
+    Unlike send_registration_flow_message, this never substitutes another message on
+    failure: it returns {"success": False, "error": ...} so the caller decides the fallback.
+    mode: "draft" sends an unpublished flow (testing), "published" for production.
+    """
+    to_number = clean_whatsapp_number(to_number)
+    action_payload = {"screen": screen}
+    if data:
+        action_payload["data"] = data
+    parameters = {
+        "flow_message_version": "3",
+        "flow_token": flow_token,
+        "flow_id": flow_id,
+        "flow_cta": flow_cta,
+        "flow_action": "navigate",
+        "flow_action_payload": action_payload,
+    }
+    if str(mode).lower() == "draft":
+        parameters["mode"] = "draft"
+    payload = {
+        "messaging_product": "whatsapp",
+        "recipient_type": "individual",
+        "to": to_number,
+        "type": "interactive",
+        "interactive": {
+            "type": "flow",
+            "body": {"text": body_text[:1024]},
+            "action": {"name": "flow", "parameters": parameters},
+        },
+    }
+
+    if is_mock_mode():
+        log_outbound_simulation("flow", to_number, payload)
+        return {"success": True, "message_id": f"wam.mock_flow_{uuid.uuid4().hex[:12]}"}
+
+    url = f"{get_api_url()}/{get_phone_number_id()}/messages"
+    headers = {"Authorization": f"Bearer {get_access_token()}", "Content-Type": "application/json"}
+    try:
+        res = get_http_session().post(url, json=payload, headers=headers, timeout=10)
+        if not res.ok:
+            parse_and_log_meta_error(res)
+            return {"success": False, "error": get_meta_error_message(res), "status_code": res.status_code}
+        resp_data = res.json()
+        msg_id = (resp_data.get("messages") or [{}])[0].get("id")
+        return {"success": True, "message_id": msg_id, "response": resp_data}
+    except Exception as e:
+        print(f"[WhatsApp] send_flow_message error: {e}")
+        return {"success": False, "error": str(e)}
+
+
 def send_audio_message(to_number: str, audio_data_uri_or_path: str) -> dict:
     """
     Send audio/voice message.

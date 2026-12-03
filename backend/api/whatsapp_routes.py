@@ -48,6 +48,7 @@ import agent.message_aggregator as message_aggregator
 import voice.speech_to_text as speech_to_text
 import voice.text_to_speech as text_to_speech
 import voice.whatsapp_client as whatsapp_client
+import services.registration_flow_service as registration_flow_service
 from utils.phone_utils import normalize_phone
 
 # Module-level aggregator singleton — 3 s debounce window
@@ -449,7 +450,24 @@ def process_and_send_reply(session_code: str, sender_num: str, message_id: str, 
 
         t_send_start = time.monotonic()
         print(f"[TRACE_WH] [DISPATCHING_RESPONSE] wamid={message_id} | intent={agent_res.get('intent')} | type={agent_res.get('interactive_type')}")
-        if agent_res.get("interactive_type") == "flow":
+        # New-patient registration: native WhatsApp form when enabled; otherwise (or if it
+        # cannot be sent) the chat registration prompt below, whose state is already set.
+        flow_sent = None
+        flow_opts = agent_res.get("registration_flow")
+        if flow_opts:
+            opts = flow_opts if isinstance(flow_opts, dict) else {}
+            reply_lang = agent_res.get("language", "ENGLISH")
+            flow_sent = registration_flow_service.send_registration_flow(
+                sender_num, session_code, reply_lang,
+                body_key=opts.get("body_key") or "REG_FLOW_BODY", body_prefix=opts.get("body_prefix")
+            )
+            if not flow_sent.get("success"):
+                # Visible WARNING + conversational registration; its prompt replaces the form text.
+                reason = f"form send failed ({flow_sent.get('reason')}: {flow_sent.get('error') or 'n/a'})"
+                agent_res = registration_flow_service.fallback_to_chat_registration(session_code, reply_lang, reason)
+        if flow_sent and flow_sent.get("success"):
+            send_res = flow_sent
+        elif agent_res.get("interactive_type") == "flow":
             send_res = whatsapp_client.send_registration_flow_message(
                 sender_num,
                 text=agent_res.get("response"),
@@ -698,6 +716,39 @@ def process_voice_reply(session_id: str, from_number: str, msg_id: str, audio_da
         print(f"[VOICE_PERF] wamid={msg_id} outcome={outcome} {stages} total={total_ms}ms")
 
 
+def _send_agent_response(sender_num: str, agent_res: dict) -> dict:
+    """Delivers an agent reply (text or interactive buttons/list) like process_and_send_reply does."""
+    if not agent_res or not agent_res.get("response"):
+        return {}
+    if agent_res.get("interactive_buttons"):
+        agent_res = response_validator.normalize_interactive_type(agent_res)
+        list_title, sec_title = resolve_context_aware_interactive_titles(agent_res)
+        return whatsapp_client.send_button_message(
+            sender_num,
+            agent_res["response"],
+            agent_res["interactive_buttons"],
+            list_button_title=list_title,
+            section_title=sec_title,
+            interactive_type=agent_res.get("interactive_type")
+        )
+    return whatsapp_client.send_text_message(sender_num, agent_res["response"])
+
+
+def process_registration_flow_reply(session_id: str, from_number: str, msg_id: str, form: dict):
+    """Background task for a submitted WhatsApp registration form (interactive nfm_reply)."""
+    try:
+        registration_flow_service.process_registration_flow_reply(session_id, from_number, msg_id, form, _send_agent_response)
+    except Exception as exc:
+        print(f"[REG_FLOW_ERROR] wamid={msg_id} | error={exc}")
+        traceback.print_exc()
+        whatsapp_client.send_text_message(
+            from_number,
+            "I encountered an issue processing your request. Please try again or type 'main menu'."
+        )
+    finally:
+        record_whatsapp_message_id(session_id, msg_id)
+
+
 @router.get("/webhook")
 def verify_webhook(
     hub_mode: str = Query(None, alias="hub.mode"),
@@ -926,6 +977,18 @@ def handle_whatsapp_webhook(payload: dict, background_tasks: Optional[Background
                 elif i_type == "list_reply":
                     interactive_id = interactive_obj.get("list_reply", {}).get("id", "")
                     text_body = interactive_obj.get("list_reply", {}).get("title") or interactive_id
+                elif i_type == "nfm_reply":
+                    # Submitted WhatsApp Flow (native form), e.g. new-patient registration
+                    form = registration_flow_service.parse_flow_reply(interactive_obj)
+                    if form is None:
+                        return {"status": "ok", "detail": "Unreadable flow response"}
+                    background_tasks.add_task(process_registration_flow_reply, session_id, from_number, msg_id, form)
+                    return {
+                        "status": "success",
+                        "message_id": msg_id,
+                        "session_id": session_id,
+                        "detail": "Flow response queued"
+                    }
                 else:
                     text_body = ""
             else:

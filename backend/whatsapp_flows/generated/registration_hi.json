@@ -1,0 +1,116 @@
+{
+  "version": "6.3",
+  "screens": [
+    {
+      "id": "REGISTRATION",
+      "title": "मरीज़ पंजीकरण",
+      "terminal": true,
+      "success": true,
+      "data": {
+        "full_name": {
+          "type": "string",
+          "__example__": "Jacky K"
+        },
+        "phone": {
+          "type": "string",
+          "__example__": "+919876543210"
+        },
+        "email": {
+          "type": "string",
+          "__example__": "jacky@example.com"
+        },
+        "max_date": {
+          "type": "string",
+          "__example__": "2026-12-02"
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextSubheading",
+            "text": "पंजीकरण के लिए अपना विवरण भरें।"
+          },
+          {
+            "type": "TextInput",
+            "name": "full_name",
+            "label": "पूरा नाम",
+            "input-type": "text",
+            "required": true,
+            "min-chars": 2,
+            "max-chars": 80,
+            "helper-text": "पहचान पत्र के अनुसार",
+            "init-value": "${data.full_name}"
+          },
+          {
+            "type": "DatePicker",
+            "name": "date_of_birth",
+            "label": "जन्म तिथि",
+            "required": true,
+            "max-date": "${data.max_date}",
+            "helper-text": "अपनी जन्म तिथि चुनें"
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "gender",
+            "label": "लिंग",
+            "required": true,
+            "data-source": [
+              {
+                "id": "Male",
+                "title": "पुरुष"
+              },
+              {
+                "id": "Female",
+                "title": "महिला"
+              },
+              {
+                "id": "Other",
+                "title": "अन्य"
+              }
+            ]
+          },
+          {
+            "type": "TextInput",
+            "name": "phone",
+            "label": "फ़ोन नंबर",
+            "input-type": "phone",
+            "required": true,
+            "helper-text": "देश कोड सहित मोबाइल नंबर",
+            "init-value": "${data.phone}"
+          },
+          {
+            "type": "TextInput",
+            "name": "email",
+            "label": "ईमेल",
+            "input-type": "email",
+            "required": false,
+            "helper-text": "वैकल्पिक, अपॉइंटमेंट अपडेट के लिए",
+            "init-value": "${data.email}"
+          },
+          {
+            "type": "OptIn",
+            "name": "consent",
+            "label": "मैं इलाज और अपॉइंटमेंट सेवाओं के लिए अस्पताल द्वारा मेरी जानकारी रखने से सहमत हूँ।",
+            "required": true
+          },
+          {
+            "type": "Footer",
+            "label": "जमा करें",
+            "on-click-action": {
+              "name": "complete",
+              "payload": {
+                "full_name": "${form.full_name}",
+                "date_of_birth": "${form.date_of_birth}",
+                "gender": "${form.gender}",
+                "phone": "${form.phone}",
+                "email": "${form.email}",
+                "consent": "${form.consent}"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

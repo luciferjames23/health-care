@@ -1,0 +1,116 @@
+{
+  "version": "6.3",
+  "screens": [
+    {
+      "id": "REGISTRATION",
+      "title": "நோயாளி பதிவு",
+      "terminal": true,
+      "success": true,
+      "data": {
+        "full_name": {
+          "type": "string",
+          "__example__": "Jacky K"
+        },
+        "phone": {
+          "type": "string",
+          "__example__": "+919876543210"
+        },
+        "email": {
+          "type": "string",
+          "__example__": "jacky@example.com"
+        },
+        "max_date": {
+          "type": "string",
+          "__example__": "2026-12-02"
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextSubheading",
+            "text": "பதிவு செய்ய உங்கள் விவரங்களை நிரப்பவும்."
+          },
+          {
+            "type": "TextInput",
+            "name": "full_name",
+            "label": "முழு பெயர்",
+            "input-type": "text",
+            "required": true,
+            "min-chars": 2,
+            "max-chars": 80,
+            "helper-text": "அடையாள அட்டையில் உள்ளபடி",
+            "init-value": "${data.full_name}"
+          },
+          {
+            "type": "DatePicker",
+            "name": "date_of_birth",
+            "label": "பிறந்த தேதி",
+            "required": true,
+            "max-date": "${data.max_date}",
+            "helper-text": "உங்கள் பிறந்த தேதியைத் தேர்ந்தெடுக்கவும்"
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "gender",
+            "label": "பாலினம்",
+            "required": true,
+            "data-source": [
+              {
+                "id": "Male",
+                "title": "ஆண்"
+              },
+              {
+                "id": "Female",
+                "title": "பெண்"
+              },
+              {
+                "id": "Other",
+                "title": "மற்றவை"
+              }
+            ]
+          },
+          {
+            "type": "TextInput",
+            "name": "phone",
+            "label": "தொலைபேசி எண்",
+            "input-type": "phone",
+            "required": true,
+            "helper-text": "நாட்டுக் குறியீட்டுடன் மொபைல் எண்",
+            "init-value": "${data.phone}"
+          },
+          {
+            "type": "TextInput",
+            "name": "email",
+            "label": "மின்னஞ்சல்",
+            "input-type": "email",
+            "required": false,
+            "helper-text": "விருப்பத்திற்குரியது, சந்திப்பு தகவல்களுக்கு",
+            "init-value": "${data.email}"
+          },
+          {
+            "type": "OptIn",
+            "name": "consent",
+            "label": "சிகிச்சை மற்றும் சந்திப்பு சேவைகளுக்காக என் விவரங்களை மருத்துவமனை சேமிக்க ஒப்புக்கொள்கிறேன்.",
+            "required": true
+          },
+          {
+            "type": "Footer",
+            "label": "சமர்ப்பிக்கவும்",
+            "on-click-action": {
+              "name": "complete",
+              "payload": {
+                "full_name": "${form.full_name}",
+                "date_of_birth": "${form.date_of_birth}",
+                "gender": "${form.gender}",
+                "phone": "${form.phone}",
+                "email": "${form.email}",
+                "consent": "${form.consent}"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

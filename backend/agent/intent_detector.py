@@ -220,7 +220,8 @@ PATTERNS = {
     "REGISTER_PATIENT": [
         r"\b(register\s*(patient|account|me|myself|new)?|new\s*patient\s*registration|"
         r"patient\s*registration|sign\s*up|first\s*time\s*(patient|visitor|here)|"
-        r"new\s*here|create\s*(account|profile)|btn_first_time)\b",
+        r"new\s*here|create\s*(account|profile)|btn_first_time|new\s*patient|first\s*visit|"
+        r"(never|not)\s*(been|visited|come)\s*(here\s*)?(before|here))\b",
         r"(பதிவு|புதிய\s*நோயாளி|முதல்\s*முறை)",
         r"(पंजीकरण|नया\s*मरीज|पहली\s*बार|रजिस्टर)",
         r"(నమోదు|కొత్త\s*రోగి|మొదటి\s*సారి)",
@@ -276,6 +277,37 @@ PATTERNS = {
         r"(رائے|ریٹنگ|شکایت|تجربہ)"
     ],
 }
+
+# "I am already a patient" requests (identification by patient ID / another number).
+# Kept outside PATTERNS so it does not change detect_intent() results elsewhere.
+EXISTING_PATIENT_PATTERN = (
+    r"\b(existing\s*patient|already\s*(a\s*)?(registered|patient)|registered\s*patient|"
+    r"old\s*patient|my\s*patient\s*(id|code|number)|btn_existing_patient)\b|"
+    r"\b(P\d{3,7}|MER-PAT-\d{4,})\b|"
+    r"(ஏற்கனவே|பழைய\s*நோயாளி|पहले\s*से\s*(पंजीकृत|रजिस्टर)|पुराना\s*मरीज|मौजूदा\s*मरीज|ఇప్పటికే|ప్రస్తుత\s*పేషెంట్|ഇതിനകം|നിലവിലുള്ള\s*രോഗി|ಈಗಾಗಲೇ|ಹಾಲಿ\s*ರೋಗಿ|پہلے\s*سے|موجودہ\s*مریض)"
+)
+
+# Intents an unregistered visitor may ask about without a patient record.
+GENERAL_INFO_INTENTS = {
+    "HOSPITAL_INFORMATION", "DEPARTMENT_INFORMATION", "DOCTOR_AVAILABILITY", "EMERGENCY_GUIDANCE",
+    "HUMAN_ESCALATION", "LANGUAGE_CHANGE", "PRE_ADMISSION", "THANK_YOU", "GOODBYE",
+}
+
+
+def is_registration_request(text: str) -> bool:
+    """True when the message asks to register as a new patient (any supported language)."""
+    return detect_intent(text or "", None) == "REGISTER_PATIENT"
+
+
+def is_existing_patient_request(text: str) -> bool:
+    """True when the visitor says they are already a patient or sends a patient ID."""
+    return bool(re.search(EXISTING_PATIENT_PATTERN, text or "", re.IGNORECASE))
+
+
+def is_general_question(text: str) -> bool:
+    """True for questions that need no patient record (timings, departments, doctors, help)."""
+    return detect_intent(text or "", None) in GENERAL_INFO_INTENTS
+
 
 # Unambiguous "I want to give feedback" requests. Unlike PATTERNS["FEEDBACK"], this excludes
 # generic words ("rate", "review", "experience", "complaint") that also occur in normal

@@ -28,6 +28,7 @@ import agent.grounding_validator as grounding_validator
 import agent.conversation_stages as conversation_stages
 import agent.reason_for_visit as reason_for_visit
 import services.appointment_payments as appointment_payments
+import services.registration_flow_service as registration_flow_service
 import agent.feedback_agent as feedback_agent
 from utils.phone_utils import get_phone_query_condition, get_phone_query_params, normalize_phone, extract_whatsapp_number, to_canonical_e164, parse_and_normalize_phone
 import utils.cache_service as cache_service
@@ -1406,6 +1407,58 @@ def handle_unknown_patient_identification_flow(
             else:
                 return prompt_patient_selection(conversation_code, state, current_lang, action_intent=state.get("pending_action_intent") or state.get("intent") or "PATIENT_PROFILE")
 
+    # Leaving an unfinished registration (e.g. a WhatsApp registration form that was not
+    # submitted): Main Menu / cancel returns the unregistered patient to the start choice
+    # instead of re-asking for the next registration field.
+    is_leave_request = btn_id == "btn_main_menu" or (
+        not btn_id and msg_lower.strip(" .!") in ("main menu", "menu", "cancel", "exit")
+    )
+    if is_leave_request and stage in ("REGISTRATION", "REGISTRATION_EDIT") and not state.get("reg_confirmation_pending"):
+        state["registration_fields"] = {
+            "first_name": None, "last_name": None, "date_of_birth": None, "gender": None, "phone": None,
+            "reason_for_visit": None, "email": None, "blood_group": None
+        }
+        state["registration_stage"] = None
+        state["registration_edit_field"] = None
+        state["registration_name"] = None
+        state["registration_dob"] = None
+        state["registration_gender"] = None
+        clear_stale_registration_state(state)
+        # A registered number (e.g. leaving a family-member registration) returns to its own
+        # profiles / main menu, never to "existing patient or first-time?".
+        registered = patient_id_service.get_all_patients_by_phone(whatsapp_val or "") if whatsapp_val else []
+        if registered:
+            if len(registered) == 1:
+                p_data = registered[0]
+                state["patient_id"] = p_data["id"]
+                state["selected_patient_id"] = p_data["id"]
+                state.setdefault("entities", {})["patient_id"] = p_data["id"]
+                state["patient_identification_stage"] = "COMPLETED"
+                full_name = format_patient_full_name(p_data.get("first_name"), p_data.get("last_name"), p_data.get("full_name"))
+                resp = f"Welcome back, {full_name}! 👋\n\nHow can I help you today?"
+                state["interactive_buttons"] = main_menu_buttons
+                state_manager.save_conversation_state(conversation_code, state)
+                log_message_to_db(conversation_code, "AI_AGENT", resp, current_lang, "PATIENT_IDENTIFICATION", state)
+                return {"success": True, "conversation_id": conversation_code, "language": current_lang,
+                        "intent": "PATIENT_IDENTIFICATION", "response": resp, "interactive_buttons": main_menu_buttons}
+            return prompt_patient_selection(conversation_code, state, current_lang)
+        state["patient_identification_stage"] = "AWAITING_PATIENT_TYPE"
+        prompt_text = language_service.get_patient_identification_prompt("PATIENT_IDENTIFICATION_PROMPT", current_lang)
+        state["interactive_buttons"] = [
+            language_service.get_translated_button("btn_first_time", current_lang),
+            language_service.get_translated_button("btn_existing_patient", current_lang)
+        ]
+        state_manager.save_conversation_state(conversation_code, state)
+        log_message_to_db(conversation_code, "AI_AGENT", prompt_text, current_lang, "PATIENT_IDENTIFICATION", state)
+        return {
+            "success": True,
+            "conversation_id": conversation_code,
+            "language": current_lang,
+            "intent": "PATIENT_IDENTIFICATION",
+            "response": prompt_text,
+            "interactive_buttons": state["interactive_buttons"]
+        }
+
     # Handle Language Buttons
     if btn_id and btn_id.startswith("btn_lang_"):
         lang_code_map = {
@@ -1415,6 +1468,12 @@ def handle_unknown_patient_identification_flow(
         current_lang = lang_code_map.get(btn_id, "ENGLISH")
         state["language"] = current_lang
         lang_msg = language_service.translate_response("LANGUAGE_CHANGED", current_lang)
+        # First-time visitor in WhatsApp flow mode: language chosen -> welcome + registration form.
+        if registration_flow_service.registration_mode() == "flow" and \
+                not patient_id_service.get_all_patients_by_phone(whatsapp_val or "") and \
+                registration_flow_service.flow_available(conversation_code, current_lang):
+            return start_new_patient_registration(conversation_code, state, current_lang,
+                                                  body_key="REG_FLOW_WELCOME_BODY", body_prefix=lang_msg)
         prompt_text = language_service.get_patient_identification_prompt("PATIENT_IDENTIFICATION_PROMPT", current_lang)
         full_resp = f"{lang_msg}\n\n{prompt_text}"
         state["interactive_buttons"] = [
@@ -1752,6 +1811,10 @@ def handle_unknown_patient_identification_flow(
             state["registration_stage"] = "REGISTRATION"
             state_manager.save_conversation_state(conversation_code, state)
             log_message_to_db(conversation_code, "AI_AGENT", resp, current_lang, "REGISTER_PATIENT", state)
+            # A freshly started registration goes through the single registration starter
+            # (WhatsApp form in flow mode). This chat prompt continues only a chat registration.
+            if is_explicit_reg and not state.get("registration_chat_fallback"):
+                return start_new_patient_registration(conversation_code, state, current_lang)
             return {"success": True, "conversation_id": conversation_code, "language": current_lang, "intent": "REGISTER_PATIENT", "response": resp, "interactive_buttons": []}
 
         if not reg_fields.get("date_of_birth"):
@@ -1944,16 +2007,162 @@ def handle_switch_patient_flow(conversation_code: str, state: dict, current_lang
         state["patient_identification_stage"] = "COMPLETED"
         return build_patient_profile_response(conversation_code, state, current_lang)
     else:
-        state["conversation_state"] = "REGISTER_NEW_PATIENT"
-        state["active_workflow"] = "REGISTRATION"
-        state["registration_stage"] = "AWAITING_NAME"
-        state["patient_identification_stage"] = "REGISTRATION"
-        state["intent"] = "PATIENT_REGISTRATION"
-        resp = language_service.translate_response("NEW_PATIENT_PROMPT", language=current_lang)
+        return start_new_patient_registration(conversation_code, state, current_lang)
+
+
+def start_new_patient_registration(conversation_code: str, state: dict, current_lang: str,
+                                   reset_identity: bool = False, offer_form: bool = True,
+                                   body_key: str = "REG_FLOW_BODY", body_prefix: Optional[str] = None) -> dict:
+    """
+    The single way new-patient registration starts.
+
+    WhatsApp + REGISTRATION_MODE=flow (with a Flow for the language): the reply carries
+    "registration_flow" and the WhatsApp sender delivers the native registration form. The
+    chat registration states are NOT entered, so a patient who ignores the form is never
+    trapped: any later message or menu action works normally.
+
+    Otherwise (chat mode, web chat, Flow not configured, or offer_form=False after a failed
+    send): the conversational registration starts exactly as before.
+    """
+    if offer_form and registration_flow_service.flow_available(conversation_code, current_lang):
+        for key, value in (("registration_stage", None), ("registration_edit_field", None),
+                           ("active_workflow", None), ("reg_confirmation_pending", False)):
+            state[key] = value
+        if state.get("patient_identification_stage") in ("REGISTRATION", "REGISTRATION_EDIT", "AWAITING_PATIENT_TYPE"):
+            state["patient_identification_stage"] = None
+        if state.get("conversation_state") == "REGISTER_NEW_PATIENT":
+            state["conversation_state"] = "ACTIVE"
+        state["registration_chat_fallback"] = False
+        state["registration_form_offered"] = True
+        body = language_service.translate_response(body_key, current_lang)
+        if body_prefix:
+            body = f"{body_prefix}\n\n{body}"
         state["interactive_buttons"] = []
         state_manager.save_conversation_state(conversation_code, state)
-        log_message_to_db(conversation_code, "AI_AGENT", resp, current_lang, "PATIENT_REGISTRATION", state)
-        return {"response": resp, "intent": "PATIENT_REGISTRATION", "language": current_lang, "interactive_buttons": []}
+        log_message_to_db(conversation_code, "AI_AGENT", body, current_lang, "PATIENT_REGISTRATION", state)
+        return {
+            "response": body,
+            "intent": "PATIENT_REGISTRATION",
+            "language": current_lang,
+            "interactive_buttons": [],
+            "registration_flow": {"body_key": body_key, "body_prefix": body_prefix},
+        }
+
+    if offer_form and registration_flow_service.registration_mode() == "flow" and str(conversation_code).startswith("WA_"):
+        registration_flow_service.log_chat_fallback("registration Flow not available", current_lang, conversation_code)
+
+    state["conversation_state"] = "REGISTER_NEW_PATIENT"
+    state["active_workflow"] = "REGISTRATION"
+    state["registration_stage"] = "AWAITING_NAME"
+    state["patient_identification_stage"] = "REGISTRATION"
+    state["intent"] = "PATIENT_REGISTRATION"
+    state["registration_chat_fallback"] = registration_flow_service.registration_mode() == "flow"
+    if reset_identity:
+        state["patient_id"] = None
+        state["selected_patient_id"] = None
+        state["registration_name"] = None
+        state["registration_dob"] = None
+        state["registration_gender"] = None
+    resp = language_service.translate_response("NEW_PATIENT_PROMPT", language=current_lang)
+    state["interactive_buttons"] = []
+    state_manager.save_conversation_state(conversation_code, state)
+    log_message_to_db(conversation_code, "AI_AGENT", resp, current_lang, "PATIENT_REGISTRATION", state)
+    return {
+        "response": resp,
+        "intent": "PATIENT_REGISTRATION",
+        "language": current_lang,
+        "interactive_buttons": [],
+        "registration_flow": False,
+    }
+
+
+def clear_stale_registration_state(state: dict) -> None:
+    """Ends an unfinished registration / identification step (draft fields are discarded)."""
+    state["patient_identification_stage"] = None
+    state["registration_stage"] = None
+    state["registration_edit_field"] = None
+    state["reg_confirmation_pending"] = False
+    state["registration_chat_fallback"] = False
+    state["registration_form_offered"] = False
+    if state.get("active_workflow") == "REGISTRATION":
+        state["active_workflow"] = None
+    if state.get("conversation_state") == "REGISTER_NEW_PATIENT":
+        state["conversation_state"] = "ACTIVE"
+    if state.get("intent") in ("PATIENT_REGISTRATION", "REGISTER_PATIENT", "NEW_PATIENT_REGISTRATION"):
+        state["intent"] = "GREETING"
+
+
+def already_registered_response(conversation_code: str, state: dict, current_lang: str) -> dict:
+    """Reply for a registered WhatsApp number that asks to register: no form, main menu instead."""
+    resp = language_service.translate_response("REG_ALREADY_REGISTERED", current_lang)
+    buttons = language_service.get_main_menu_buttons(current_lang)
+    state["interactive_buttons"] = buttons
+    state_manager.save_conversation_state(conversation_code, state)
+    log_message_to_db(conversation_code, "AI_AGENT", resp, current_lang, "PATIENT_IDENTIFICATION", state)
+    return {"response": resp, "intent": "PATIENT_IDENTIFICATION", "language": current_lang, "interactive_buttons": buttons}
+
+
+# Buttons an unregistered visitor may use without a patient record (answered normally).
+_GENERAL_INFO_BUTTONS = {
+    "btn_hosp_info", "btn_visiting_hours", "btn_other_services", "btn_cat_doctors", "btn_doctor_avail",
+    "btn_cat_staff", "btn_talk_staff_exec", "btn_emergency", "btn_cat_voice_lang", "btn_change_language",
+}
+# Intents that need a patient record; an unregistered visitor gets the form with a "register first" note.
+_RECORD_INTENTS = {
+    "BOOK_APPOINTMENT", "APPOINTMENT_STATUS", "CANCEL_APPOINTMENT", "RESCHEDULE_APPOINTMENT",
+    "SYMPTOM_GUIDANCE", "PATIENT_REPORTS", "APPOINTMENT_TIME", "APPOINTMENT_DATE", "DEPENDENT_PATIENT",
+}
+_REGISTRATION_BUTTONS = {"btn_first_time", "btn_first_time_visitor", "btn_new_patient", "btn_pre_reg", "btn_main_menu"}
+
+
+def route_registration_entry(conversation_code: str, state: dict, message_text: str, btn_id: Optional[str],
+                             interactive_id: Optional[str], current_lang: str, has_patient_record: bool):
+    """
+    Decides, before the existing patient-identification routing, how registration-related
+    messages are handled in WhatsApp flow mode. Returns:
+      - a reply dict (registration form, or "already registered"),
+      - "PASSTHROUGH" (unregistered visitor asking a general question: answer it normally),
+      - None (continue with the existing routing unchanged).
+    """
+    if registration_flow_service.registration_mode() != "flow" or not str(conversation_code).startswith("WA_"):
+        return None
+    text = (message_text or "").strip()
+    typed = not interactive_id
+
+    if has_patient_record:
+        # Registered numbers never get the form for a typed request or the first-time buttons.
+        # The explicit "New patient" button (registering a family member) keeps opening it.
+        asks_registration = btn_id in ("btn_first_time", "btn_first_time_visitor") or (
+            typed and intent_detector.is_registration_request(text)
+        )
+        return already_registered_response(conversation_code, state, current_lang) if asks_registration else None
+
+    # Unregistered number
+    chat_registration_active = state.get("registration_chat_fallback") and (
+        state.get("patient_identification_stage") in ("REGISTRATION", "REGISTRATION_CONFIRMATION", "REGISTRATION_EDIT")
+        or state.get("registration_stage") in ("AWAITING_NAME", "AWAITING_DOB", "AWAITING_GENDER", "REGISTRATION",
+                                               "REGISTRATION_CONFIRMATION", "REGISTRATION_EDIT")
+        or state.get("reg_confirmation_pending")
+    )
+    if chat_registration_active:
+        return None  # conversational fallback already in progress
+    if btn_id and btn_id.startswith(("btn_lang_", "btn_edit_reg", "btn_confirm_reg", "btn_g_")):
+        return None
+    if btn_id in ("btn_existing_patient", "btn_retry_patient_id") or \
+            state.get("patient_identification_stage") == "AWAITING_PATIENT_ID" or \
+            (typed and intent_detector.is_existing_patient_request(text)):
+        return None  # existing identification by patient ID / registered number
+    if btn_id in _GENERAL_INFO_BUTTONS or (typed and not btn_id and intent_detector.is_general_question(text)):
+        return "PASSTHROUGH"
+    if not registration_flow_service.flow_available(conversation_code, current_lang):
+        registration_flow_service.log_chat_fallback("registration Flow not available", current_lang, conversation_code)
+        return None
+
+    needs_record = (btn_id and btn_id not in _REGISTRATION_BUTTONS) or (
+        typed and intent_detector.detect_intent(text, None) in _RECORD_INTENTS
+    )
+    body_key = "REG_FLOW_GATE_BODY" if needs_record else "REG_FLOW_WELCOME_BODY"
+    return start_new_patient_registration(conversation_code, state, current_lang, body_key=body_key)
 
 
 def prompt_patient_selection(conversation_code: str, state: dict, current_lang: str, action_intent: str = "PATIENT_PROFILE", custom_prompt: str = None) -> dict:
@@ -2247,21 +2456,14 @@ def build_patient_profile_response(conversation_code: str, state: dict, current_
         }
         resp = language_service.format_patient_profile_card(p_info, current_lang)
     else:
-        state["conversation_state"] = "REGISTER_NEW_PATIENT"
-        state["active_workflow"] = "REGISTRATION"
-        state["registration_stage"] = "AWAITING_NAME"
-        state["patient_identification_stage"] = "REGISTRATION"
-        resp = language_service.translate_response("NEW_PATIENT_PROMPT", language=current_lang)
-        buttons = []
-        state["interactive_buttons"] = buttons
-        state["intent"] = "PATIENT_REGISTRATION"
-        state_manager.save_conversation_state(conversation_code, state)
-        log_message_to_db(conversation_code, "AI_AGENT", resp, current_lang, "PATIENT_REGISTRATION", state)
+        reg_res = start_new_patient_registration(conversation_code, state, current_lang)
+        resp, buttons = reg_res["response"], reg_res["interactive_buttons"]
         return {
             "success": True,
             "conversation_id": conversation_code,
             "language": current_lang,
             "intent": "PATIENT_REGISTRATION",
+            "registration_flow": reg_res["registration_flow"],
             "response": resp,
             "interactive_buttons": buttons
         }
@@ -3397,6 +3599,22 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                 state["patient_id"] = None
                 state.setdefault("entities", {})["patient_id"] = None
 
+        if all_pats:
+            chosen = btn_id.replace("btn_select_pat_", "").strip() if btn_id and btn_id.startswith("btn_select_pat_") else None
+            picked_own_profile = chosen is not None and any(
+                str(p.get("id")) == chosen or str(p.get("patient_code") or "") == chosen for p in all_pats
+            )
+            # A registered number is never asked "existing patient or first-time?"; choosing one of
+            # its own profiles completes identification. Either way, clear leftover registration /
+            # identification markers so the request reaches the normal handlers instead of looping.
+            if picked_own_profile or state.get("patient_identification_stage") == "AWAITING_PATIENT_TYPE":
+                clear_stale_registration_state(state)
+
+        # WhatsApp registration form routing (flow mode); None keeps the existing routing.
+        reg_route = route_registration_entry(conversation_code, state, message_text, btn_id, interactive_id, current_lang, bool(all_pats))
+        if isinstance(reg_route, dict):
+            return reg_route
+
         is_reg_active = (
             state.get("patient_identification_stage") in ["AWAITING_PATIENT_TYPE", "AWAITING_PATIENT_ID", "REGISTRATION", "REGISTRATION_CONFIRMATION", "REGISTRATION_EDIT"] or
             state.get("registration_stage") in ["REGISTRATION", "REGISTRATION_CONFIRMATION", "REGISTRATION_EDIT"] or
@@ -3404,7 +3622,7 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
             bool(state.get("registration_edit_field")) or
             (btn_id and (btn_id.startswith("btn_edit_reg") or btn_id in ["btn_confirm_reg", "btn_edit_reg", "btn_back_reg_confirm", "btn_first_time", "btn_existing_patient"]))
         )
-        if not all_pats or is_reg_active:
+        if (not all_pats or is_reg_active) and reg_route != "PASSTHROUGH":
             if state.get("patient_identification_stage") != "COMPLETED" or is_reg_active:
                 return handle_unknown_patient_identification_flow(conversation_code, state, message_text, current_lang, btn_id)
 
@@ -4216,21 +4434,7 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
             return {"response": resp, "intent": "DOCTORS_AND_SERVICES", "language": current_lang, "interactive_buttons": state["interactive_buttons"]}
 
         elif btn_id == "btn_new_patient":
-            state["conversation_state"] = "REGISTER_NEW_PATIENT"
-            state["active_workflow"] = "REGISTRATION"
-            state["registration_stage"] = "AWAITING_NAME"
-            state["patient_identification_stage"] = "REGISTRATION"
-            state["intent"] = "PATIENT_REGISTRATION"
-            state["patient_id"] = None
-            state["selected_patient_id"] = None
-            state["registration_name"] = None
-            state["registration_dob"] = None
-            state["registration_gender"] = None
-            resp = language_service.translate_response("NEW_PATIENT_PROMPT", language=current_lang)
-            state["interactive_buttons"] = []
-            state_manager.save_conversation_state(conversation_code, state)
-            log_message_to_db(conversation_code, "AI_AGENT", resp, current_lang, "PATIENT_REGISTRATION", state)
-            return {"response": resp, "intent": "PATIENT_REGISTRATION", "language": current_lang, "interactive_buttons": []}
+            return start_new_patient_registration(conversation_code, state, current_lang, reset_identity=True)
 
         elif btn_id == "btn_doctor_inq":
             resp = (
