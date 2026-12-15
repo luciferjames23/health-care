@@ -6,8 +6,10 @@ mobile_api.services.db.transaction: commit on success or MobileError, roll back 
 import copy
 import re
 from contextlib import contextmanager
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
+
+import psycopg2.errors
 
 from mobile_api.errors import MobileError
 
@@ -29,6 +31,8 @@ class Clock:
 
 
 class FakeDB:
+    _TABLES = ("patients", "otps", "refresh_tokens", "appointments", "notifications", "audit", "_ids")
+
     def __init__(self):
         self.patients = []
         self.otps = []
@@ -37,8 +41,16 @@ class FakeDB:
         self.doctors = []
         self.shifts = []
         self.appointments = []
+        self.idempotency = {}
+        self.devices = {}
+        self.conversations = []
+        self.messages = []
+        self.notifications = []
+        self.audit = []
+        self.billing = []
+        self.slot_race = False  # True: the "slot taken?" check sees nothing, only the unique index does
         self.reads = 0
-        self._ids = {"otp": 0, "refresh": 0}
+        self._ids = {"otp": 0, "refresh": 0, "appointment": 0}
         self.commits = 0
         self.rollbacks = 0
 
@@ -63,10 +75,11 @@ class FakeDB:
         return self._ids[kind]
 
     def snapshot(self):
-        return copy.deepcopy((self.patients, self.otps, self.refresh_tokens, self._ids))
+        return copy.deepcopy({name: getattr(self, name) for name in self._TABLES})
 
     def restore(self, snap):
-        self.patients, self.otps, self.refresh_tokens, self._ids = snap
+        for name, rows in copy.deepcopy(snap).items():
+            setattr(self, name, rows)
 
     # ── repo API ──
     def lock_phone(self, cur, phone):
@@ -188,9 +201,108 @@ class FakeDB:
                             "end_time": time.fromisoformat(end), "slot_duration_minutes": minutes,
                             "status": status, "effective_from": effective_from, "effective_to": effective_to})
 
-    def book(self, doctor_id, day, at, status="CONFIRMED"):
-        self.appointments.append({"doctor_id": doctor_id, "date": day, "time": time.fromisoformat(at),
-                                  "status": status})
+    def book(self, doctor_id, day, at, status="CONFIRMED", patient_id=None, booking_id=None,
+             department_id=None, booking_source="ADMIN", reason=None):
+        aid = self._next("appointment")
+        row = {"id": aid, "booking_id": booking_id or f"APT{90000 + aid}", "patient_id": patient_id,
+               "doctor_id": doctor_id, "department_id": department_id, "date": day,
+               "time": time.fromisoformat(at), "status": status, "booking_source": booking_source,
+               "reason": reason}
+        self.appointments.append(row)
+        return row
+
+    def appointment(self, key):
+        return next(a for a in self.appointments if key in (a["id"], a["booking_id"]))
+
+    def _appointment_row(self, a):
+        patient = next(p for p in self.patients if p["id"] == a["patient_id"])
+        doctor = next(d for d in self._doctor_rows() if d["id"] == a["doctor_id"])
+        return {**{k: a[k] for k in ("booking_id", "patient_id", "doctor_id", "date", "time", "status", "reason")},
+                "first_name": patient["first_name"], "last_name": patient["last_name"],
+                "doctor_name": doctor["name"], "department": doctor["department"]}
+
+    def appointments_list(self, cur, patient_ids, scope, now, limit):
+        def upcoming(a):
+            return (datetime.combine(a["date"], a["time"]) > now
+                    and a["status"] not in ("CANCELLED", "RESCHEDULED", "COMPLETED", "NO_SHOW"))
+        rows = [a for a in self.appointments
+                if a["patient_id"] in patient_ids and upcoming(a) == (scope == "upcoming")]
+        rows.sort(key=lambda a: (a["date"], a["time"]), reverse=scope == "past")
+        return [self._appointment_row(a) for a in rows[:limit]]
+
+    def appointment_get(self, cur, booking_id):
+        return next((self._appointment_row(a) for a in self.appointments if a["booking_id"] == booking_id), None)
+
+    def idempotency_get(self, cur, phone, key, since):
+        row = self.idempotency.get((phone, key))
+        return row if row and row["created_at"] >= since else None
+
+    def idempotency_put(self, cur, phone, key, request_hash, booking_id, now, expired_before):
+        self.idempotency[(phone, key)] = {"request_hash": request_hash, "booking_id": booking_id,
+                                          "created_at": now}
+
+    # ── devices ──
+    def device_upsert(self, cur, phone, token, platform, device_id, now):
+        row = self.devices.setdefault(token, {"created_at": now})
+        row.update(phone=phone, platform=platform, device_id=device_id, last_seen_at=now, revoked_at=None)
+
+    def device_revoke(self, cur, phone, token, now):
+        row = self.devices.get(token)
+        if row is None or row["phone"] != phone:
+            return False
+        row["revoked_at"] = row["revoked_at"] or now
+        return True
+
+    # ── chat ──
+    def chat_active(self, cur, code_prefix):
+        rows = [c for c in self.conversations
+                if c["conversation_code"].startswith(code_prefix) and c["status"] == "ACTIVE"]
+        return dict(rows[-1]) if rows else None
+
+    def chat_close(self, cur, conversation_id):
+        self._conversation(conversation_id)["status"] = "COMPLETED"
+
+    def chat_create(self, cur, code, patient_id, phone, language):
+        cid = len(self.conversations) + 1
+        self.conversations.append({"id": cid, "conversation_code": code, "patient_id": patient_id,
+                                   "whatsapp_number": phone, "language": language, "status": "ACTIVE",
+                                   "idle": False})
+        return cid
+
+    def _conversation(self, key):
+        return next(c for c in self.conversations if key in (c["id"], c["conversation_code"]))
+
+    def log_message(self, code, sender, text):
+        """What agent_service.log_message_to_db does."""
+        self.messages.append({"id": len(self.messages) + 1, "conversation_id": self._conversation(code)["id"],
+                              "sender_type": sender, "message_text": text,
+                              "created_at": datetime(2026, 12, 15, tzinfo=timezone.utc)
+                              + timedelta(seconds=len(self.messages))})
+
+    def chat_last_message_id(self, cur, conversation_id):
+        return max((m["id"] for m in self.messages if m["conversation_id"] == conversation_id), default=0)
+
+    def chat_messages_after(self, cur, conversation_id, after_id):
+        return [dict(m) for m in self.messages if m["conversation_id"] == conversation_id and m["id"] > after_id]
+
+    def chat_hide(self, cur, message_ids):
+        for m in self.messages:
+            if m["id"] in message_ids:
+                m["sender_type"] = "SYSTEM"
+
+    def chat_add(self, cur, conversation_id, sender, text, language, intent, before=()):
+        self.log_message(conversation_id, sender, text)
+        if before:
+            self.messages[-1]["created_at"] = min(r["created_at"] for r in before) - timedelta(milliseconds=1)
+
+    def chat_history(self, cur, code_prefix, limit):
+        ids = {c["id"] for c in self.conversations if c["conversation_code"].startswith(code_prefix)}
+        rows = [m for m in self.messages if m["conversation_id"] in ids and m["sender_type"] != "SYSTEM"]
+        return sorted(rows, key=lambda m: (m["created_at"], m["id"]))[-limit:]
+
+    def appointment_owners(self, cur, references):
+        return {a["patient_id"] for a in self.appointments
+                if a["booking_id"].replace("-", "").upper() in references or str(a["id"]) in references}
 
     def _doctor_rows(self):
         depts = {d["id"]: d for d in self.departments}
@@ -224,12 +336,13 @@ class FakeDB:
         return booked
 
 
-class SlotConnection:
-    """Answers the three queries of the REAL appointment_service.get_available_slots from a FakeDB,
-    so tests run its weekday, shift and booking logic."""
+class ServiceConnection:
+    """Runs the REAL appointment_service against a FakeDB by answering its SQL statements.
+    One instance = one connection: rollback() undoes everything since the last commit."""
 
     def __init__(self, fake_db):
-        self.db, self.rows = fake_db, []
+        self.db, self.rows, self.autocommit = fake_db, [], False
+        self._undo = fake_db.snapshot()
 
     def cursor(self):
         return self
@@ -237,26 +350,119 @@ class SlotConnection:
     def close(self):
         pass
 
-    def execute(self, sql, params):
-        if "FROM doctors" in sql:
-            d = self.db.doctor_get(None, params[0])
-            self.rows = [("F", "L", d["name"], d["department_id"], d["status"], None, None)] if d else []
-        elif "FROM doctor_schedules" in sql:
-            doctor_id, weekday, day, _ = params
-            self.rows = [(s["start_time"], s["end_time"], s["slot_duration_minutes"])
-                         for s in self.db.doctor_shifts(None, doctor_id, day, day)
-                         if s["day_of_week"] == weekday]
-        elif "FROM appointments" in sql:
-            self.rows = [(time.fromisoformat(t),)
-                         for t in self.db.doctor_booked(None, params[0], params[1], params[1]).get(params[1], ())]
-        else:
-            raise AssertionError(f"unexpected SQL: {sql}")
+    def commit(self):
+        self._undo = self.db.snapshot()
+
+    def rollback(self):
+        self.db.restore(self._undo)
+        self._undo = self.db.snapshot()
 
     def fetchone(self):
         return self.rows[0] if self.rows else None
 
     def fetchall(self):
         return self.rows
+
+    def _taken(self, doctor_id, day, at, ignore_id=None):
+        return [a for a in self.db.appointments
+                if (a["doctor_id"], a["date"], a["time"]) == (doctor_id, day, at)
+                and a["status"] not in ("CANCELLED", "RESCHEDULED") and a["id"] != ignore_id]
+
+    def _check_unique_slot(self, *slot):
+        if self._taken(*slot):
+            raise psycopg2.errors.UniqueViolation("idx_appointments_double_booking")
+
+    def execute(self, sql, params=()):
+        sql, db = " ".join(sql.split()), self.db
+        self.rows = []
+        doctors = {d["id"]: d for d in db.doctors}
+        patients = {p["id"]: p for p in db.patients}
+
+        if sql.startswith("SELECT first_name, last_name, phone"):
+            p = patients.get(params[0])
+            self.rows = [tuple(p[k] for k in ("first_name", "last_name", "phone", "whatsapp_number", "email",
+                                              "relationship_to_contact", "status"))] if p else []
+        elif sql.startswith("SELECT first_name, last_name FROM patients"):
+            p = patients.get(params[0])
+            self.rows = [(p["first_name"], p["last_name"])] if p else []
+        elif sql.startswith("INSERT INTO patients"):
+            db.add_patient(params[0], params[4], first_name=params[2], last_name=params[3])
+        elif sql.startswith("SELECT first_name, last_name, display_name"):
+            d = doctors.get(params[0])
+            self.rows = [("F", "L", d["name"], d["department_id"], d["status"], None, None)] if d else []
+        elif sql.startswith("SELECT display_name FROM doctors"):
+            self.rows = [(doctors[params[0]]["name"],)]
+        elif sql.startswith("SELECT department_id FROM doctors"):
+            d = doctors.get(params[0])
+            self.rows = [(d["department_id"],)] if d and d["status"] == "ACTIVE" else []
+        elif sql.startswith("SELECT department_name, status"):
+            self.rows = [(d["name"], d["status"]) for d in db.departments if d["id"] == params[0]]
+        elif "FROM doctor_schedules" in sql:
+            doctor_id, weekday, day, _ = params
+            self.rows = sorted((s["start_time"], s["end_time"], s["slot_duration_minutes"])
+                               for s in db.doctor_shifts(None, doctor_id, day, day) if s["day_of_week"] == weekday)
+        elif sql.startswith("SELECT 1 FROM appointments WHERE booking_id"):
+            self.rows = [(1,) for a in db.appointments if a["booking_id"] == params[0]]
+        elif sql.startswith("SELECT appointment_time FROM appointments"):
+            self.rows = [(time.fromisoformat(t),)
+                         for t in db.doctor_booked(None, params[0], params[1], params[1]).get(params[1], ())]
+        elif sql.startswith("SELECT id FROM appointments WHERE doctor_id"):
+            self.rows = [] if db.slot_race else [(a["id"],) for a in self._taken(*params)]
+        elif sql.startswith("SELECT id, patient_id, doctor_id"):
+            self.rows = [tuple(a[k] for k in ("id", "patient_id", "doctor_id", "department_id", "date", "time",
+                                              "status"))
+                         for a in db.appointments if a["booking_id"] == params[0] or str(a["id"]) == params[1]]
+        elif sql.startswith("INSERT INTO appointments"):
+            booking_id, patient_id, doctor_id, department_id, day, at, status, source, reason, _user = params
+            self._check_unique_slot(doctor_id, day, at)
+            row = db.book(doctor_id, day, at.strftime("%H:%M"), status=status, booking_id=booking_id,
+                          patient_id=patient_id, department_id=department_id, booking_source=source, reason=reason)
+            self.rows = [(row["id"],)]
+        elif sql.startswith("UPDATE appointments SET status = 'CANCELLED'"):
+            db.appointment(params[2]).update(status="CANCELLED", cancellation_reason=params[0])
+        elif sql.startswith("UPDATE appointments SET appointment_date"):
+            day, at, doctor_id, department_id, reason, _user, appt_id = params
+            self._check_unique_slot(doctor_id, day, at, appt_id)
+            db.appointment(appt_id).update(date=day, time=at, doctor_id=doctor_id, department_id=department_id,
+                                           reschedule_reason=reason)
+        elif sql.startswith("INSERT INTO audit_logs"):
+            db.audit.append(re.search(r"'([A-Z_]+_APPOINTMENT)'", sql).group(1))
+        elif sql.startswith("INSERT INTO notifications"):
+            db.notifications.append((params[0], re.search(r"'(APPOINTMENT_[A-Z]+)', '([A-Z]+)'", sql).groups()))
+        else:
+            raise AssertionError(f"unexpected SQL: {sql}")
+
+
+def freeze_appointment_service(monkeypatch, moment):
+    """Make appointment_service see `moment` as the current server time."""
+    import datetime as real
+    import types
+
+    import appointment_service
+
+    class Frozen(real.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(moment.year, moment.month, moment.day, moment.hour, moment.minute, moment.second)
+
+    monkeypatch.setattr(appointment_service, "datetime", types.SimpleNamespace(
+        datetime=Frozen, date=real.date, time=real.time, timedelta=real.timedelta))
+
+
+def connect_appointment_service(monkeypatch, fake_db):
+    """Fake database for appointment_service; records billing calls and never sends email."""
+    import types
+
+    import appointment_service
+    import services.patient_360_service as p360
+    import utils.email_service as email
+
+    monkeypatch.setattr(appointment_service, "db_config", types.SimpleNamespace(
+        get_db_connection=lambda: ServiceConnection(fake_db)))
+    monkeypatch.setattr(p360, "ensure_appointment_bill_and_payment",
+                        lambda **kwargs: fake_db.billing.append(kwargs))
+    for name in ("send_appointment_notification_email", "send_patient_appointment_confirmation_email"):
+        monkeypatch.setattr(email, name, lambda *a, **k: None)
 
 
 REPO_FUNCTIONS = [
@@ -265,6 +471,9 @@ REPO_FUNCTIONS = [
     "refresh_revoke", "refresh_revoke_all", "patients_for_phone",
     "patient_update", "patient_find_identical", "dependent_insert",
     "departments_active", "doctors_active", "doctor_get", "doctor_shifts", "doctor_booked",
+    "appointments_list", "appointment_get", "idempotency_get", "idempotency_put",
+    "chat_active", "chat_close", "chat_create", "chat_last_message_id", "chat_messages_after", "chat_hide",
+    "chat_add", "chat_history", "appointment_owners", "device_upsert", "device_revoke",
 ]
 
 

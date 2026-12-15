@@ -5,13 +5,11 @@ from fastapi import APIRouter, Depends, Path, Query
 
 from mobile_api.deps import get_current_account
 from mobile_api.errors import MobileRoute
-from mobile_api.schemas import DepartmentOut, DoctorCardOut, DoctorDetailOut, IsoDate
+from mobile_api.schemas import MAX_ID, DepartmentOut, DoctorCardOut, DoctorDetailOut, IsoDate
 from mobile_api.services import doctor_service
 
 router = APIRouter(route_class=MobileRoute, tags=["Mobile: Doctors"],
                    dependencies=[Depends(get_current_account)])
-
-MAX_ID = 2**31 - 1  # ids are PostgreSQL integers
 
 
 @router.get("/departments", response_model=List[DepartmentOut])

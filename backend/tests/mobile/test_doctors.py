@@ -9,9 +9,8 @@ from pathlib import Path
 
 import pytest
 
-import appointment_service
 import utils.cache_service as cache_service
-from fakes import SlotConnection
+from fakes import connect_appointment_service
 from mobile_api.services import doctor_service, hospital_time, token_service
 
 BASE = "/api/mobile/v1"
@@ -33,7 +32,7 @@ def hospital(fake_db, monkeypatch):
     for doctor in (10, 12, 13, 14):
         fake_db.add_shift(doctor, "TUESDAY", "09:00", "11:00")
         fake_db.add_shift(doctor, "THURSDAY", "14:00", "15:00")
-    monkeypatch.setattr(appointment_service.db_config, "get_db_connection", lambda: SlotConnection(fake_db))
+    connect_appointment_service(monkeypatch, fake_db)
     yield fake_db
     cache_service.invalidate_cache("mobile_dates_")
 
@@ -198,7 +197,9 @@ def test_hospital_timezone(monkeypatch, name, hours):
     assert hospital_time.now().utcoffset() == timedelta(hours=hours)
 
 
-def test_mobile_api_never_imports_agent_service():
+def test_only_the_chat_adapter_imports_agent_service():
     package = Path(doctor_service.__file__).parents[1]
     for file in package.rglob("*.py"):
+        if file.name == "chat_adapter.py":
+            continue
         assert not re.search(r"^\s*(from|import)\s.*agent_service", file.read_text(encoding="utf-8"), re.M), file

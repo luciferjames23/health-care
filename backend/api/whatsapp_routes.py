@@ -225,6 +225,7 @@ def get_or_create_whatsapp_session(whatsapp_number: str) -> str:
                 (whatsapp_number IS NOT NULL AND RIGHT(REGEXP_REPLACE(whatsapp_number, '[^0-9]', '', 'g'), 10) = %s AND %s <> '')
             ) AND conversation_status = 'ACTIVE'
               AND last_message_at IS NOT NULL
+              AND COALESCE(channel, '') <> 'MOBILE_APP'
             ORDER BY last_message_at DESC, id DESC LIMIT 1;
         """, (whatsapp_number, norm_wnum, norm_wnum))
         row = cur.fetchone()

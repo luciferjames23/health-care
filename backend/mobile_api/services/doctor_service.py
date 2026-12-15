@@ -43,7 +43,7 @@ def _unavailable() -> MobileError:
     return MobileError(409, DOCTOR_UNAVAILABLE, "This doctor is not available for appointments")
 
 
-def _bookable_doctor(cur, doctor_id: int) -> Dict[str, Any]:
+def bookable_doctor(cur, doctor_id: int) -> Dict[str, Any]:
     """Unknown id -> NOT_FOUND. Inactive / on leave / inactive department -> DOCTOR_UNAVAILABLE."""
     doctor = repo.doctor_get(cur, doctor_id)
     if doctor is None:
@@ -55,7 +55,7 @@ def _bookable_doctor(cur, doctor_id: int) -> Dict[str, Any]:
 
 def get_doctor(doctor_id: int) -> Dict[str, Any]:
     with db.transaction() as cur:
-        return _card(_bookable_doctor(cur, doctor_id))
+        return _card(bookable_doctor(cur, doctor_id))
 
 
 def _drop_past(day: date, slots: List[str], now) -> List[str]:
@@ -70,7 +70,7 @@ def get_slots(doctor_id: int, day: date) -> List[str]:
     if day < now.date():
         raise MobileError(400, SLOT_IN_PAST, "Please choose today or a later date")
     with db.transaction() as cur:
-        _bookable_doctor(cur, doctor_id)
+        bookable_doctor(cur, doctor_id)
     try:
         slots = appointment_service.get_available_slots(doctor_id, day.isoformat())
     except (appointment_service.EntityNotFoundError, appointment_service.DoctorInactiveError):
@@ -106,7 +106,7 @@ def get_available_dates(doctor_id: int, start: Optional[date] = None, days: int 
 
     last = first + timedelta(days=days - 1)
     with db.transaction() as cur:
-        _bookable_doctor(cur, doctor_id)
+        bookable_doctor(cur, doctor_id)
         shifts = repo.doctor_shifts(cur, doctor_id, first, last)
         booked = repo.doctor_booked(cur, doctor_id, first, last)
 

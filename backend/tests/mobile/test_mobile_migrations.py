@@ -1,4 +1,4 @@
-"""Static checks for the mobile migrations 050-053 (no database needed).
+"""Static checks for the mobile migrations 050-055 (no database needed).
 
 The SQL itself was verified against a throwaway PostgreSQL 17 instance: tables with
 migration-style CHECKs get widened under the same name, tables without CHECKs are left
@@ -18,6 +18,8 @@ FILES = {
     "051": "051_mobile_refresh_tokens.sql",
     "052": "052_mobile_device_tokens.sql",
     "053": "053_mobile_channel_values.sql",
+    "054": "054_mobile_idempotency_keys.sql",
+    "055": "055_appointments_double_booking_index.sql",
 }
 
 
@@ -38,10 +40,10 @@ def columns(sql, table):
 
 def test_files_exist_and_sort_after_existing_migrations():
     sql_files = sorted(f for f in os.listdir(MIGRATIONS_DIR) if f.endswith(".sql"))
-    assert sql_files[-4:] == [FILES[k] for k in ("050", "051", "052", "053")]
+    assert sql_files[-6:] == [FILES[k] for k in ("050", "051", "052", "053", "054", "055")]
 
 
-@pytest.mark.parametrize("key", ["050", "051", "052"])
+@pytest.mark.parametrize("key", ["050", "051", "052", "054", "055"])
 def test_table_migrations_are_idempotent(key):
     sql = sql_only(read(key))
     creates = re.findall(r"CREATE\s+(?:UNIQUE\s+)?(TABLE|INDEX)\s+(IF NOT EXISTS)?", sql, re.I)

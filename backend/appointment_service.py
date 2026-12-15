@@ -31,11 +31,12 @@ class InvalidStatusTransitionError(AppointmentError):
 
 # --- Validation Helpers ---
 
-def validate_patient(cur, patient_id):
-    """Checks if the patient exists and is active. Auto-creates stub if missing."""
+def validate_patient(cur, patient_id, strict=False):
+    """Checks if the patient exists and is active. Auto-creates stub if missing,
+    unless strict=True, which raises PATIENT_NOT_FOUND instead."""
     cur.execute("SELECT first_name, last_name, phone, whatsapp_number, email, relationship_to_contact, status FROM patients WHERE id = %s;", (patient_id,))
     row = cur.fetchone()
-    if not row:
+    if not row and not strict:
         cur.execute("""
             INSERT INTO patients (id, patient_code, first_name, last_name, date_of_birth, gender, phone, whatsapp_number, registration_date, status, preferred_language, created_at)
             VALUES (%s, %s, %s, %s, '1990-01-01'::date, 'UNSPECIFIED', %s, %s, NOW(), 'ACTIVE', 'English', NOW())
@@ -216,13 +217,15 @@ def generate_booking_id(cur):
             return b_id
     raise AppointmentError("Failed to generate a unique booking ID.", "BOOKING_ID_GENERATION_FAILED")
 
-def book_appointment(patient_id, doctor_id, department_id, date_str, time_str, patient_reason=None, booking_source="ADMIN", created_by_user_id=None, payment_id=None):
+def book_appointment(patient_id, doctor_id, department_id, date_str, time_str, patient_reason=None, booking_source="ADMIN", created_by_user_id=None, payment_id=None, strict=False, sync_billing=True):
     """
     Creates an appointment. Runs all validation checks transactionally
     and utilizes row-level locking + unique index validation.
+    strict=True rejects an unknown patient_id instead of creating a stub patient.
+    sync_billing=False skips the settled bill and SUCCESS payment, for bookings nobody has paid for yet.
     """
     # Standard source validation
-    valid_sources = {"WHATSAPP", "WHATSAPP_TEXT", "WHATSAPP_VOICE", "WHATSAPP_AI", "ADMIN", "DOCTOR", "PHONE", "WALK_IN", "WALK-IN", "WEB_PORTAL", "WEB PORTAL"}
+    valid_sources = {"WHATSAPP", "WHATSAPP_TEXT", "WHATSAPP_VOICE", "WHATSAPP_AI", "ADMIN", "DOCTOR", "PHONE", "WALK_IN", "WALK-IN", "WEB_PORTAL", "WEB PORTAL", "MOBILE_APP"}
     if booking_source and booking_source.upper() not in valid_sources and not booking_source.upper().startswith("WHATSAPP"):
         raise AppointmentError(f"Invalid booking source. Must be one of {valid_sources}", "INVALID_BOOKING_SOURCE")
 
@@ -232,7 +235,7 @@ def book_appointment(patient_id, doctor_id, department_id, date_str, time_str, p
     
     try:
         # 1. Base Validations
-        pat_info = validate_patient(cur, patient_id)
+        pat_info = validate_patient(cur, patient_id, strict=strict)
         doc_info = validate_doctor(cur, doctor_id)
         dept_name = validate_department(cur, department_id)
         
@@ -348,14 +351,15 @@ def book_appointment(patient_id, doctor_id, department_id, date_str, time_str, p
 
         # Ensure canonical outpatient bill and payment synchronization
         try:
-            import services.patient_360_service as p360
-            # payment_id: the payment that paid for this booking (WhatsApp payment flow) is
-            # linked instead of a new payment row being created. The bill amount comes from
-            # the doctor's consultation fee on record.
-            p360.ensure_appointment_bill_and_payment(
-                appointment_id=appt_id,
-                payment_id=payment_id
-            )
+            if sync_billing:
+                import services.patient_360_service as p360
+                # payment_id: the payment that paid for this booking (WhatsApp payment flow) is
+                # linked instead of a new payment row being created. The bill amount comes from
+                # the doctor's consultation fee on record.
+                p360.ensure_appointment_bill_and_payment(
+                    appointment_id=appt_id,
+                    payment_id=payment_id
+                )
         except Exception as sync_err:
             print(f"[BILLING_SYNC_WARNING] Error synchronizing appointment bill: {sync_err}")
 
@@ -770,13 +774,22 @@ def reschedule_appointment(booking_id, new_date_str, new_time_str, reason, resch
         doc_info = validate_doctor(cur, target_doctor_id)
         pat_info = validate_patient(cur, patient_id)
         
-        # 2. Check schedule working hours for new date
-        schedule = get_doctor_schedule_for_date(cur, target_doctor_id, new_date_obj)
-        if not schedule:
+        # 2. Check working hours for new date across ALL active shifts (same check as book_appointment)
+        cur.execute("""
+            SELECT start_time, end_time, slot_duration_minutes
+            FROM doctor_schedules
+            WHERE doctor_id = %s
+              AND UPPER(day_of_week) = %s
+              AND UPPER(status) = 'ACTIVE'
+              AND effective_from <= %s
+              AND (effective_to IS NULL OR effective_to >= %s)
+            ORDER BY start_time ASC;
+        """, (target_doctor_id, new_date_obj.strftime("%A").upper(), new_date_obj, new_date_obj))
+        shift_rows = cur.fetchall()
+        if not shift_rows:
             raise InvalidScheduleError("Doctor is not scheduled to work on the selected reschedule date.", "DOCTOR_NOT_AVAILABLE")
             
-        valid_slots = generate_slots(schedule["start_time"], schedule["end_time"], schedule["slot_duration"])
-        if new_time_obj not in valid_slots:
+        if not any(new_time_obj in generate_slots(s_start, s_end, s_dur) for s_start, s_end, s_dur in shift_rows):
             raise InvalidScheduleError("The requested time does not match a valid appointment slot duration.", "INVALID_APPOINTMENT_SLOT")
             
         # 3. Concurrency check on new slot (ignoring our current row ID)

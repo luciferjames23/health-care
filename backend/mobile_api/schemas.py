@@ -161,3 +161,110 @@ class DoctorCardOut(BaseModel):
 class DoctorDetailOut(DoctorCardOut):
     department_id: int
     qualification: Optional[str] = None
+
+
+# ─── Appointments (contract #15-19) ──────────────────────────────────────────
+
+MAX_ID = 2**31 - 1  # ids are PostgreSQL integers
+
+Id = Annotated[int, Field(ge=1, le=MAX_ID)]
+HourMinute = Annotated[str, Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")]
+
+
+def _clean_text(value: str) -> str:
+    return value.replace("\x00", "").strip()  # PostgreSQL text cannot hold NUL
+
+
+FreeText = Annotated[str, Field(max_length=500), AfterValidator(_clean_text)]
+RequiredText = Annotated[FreeText, AfterValidator(lambda v: v or _raise("must not be empty"))]
+
+
+class AppointmentCreateIn(BaseModel):
+    patient_id: Id
+    doctor_id: Id
+    date: IsoDate
+    time: HourMinute
+    reason: Optional[FreeText] = None
+    idempotency_key: str = Field(..., pattern=r"^[A-Za-z0-9_.:-]{8,100}$")
+
+
+class AppointmentCancelIn(BaseModel):
+    reason: RequiredText
+
+
+class AppointmentRescheduleIn(BaseModel):
+    date: IsoDate
+    time: HourMinute
+    doctor_id: Optional[Id] = None
+    reason: RequiredText
+
+
+class AppointmentOut(BaseModel):
+    booking_id: str
+    patient_id: int
+    patient_name: str
+    doctor_id: Optional[int] = None
+    doctor_name: Optional[str] = None
+    department: Optional[str] = None
+    date: Optional[str] = None
+    time: Optional[str] = None
+    status: Optional[str] = None
+    reason: Optional[str] = None
+    can_cancel: bool
+    can_reschedule: bool
+
+
+# ─── Chat (contract #20-21) ──────────────────────────────────────────────────
+
+class ChatMessageIn(BaseModel):
+    patient_id: Id
+    text: Optional[Annotated[str, Field(max_length=1000), AfterValidator(_clean_text)]] = None
+    quick_reply_id: Optional[str] = Field(None, pattern=r"^[A-Za-z0-9_:.\-]{1,200}$")
+    language: Literal["en", "ta", "hi", "te", "ml", "kn", "ur"] = "en"
+
+    @model_validator(mode="after")
+    def _has_content(self):
+        if not self.text and not self.quick_reply_id:
+            raise ValueError("text or quick_reply_id is required")
+        return self
+
+
+class QuickReplyOut(BaseModel):
+    id: str
+    title: str
+
+
+class AttachmentOut(BaseModel):
+    type: str
+    url: str
+    name: str
+
+
+class ChatReplyBodyOut(BaseModel):
+    text: str
+    quick_replies: List[QuickReplyOut]
+    attachments: List[AttachmentOut]
+
+
+class ChatReplyOut(BaseModel):
+    reply: ChatReplyBodyOut
+    intent: str
+
+
+class ChatHistoryItemOut(BaseModel):
+    id: int
+    role: str
+    text: str
+    created_at: Optional[str] = None
+
+
+# ─── Devices (contract #22-23) ───────────────────────────────────────────────
+
+# FCM, APNs and Expo token characters. Longer values would not fit the unique index on the column.
+PushToken = Annotated[str, Field(min_length=20, max_length=1024, pattern=r"^[A-Za-z0-9_:.\-\[\]]+$")]
+
+
+class DeviceIn(BaseModel):
+    token: PushToken
+    platform: Literal["android", "ios"]
+    device_id: str = Field(..., pattern=r"^[^\x00]{1,100}$")

@@ -3,6 +3,7 @@
 Kept in one module so tests can replace it with an in-memory fake (tests/mobile/fakes.py).
 Times are passed in from Python (timezone-aware UTC) so checks never mix DB and app clocks.
 """
+from datetime import timedelta
 from typing import Any, Dict, List, Optional
 
 from utils.phone_utils import get_phone_query_condition, get_phone_query_params, normalize_phone
@@ -198,6 +199,63 @@ def dependent_insert(cur, *, first_name: str, last_name: str, date_of_birth, gen
     return int(new_id)
 
 
+# ─── appointments ────────────────────────────────────────────────────────────
+
+_APPOINTMENT_SELECT = """
+    SELECT a.booking_id, a.patient_id, a.doctor_id, a.appointment_date::date AS date,
+           a.appointment_time AS time, a.status, a.patient_reason AS reason,
+           p.first_name, p.last_name, d.display_name AS doctor_name, dept.department_name AS department
+    FROM appointments a
+    JOIN patients p ON p.id = a.patient_id
+    LEFT JOIN doctors d ON d.id = a.doctor_id
+    LEFT JOIN departments dept ON dept.id = COALESCE(a.department_id, d.department_id)
+"""
+
+# Still to come and not finished. "past" is exactly the opposite, so every appointment is in one list.
+_UPCOMING = """COALESCE(
+    (a.appointment_date::date + COALESCE(a.appointment_time, TIME '00:00')) > %s
+    AND COALESCE(a.status, '') NOT IN ('CANCELLED', 'RESCHEDULED', 'COMPLETED', 'NO_SHOW'), FALSE)"""
+
+
+def appointments_list(cur, patient_ids: List[int], scope: str, now, limit: int) -> List[Dict[str, Any]]:
+    """`now` is naive hospital-local time, like the stored date and time. Matches exact patient ids:
+    appointment_service.get_patient_appointments looks ids up as a PART of patient_code and can
+    return another patient's appointments."""
+    condition, order = (_UPCOMING, "ASC") if scope == "upcoming" else (f"NOT {_UPCOMING}", "DESC")
+    cur.execute(
+        f"{_APPOINTMENT_SELECT} WHERE a.patient_id = ANY(%s) AND a.booking_id IS NOT NULL AND {condition} "
+        f"ORDER BY a.appointment_date {order}, a.appointment_time {order}, a.id LIMIT %s",
+        (list(patient_ids), now, limit),
+    )
+    return [_row(cur, r) for r in cur.fetchall()]
+
+
+def appointment_get(cur, booking_id: str) -> Optional[Dict[str, Any]]:
+    cur.execute(f"{_APPOINTMENT_SELECT} WHERE a.booking_id = %s", (booking_id,))
+    return _row(cur, cur.fetchone())
+
+
+# ─── mobile_idempotency_keys ─────────────────────────────────────────────────
+
+def idempotency_get(cur, phone: str, key: str, since) -> Optional[Dict[str, Any]]:
+    cur.execute(
+        "SELECT request_hash, booking_id FROM mobile_idempotency_keys "
+        "WHERE phone = %s AND idempotency_key = %s AND created_at >= %s",
+        (phone, key, since),
+    )
+    return _row(cur, cur.fetchone())
+
+
+def idempotency_put(cur, phone: str, key: str, request_hash: str, booking_id: str, now, expired_before) -> None:
+    cur.execute("DELETE FROM mobile_idempotency_keys WHERE phone = %s AND created_at < %s",
+                (phone, expired_before))
+    cur.execute(
+        "INSERT INTO mobile_idempotency_keys (phone, idempotency_key, request_hash, booking_id, created_at) "
+        "VALUES (%s, %s, %s, %s, %s)",
+        (phone, key, request_hash, booking_id, now),
+    )
+
+
 # ─── departments, doctors, schedules (read-only) ─────────────────────────────
 
 _DOCTOR_SELECT = """
@@ -267,3 +325,125 @@ def doctor_booked(cur, doctor_id: int, first, last) -> Dict[Any, set]:
     for day, time in cur.fetchall():
         booked.setdefault(day, set()).add(time.strftime("%H:%M"))
     return booked
+
+
+# ─── chat: conversations and messages ────────────────────────────────────────
+# Conversations are found by their code prefix APP_<phone>_<patient id>_, which never changes,
+# and not by conversations.patient_id, which the agent may rewrite.
+
+def chat_active(cur, code_prefix: str) -> Optional[Dict[str, Any]]:
+    cur.execute(
+        """
+        SELECT id, conversation_code,
+               COALESCE(last_message_at, created_at) < CURRENT_TIMESTAMP - INTERVAL '24 hours' AS idle
+        FROM conversations
+        WHERE channel = 'MOBILE_APP' AND conversation_status = 'ACTIVE'
+          AND LEFT(conversation_code, %s) = %s
+        ORDER BY id DESC LIMIT 1
+        """,
+        (len(code_prefix), code_prefix),
+    )
+    return _row(cur, cur.fetchone())
+
+
+def chat_close(cur, conversation_id: int) -> None:
+    cur.execute("UPDATE conversations SET conversation_status = 'COMPLETED', ended_at = CURRENT_TIMESTAMP "
+                "WHERE id = %s", (conversation_id,))
+
+
+def chat_create(cur, code: str, patient_id: int, phone: str, language: str) -> int:
+    cur.execute(
+        """
+        INSERT INTO conversations (conversation_code, patient_id, whatsapp_number, channel, language,
+                                   current_intent, conversation_status, started_at, last_message_at,
+                                   created_at, updated_at)
+        VALUES (%s, %s, %s, 'MOBILE_APP', %s, 'GREETING', 'ACTIVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP,
+                CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        RETURNING id
+        """,
+        (code, patient_id, phone, language),
+    )
+    return int(cur.fetchone()[0])
+
+
+def chat_last_message_id(cur, conversation_id: int) -> int:
+    cur.execute("SELECT COALESCE(MAX(id), 0) FROM messages WHERE conversation_id = %s", (conversation_id,))
+    return int(cur.fetchone()[0])
+
+
+def chat_messages_after(cur, conversation_id: int, after_id: int) -> List[Dict[str, Any]]:
+    cur.execute(
+        "SELECT id, sender_type, message_text, created_at FROM messages "
+        "WHERE conversation_id = %s AND id > %s ORDER BY id",
+        (conversation_id, after_id),
+    )
+    return [_row(cur, r) for r in cur.fetchall()]
+
+
+def chat_hide(cur, message_ids: List[int]) -> None:
+    """Keep the rows for staff, but as SYSTEM entries: the app user never saw these texts."""
+    if message_ids:
+        cur.execute("UPDATE messages SET sender_type = 'SYSTEM' WHERE id = ANY(%s)", (message_ids,))
+
+
+def chat_add(cur, conversation_id: int, sender: str, text: str, language: str, intent: str, before=()) -> None:
+    """`before`: rows of this turn the new message must be listed ahead of."""
+    times = [r["created_at"] for r in before if r["created_at"]]
+    cur.execute(
+        "INSERT INTO messages (conversation_id, sender_type, message_type, message_text, language, intent, created_at) "
+        "VALUES (%s, %s, 'TEXT', %s, %s, %s, COALESCE(%s, CURRENT_TIMESTAMP))",
+        (conversation_id, sender, text, language, intent, min(times) - timedelta(milliseconds=1) if times else None),
+    )
+    cur.execute("UPDATE conversations SET last_message_at = CURRENT_TIMESTAMP WHERE id = %s", (conversation_id,))
+
+
+def chat_history(cur, code_prefix: str, limit: int) -> List[Dict[str, Any]]:
+    """The latest `limit` messages, oldest first. SYSTEM entries are internal."""
+    cur.execute(
+        """
+        SELECT * FROM (
+            SELECT m.id, m.sender_type, m.message_text, m.created_at::timestamptz AS created_at
+            FROM messages m JOIN conversations c ON c.id = m.conversation_id
+            WHERE c.channel = 'MOBILE_APP' AND LEFT(c.conversation_code, %s) = %s
+              AND m.sender_type <> 'SYSTEM' AND COALESCE(m.message_text, '') <> ''
+            ORDER BY m.created_at DESC, m.id DESC LIMIT %s
+        ) latest ORDER BY created_at, id
+        """,
+        (len(code_prefix), code_prefix, limit),
+    )
+    return [_row(cur, r) for r in cur.fetchall()]
+
+
+def appointment_owners(cur, references: List[str]) -> set:
+    """Patient ids of appointments with one of these booking ids (upper case, no dashes) or row ids."""
+    cur.execute(
+        "SELECT DISTINCT patient_id FROM appointments "
+        "WHERE UPPER(REPLACE(booking_id, '-', '')) = ANY(%s) OR id::text = ANY(%s)",
+        (references, references),
+    )
+    return {r[0] for r in cur.fetchall()}
+
+
+# ─── mobile_device_tokens ────────────────────────────────────────────────────
+
+def device_upsert(cur, phone: str, token: str, platform: str, device_id: str, now) -> None:
+    """One row per token. It moves to the account that registered it last, and becomes active again."""
+    cur.execute(
+        """
+        INSERT INTO mobile_device_tokens (phone, token, platform, device_id, created_at, last_seen_at)
+        VALUES (%s, %s, %s, %s, %s, %s)
+        ON CONFLICT (token) DO UPDATE SET
+            phone = EXCLUDED.phone, platform = EXCLUDED.platform, device_id = EXCLUDED.device_id,
+            last_seen_at = EXCLUDED.last_seen_at, revoked_at = NULL
+        """,
+        (phone, token, platform, device_id, now, now),
+    )
+
+
+def device_revoke(cur, phone: str, token: str, now) -> bool:
+    """False if this phone has no such token. A token revoked earlier keeps its first revoked_at."""
+    cur.execute(
+        "UPDATE mobile_device_tokens SET revoked_at = COALESCE(revoked_at, %s) WHERE token = %s AND phone = %s",
+        (now, token, phone),
+    )
+    return cur.rowcount > 0
