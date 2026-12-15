@@ -40,10 +40,11 @@ export async function loginWithPassword(username, password) {
   return userObj;
 }
 
-// Staff usernames for the sign-in page. The backend only answers on its own computer, when enabled.
+// Staff usernames for the sign-in page. The backend only answers on its own computer, when enabled;
+// otherwise (404) there is no list to show.
 export async function fetchLoginAccounts() {
   const response = await fetch(`${API_BASE_URL}/api/auth/login-accounts`);
-  if (response.status === 404) throw new Error('The account list is not available here. Please type your username.');
+  if (response.status === 404) return [];
   if (!response.ok) throw new Error('Unable to load accounts. Please type your username.');
   return (await response.json()).accounts || [];
 }

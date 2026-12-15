@@ -1,0 +1,73 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+
+import { api, setSessionExpiredHandler } from '../api/client';
+import type { OtpVerifyResult, Patient } from '../api/types';
+import { clearTokens, getTokens, saveTokens } from '../storage/tokens';
+
+interface AuthState {
+  /** True until the stored tokens have been read. */
+  loading: boolean;
+  signedIn: boolean;
+  /** Patients from the login response. Null after an app restart: they are not stored on the phone. */
+  loginPatients: Patient[] | null;
+  signIn: (result: OtpVerifyResult) => Promise<void>;
+  signOut: () => Promise<void>;
+}
+
+const AuthContext = createContext<AuthState | null>(null);
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [loading, setLoading] = useState(true);
+  const [signedIn, setSignedIn] = useState(false);
+  const [loginPatients, setLoginPatients] = useState<Patient[] | null>(null);
+
+  const endSession = useCallback(() => {
+    setSignedIn(false);
+    setLoginPatients(null);
+  }, []);
+
+  useEffect(() => {
+    setSessionExpiredHandler(endSession);
+    getTokens().then((tokens) => {
+      setSignedIn(!!tokens);
+      setLoading(false);
+    });
+    return () => setSessionExpiredHandler(() => {});
+  }, [endSession]);
+
+  const signIn = useCallback(async (result: OtpVerifyResult) => {
+    await saveTokens(result);
+    setLoginPatients(result.patients);
+    setSignedIn(true);
+  }, []);
+
+  const signOut = useCallback(async () => {
+    const revoke = async () => {
+      const refresh_token = (await getTokens())?.refresh_token;
+      if (refresh_token) await api.post('/auth/logout', { refresh_token }, { timeout: 5000 });
+      return refresh_token;
+    };
+    try {
+      // Best effort: signing out must also work offline.
+      const revoked = await revoke();
+      // An expired access token makes the call above rotate the pair: revoke the new one too.
+      if ((await getTokens())?.refresh_token !== revoked) await revoke();
+    } catch {
+      // The local tokens are removed below either way.
+    }
+    await clearTokens();
+    endSession();
+  }, [endSession]);
+
+  const value = useMemo(
+    () => ({ loading, signedIn, loginPatients, signIn, signOut }),
+    [loading, signedIn, loginPatients, signIn, signOut],
+  );
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthState {
+  const value = useContext(AuthContext);
+  if (!value) throw new Error('useAuth must be used inside AuthProvider');
+  return value;
+}

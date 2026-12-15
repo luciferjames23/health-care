@@ -3,6 +3,9 @@ import AccountPicker from './AccountPicker';
 import { loginWithPassword } from '../services/accountSession';
 import { getSavedPassword, offerToSavePassword } from '../services/savedPassword';
 
+// Quick fill password for demo accounts. Development only: `vite build` always drops it.
+const DEMO_PASSWORD = import.meta.env.DEV ? (import.meta.env.VITE_DEMO_PASSWORD || '') : '';
+
 export default function AuthScreen({
   onLoginSuccess,
   initialUsername = null,
@@ -21,7 +24,7 @@ export default function AuthScreen({
   useEffect(() => {
     if (initialUsername) {
       setUsername(initialUsername);
-      setPassword('');
+      setPassword(DEMO_PASSWORD);
     }
   }, [initialUsername]);
 
@@ -37,9 +40,10 @@ export default function AuthScreen({
   const handleAccountSelect = async (selected) => {
     pickedAccount.current = selected;
     setUsername(selected);
-    setPassword('');
+    setPassword(DEMO_PASSWORD);
     setError('');
     setInfo('');
+    if (DEMO_PASSWORD) return;
     document.getElementById('login-password-input')?.focus();
     const saved = await getSavedPassword(selected);
     if (pickedAccount.current !== selected) return;
@@ -419,11 +423,6 @@ export default function AuthScreen({
               </button>
             </form>
 
-            <AccountPicker
-              disabled={signingIn}
-              onSelect={handleAccountSelect}
-            />
-
             {/* Security Notice */}
             <div style={{
               borderTop: '1px solid #f1f5f9',
@@ -436,6 +435,12 @@ export default function AuthScreen({
               Authorized clinical and administrative personnel only. System access is monitored, recorded, and audited under institutional security governance.
             </div>
           </div>
+
+          <AccountPicker
+            disabled={signingIn}
+            selectedUsername={username}
+            onSelect={handleAccountSelect}
+          />
 
         </div>
       </main>
