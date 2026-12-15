@@ -1226,6 +1226,8 @@ def handle_registration_confirmation(conversation_code: str, state: dict, curren
         identical_pat = patient_service.find_identical_registered_patient(
             cur, reg_fields.get("first_name"), reg_fields.get("last_name") or "", norm_dob, reg_phone
         )
+        if identical_pat and not sender_owns_patient(cur, conversation_code, identical_pat[0]):
+            identical_pat = None  # someone else's record: register separately, never link to it
         if identical_pat:
             pat_id, p_code = identical_pat
             cur.execute("SELECT first_name, last_name FROM patients WHERE id = %s;", (pat_id,))
@@ -1352,6 +1354,15 @@ def verified_sender_phone(cur, conversation_code: str) -> str:
         raw = (cur.fetchone() or (None,))[0]
     phone = normalize_phone(raw)
     return "" if phone == normalize_phone("919999999999") else phone
+
+
+def sender_owns_patient(cur, conversation_code: str, patient_id) -> bool:
+    """True only if the sender's verified number is this active patient's phone, WhatsApp or guardian phone."""
+    sender = verified_sender_phone(cur, conversation_code)
+    if not sender or not str(patient_id or "").isdigit():
+        return False
+    cur.execute("SELECT phone, whatsapp_number, guardian_phone FROM patients WHERE id = %s AND status = 'ACTIVE';", (int(patient_id),))
+    return any(n and normalize_phone(n) == sender for n in (cur.fetchone() or ()))
 
 
 def find_senders_patient(conversation_code: str, message_text: str) -> Optional[tuple]:
@@ -2836,8 +2847,24 @@ def handle_profile_update_flow(conversation_code: str, state: dict, message_text
         conn = db_config.get_db_connection()
         cur = conn.cursor()
         try:
-            cur.execute("UPDATE patients SET phone = %s, whatsapp_number = %s, updated_at = NOW() WHERE id = %s;", (norm_phone, norm_phone, pat_id))
-            cur.execute("UPDATE conversations SET whatsapp_number = %s WHERE conversation_code = %s;", (norm_phone, conversation_code))
+            if not sender_owns_patient(cur, conversation_code, pat_id):
+                state["profile_update_stage"] = None
+                state["profile_update_field"] = None
+                return {
+                    "success": False,
+                    "conversation_id": conversation_code,
+                    "language": current_lang,
+                    "intent": "PATIENT_PROFILE",
+                    "response": "No active patient profile was found to update.",
+                    "interactive_buttons": [language_service.get_translated_button("btn_main_menu", current_lang)]
+                }
+            # The typed number is only a contact phone. An empty WhatsApp number gets the sender's verified
+            # one, so replacing the phone does not cut the sender off from their own record.
+            cur.execute("""
+                UPDATE patients
+                SET phone = %s, whatsapp_number = COALESCE(NULLIF(whatsapp_number, ''), %s), updated_at = NOW()
+                WHERE id = %s;
+            """, (norm_phone, verified_sender_phone(cur, conversation_code), pat_id))
             conn.commit()
             cache_service.invalidate_cache("pat_phone_")
             cache_service.invalidate_cache(f"pat_phone_{norm_phone}")
@@ -9249,11 +9276,13 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                     # Check if patient already exists (exact same person: matching name, DOB, and phone)
                     # A phone match alone NEVER treats a new patient as an existing patient.
                     identical_pat = patient_service.find_identical_registered_patient(cur, fn_val, ln_val, dob_val, can_phone)
+                    if identical_pat and not sender_owns_patient(cur, conversation_code, identical_pat[0]):
+                        identical_pat = None  # someone else's record: register separately, never link to it
 
                     if identical_pat:
                         new_pat_id = identical_pat[0]
                         next_code = identical_pat[1]
-                        cur.execute("UPDATE conversations SET patient_id = %s, whatsapp_number = %s WHERE conversation_code = %s;", (new_pat_id, can_phone, conversation_code))
+                        cur.execute("UPDATE conversations SET patient_id = %s WHERE conversation_code = %s;", (new_pat_id, conversation_code))
                         if can_wa and can_wa not in ("919999999999", "+919999999999"):
                             cur.execute("UPDATE patients SET whatsapp_number = %s WHERE id = %s;", (can_wa, new_pat_id))
                         conn.commit()
@@ -9283,7 +9312,7 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                         ))
                         res_row = cur.fetchone()
                         new_pat_id, next_code = res_row[0], res_row[1]
-                        cur.execute("UPDATE conversations SET patient_id = %s, whatsapp_number = %s WHERE conversation_code = %s;", (new_pat_id, phone_val, conversation_code))
+                        cur.execute("UPDATE conversations SET patient_id = %s WHERE conversation_code = %s;", (new_pat_id, conversation_code))
                         conn.commit()
 
                         cache_service.invalidate_cache("pat_phone_")
