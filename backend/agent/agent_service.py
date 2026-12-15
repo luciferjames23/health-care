@@ -730,6 +730,65 @@ def fetch_appointment_details_by_booking_id(booking_id: str) -> dict:
         conn.close()
 
 
+def reject_unowned_booking(state: dict, booking_id: str, lang: str) -> str:
+    """Reply for a booking that is unknown or someone else's (same text for both) and forget it."""
+    state["entities"]["booking_id"] = None
+    state["entities"]["reason"] = None
+    for key in ("pending_stage", "previous_question", "booking_stage", "conversation_state"):
+        state[key] = None
+    state["intent"] = "GREETING"
+    state["interactive_buttons"] = language_service.get_main_menu_buttons(lang)
+    return f"Could not find an appointment with Booking ID *{booking_id}*. Please check the ID and try again."
+
+
+def sender_owns_booking(conversation_code: str, state: dict, booking_ref) -> bool:
+    """
+    True only if this booking (booking ID or appointments.id) belongs to the person chatting:
+    the patient's or guardian's phone is the conversation's WhatsApp number. Conversations without
+    a real number (web chat) are matched on the patients already identified in the conversation.
+    Unknown bookings and lookup errors count as "not owned", so callers answer "could not find".
+    """
+    ref = str(booking_ref or "").strip()
+    if not ref:
+        return False
+    try:
+        conn = db_config.get_db_connection()
+        cur = conn.cursor()
+        try:
+            cur.execute("SELECT whatsapp_number, patient_id, channel FROM conversations WHERE conversation_code = %s;", (conversation_code,))
+            conv_phone, conv_patient_id, channel = cur.fetchone() or (None, None, None)
+            cur.execute("""
+                SELECT a.patient_id, p.phone, p.whatsapp_number, p.guardian_phone, g.phone, g.whatsapp_number
+                FROM appointments a
+                JOIN patients p ON a.patient_id = p.id
+                LEFT JOIN patients g ON p.guardian_patient_id = g.id
+                WHERE LOWER(a.booking_id) = LOWER(%s) OR a.id::text = %s;
+            """, (ref, ref))
+            rows = cur.fetchall()
+        finally:
+            cur.close()
+            conn.close()
+    except Exception as e:
+        print(f"[BOOKING_OWNER_CHECK_ERR] {e}")
+        return False
+
+    placeholder = normalize_phone("919999999999")
+    phone = normalize_phone(conv_phone) if conv_phone else ""
+    if (not phone or phone == placeholder) and str(conversation_code).startswith("WA_"):
+        phone = normalize_phone(extract_whatsapp_number(conversation_code))
+    if phone and phone != placeholder:
+        known_ids = {conv_patient_id} if channel == "MOBILE_APP" else set()  # the app sets its patient itself
+    else:
+        phone = ""
+        known_ids = {state.get(k) for k in ("selected_patient_id", "patient_id", "primary_patient_id", "dependent_patient_id")}
+    known_ids = {str(i) for i in known_ids if i}
+
+    def owned(row):
+        return str(row[0]) in known_ids or bool(phone and any(n and normalize_phone(n) == phone for n in row[1:]))
+
+    return bool(rows) and all(owned(r) for r in rows)
+
+
 def fetch_patient_appointments(patient_id: int = None, whatsapp_number: str = None, time_filter: str = "ALL") -> list:
     """Queries DB for appointments for a specific patient_id or whatsapp_number."""
     conn = db_config.get_db_connection()
@@ -6745,7 +6804,7 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                     conn.close()
                 if b_id:
                     # Bug 6: Patient ownership validation
-                    if pat_id and a_pat_id != pat_id:
+                    if (pat_id and a_pat_id != pat_id) or (not pat_id and not sender_owns_booking(conversation_code, state, b_id)):
                         resp = "Unable to process request. Appointment record does not match selected patient."
                         buttons = [{"id": "btn_my_appts", "title": "My Appointments"}]
                         return {"response": resp, "intent": "CANCEL_APPOINTMENT", "language": current_lang, "interactive_buttons": buttons}
@@ -6806,7 +6865,7 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
             appt_db_id, a_status, a_pat_id, a_date, a_time, doc_n, dept_n = a_row
 
             # Bug 6: Patient ownership validation
-            if pat_id and a_pat_id != pat_id:
+            if (pat_id and a_pat_id != pat_id) or (not pat_id and not sender_owns_booking(conversation_code, state, appt_db_id)):
                 resp = "Unable to process cancellation. Appointment does not belong to the selected patient."
                 buttons = [{"id": "btn_my_appts", "title": "My Appointments"}]
                 return {"response": resp, "intent": "CANCEL_APPOINTMENT", "language": current_lang, "interactive_buttons": buttons}
@@ -6882,6 +6941,10 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                 appt_db_id = int(btn_id.split("btn_reschedule_existing_")[1])
             except (ValueError, IndexError):
                 appt_db_id = None
+            if appt_db_id and not sender_owns_booking(conversation_code, state, appt_db_id):
+                resp = "Unable to process request. Appointment record does not match selected patient."
+                buttons = [{"id": "btn_my_appts", "title": "My Appointments"}]
+                return {"response": resp, "intent": "RESCHEDULE_APPOINTMENT", "language": current_lang, "interactive_buttons": buttons}
             pat_id = state.get("dependent_patient_id") or state.get("patient_id") or state.get("primary_patient_id")
             if appt_db_id:
                 conn = db_config.get_db_connection()
@@ -7734,10 +7797,11 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                 state["previous_question"] = None
                 state["intent"] = "APPOINTMENT_STATUS"
 
-                appt_info = fetch_appointment_details_by_booking_id(b_id)
+                appt_info = fetch_appointment_details_by_booking_id(b_id) if sender_owns_booking(conversation_code, state, b_id) else None
                 if appt_info:
                     resp_id = format_single_appointment_card(appt_info)
                 else:
+                    state["entities"]["booking_id"] = None
                     resp_id = f"Could not find an appointment with Booking ID *{b_id}*. Please check the ID and try again."
 
                 state_manager.save_conversation_state(conversation_code, state)
@@ -10020,10 +10084,11 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
 
         if booking_id:
             tool_called = "get_appointment_status"
-            appt_info = fetch_appointment_details_by_booking_id(booking_id)
+            appt_info = fetch_appointment_details_by_booking_id(booking_id) if sender_owns_booking(conversation_code, state, booking_id) else None
             if appt_info:
                 response_text = format_single_appointment_card(appt_info)
             else:
+                state["entities"]["booking_id"] = None
                 response_text = f"Could not find an appointment with Booking ID *{booking_id}*. Please check the ID and try again."
             state["pending_stage"] = None
             state["previous_question"] = None
@@ -11883,6 +11948,8 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
             missing_info.append("booking_id")
             state["pending_stage"] = "AWAITING_BOOKING_ID"
             state["previous_question"] = "AWAITING_BOOKING_ID"
+        elif not sender_owns_booking(conversation_code, state, booking_id):
+            response_text = reject_unowned_booking(state, booking_id, current_lang)
         elif not reason and not any(w in message_text.lower() for w in ["confirm", "cancel appointment", "btn_confirm_cancel"]):
             response_text = f"Please provide the reason for cancelling appointment {booking_id}:"
             missing_info.append("reason")
@@ -11951,6 +12018,8 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
         if not booking_id:
             response_text = "Please provide your Booking ID (e.g. APT86554) to reschedule:"
             missing_info.append("booking_id")
+        elif not sender_owns_booking(conversation_code, state, booking_id):
+            response_text = reject_unowned_booking(state, booking_id, current_lang)
         elif not new_date:
             response_text = f"Please provide your preferred new date to reschedule appointment {booking_id} (e.g. next Monday, 2026-09-10):"
             missing_info.append("appointment_date")
