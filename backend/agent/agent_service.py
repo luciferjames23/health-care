@@ -1389,7 +1389,7 @@ def find_senders_patient(conversation_code: str, message_text: str) -> Optional[
     number typed in the message narrows that list. The sender's own record comes before a child's.
     """
     text = (message_text or "").lower()
-    typed_id = re.search(r"\b(mer-pat-\d+|pat\d+|p\d+)\b", text)
+    typed_id = re.search(r"\b(mer-pat-\d+|pat-?\d+|p\d+)\b", text)
     typed_phone = re.search(r"\b(\d{10,12})\b", text)
     conn = db_config.get_db_connection()
     cur = conn.cursor()
@@ -1415,7 +1415,8 @@ def find_senders_patient(conversation_code: str, message_text: str) -> Optional[
 
     rows = [r for r in rows if has_phone(r[4:7], sender)]
     if typed_id:
-        rows = [r for r in rows if (r[3] or "").lower() == typed_id.group(1)]
+        code = typed_id.group(1).replace("-", "")  # PAT123456 is the same ID as PAT-123456
+        rows = [r for r in rows if (r[3] or "").lower().replace("-", "") == code]
     elif typed_phone:
         rows = [r for r in rows if has_phone(r[4:7], normalize_phone(typed_phone.group(1)))]
     rows.sort(key=lambda r: not has_phone(r[4:6], sender))

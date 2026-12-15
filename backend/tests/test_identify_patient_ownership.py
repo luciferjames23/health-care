@@ -18,6 +18,10 @@ CHILD = (6, "Kid", "Own", "MER-PAT-0000006", CHILD_PHONE, None, "9876543210")
 SELF = (7, "Asha", "Own", "P1001", "+91 98765 43210", None, None)
 STRANGER = (8, "Secret", "Name", "P1002", OTHER, OTHER, None)
 STRANGER_NEW_ID = (9, "Secret", "Name", "MER-PAT-0000009", OTHER, None, None)
+SELF_PAT = (10, "Ravi", "Own", "PAT-123456", MINE, None, None)
+CHILD_PAT = (11, "Minu", "Own", "PAT-234567", None, None, "+91 98765 43210")
+STRANGER_PAT = (12, "Secret", "Name", "PAT-345678", OTHER, OTHER, None)
+EVERYONE = [CHILD, SELF, STRANGER, STRANGER_NEW_ID, SELF_PAT, CHILD_PAT, STRANGER_PAT]
 
 
 class FakeConnection:
@@ -32,10 +36,10 @@ class FakeConnection:
             self.updates.append((sql, params))
         elif "guardian_phone" in sql and "FROM patients" in sql:
             # Everyone, whatever the phone filter: the Python check must hold on its own.
-            self.rows = [CHILD, SELF, STRANGER, STRANGER_NEW_ID]
+            self.rows = EVERYONE
         elif "FROM patients" in sql:
             # A lookup by ID or phone without the owner check (the old bug) does find the stranger.
-            self.rows = [p[:3] for p in (CHILD, SELF, STRANGER, STRANGER_NEW_ID) if {p[3], p[4]} & set(params)]
+            self.rows = [p[:3] for p in EVERYONE if {p[3], p[4]} & set(params)]
         elif "SELECT whatsapp_number FROM conversations" in sql:
             self.rows = [(OTHER,)]  # as if a typed phone had overwritten the conversation's number
 
@@ -81,6 +85,11 @@ def identify(monkeypatch):
     ("existing patient 9876543210", SELF),
     ("existing patient MER-PAT-0000006", CHILD),      # child under the guardian's number
     ("existing patient 9555512345", CHILD),
+    ("existing patient PAT-123456", SELF_PAT),
+    ("existing patient pat-123456", SELF_PAT),
+    ("existing patient PAT123456", SELF_PAT),
+    ("existing patient PAT-234567", CHILD_PAT),       # child under the guardian's number
+    ("existing patient pat234567", CHILD_PAT),
 ])
 def test_own_family_is_found(identify, text, patient):
     reply, state, updates = identify(text)
@@ -90,6 +99,7 @@ def test_own_family_is_found(identify, text, patient):
 
 
 @pytest.mark.parametrize("text", ["existing patient P1002", "existing patient MER-PAT-0000009",
+                                  "existing patient PAT-345678", "existing patient pat345678",
                                   "existing patient 9123456780"])
 def test_someone_else_looks_like_unknown(identify, text):
     reply, state, updates = identify(text)
