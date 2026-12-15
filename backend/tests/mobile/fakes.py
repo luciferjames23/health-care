@@ -147,11 +147,32 @@ class FakeDB:
                 rows.append(row)
         return rows
 
+    def patient_update(self, cur, patient_id, changes):
+        next(p for p in self.patients if p["id"] == patient_id).update(changes)
+
+    def patient_find_identical(self, cur, first_name, last_name, date_of_birth, phone):
+        for p in self.patients:
+            if (p["status"] == "ACTIVE" and last10(p["phone"]) == last10(phone)
+                    and p["first_name"].lower() == first_name.lower()
+                    and p["last_name"].lower() == last_name.lower()
+                    and p["date_of_birth"] == date_of_birth):
+                return p["id"]
+        return None
+
+    def dependent_insert(self, cur, *, first_name, last_name, date_of_birth, gender, phone,
+                         guardian_patient_id, relationship):
+        pid = max((p["id"] for p in self.patients), default=0) + 1
+        self.add_patient(pid, phone, first_name=first_name, last_name=last_name, is_dependent=True,
+                         guardian_patient_id=guardian_patient_id, guardian_phone=phone,
+                         relationship_to_contact=relationship, date_of_birth=date_of_birth, gender=gender)
+        return pid
+
 
 REPO_FUNCTIONS = [
     "lock_phone", "otp_latest", "otp_count_since", "otp_invalidate_active", "otp_insert", "otp_delete",
     "otp_set_attempts", "otp_consume", "refresh_insert", "refresh_get_for_update", "refresh_rotate",
     "refresh_revoke", "refresh_revoke_all", "patients_for_phone",
+    "patient_update", "patient_find_identical", "dependent_insert",
 ]
 
 

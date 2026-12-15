@@ -1,4 +1,4 @@
-"""All SQL used by the mobile auth layer. Every function takes an open cursor.
+"""All SQL used by the mobile API. Every function takes an open cursor.
 
 Kept in one module so tests can replace it with an in-memory fake (tests/mobile/fakes.py).
 Times are passed in from Python (timezone-aware UTC) so checks never mix DB and app clocks.
@@ -148,3 +148,51 @@ def patients_for_phone(cur, phone: str) -> List[Dict[str, Any]]:
         get_phone_query_params(phone) + get_phone_query_params(phone) + (norm_10,),
     )
     return [_row(cur, r) for r in cur.fetchall()]
+
+
+# ─── patient create / update ─────────────────────────────────────────────────
+
+PATIENT_EDITABLE_FIELDS = ("first_name", "last_name", "date_of_birth", "gender", "email")
+
+
+def patient_update(cur, patient_id: int, changes: Dict[str, Any]) -> None:
+    unknown = set(changes) - set(PATIENT_EDITABLE_FIELDS)
+    if unknown or not changes:
+        raise ValueError(f"Fields not editable from the mobile app: {sorted(unknown)}")
+    fields = [f for f in PATIENT_EDITABLE_FIELDS if f in changes]
+    assignments = ", ".join(f"{f} = %s" for f in fields)
+    cur.execute(
+        f"UPDATE patients SET {assignments}, updated_at = CURRENT_TIMESTAMP WHERE id = %s AND status = 'ACTIVE'",
+        [changes[f] for f in fields] + [patient_id],
+    )
+
+
+def patient_find_identical(cur, first_name: str, last_name: str, date_of_birth, phone: str) -> Optional[int]:
+    """Same name + date of birth + phone, using the hospital-wide duplicate rule."""
+    from services import patient_service
+
+    match = patient_service.find_identical_registered_patient(
+        cur, first_name, last_name, date_of_birth.isoformat(), phone)
+    return int(match[0]) if match else None
+
+
+def dependent_insert(cur, *, first_name: str, last_name: str, date_of_birth, gender: str, phone: str,
+                     guardian_patient_id: int, relationship: str) -> int:
+    """Same columns as the WhatsApp dependent insert. patient_service.register_new_patient is
+    not used because it stores a made-up blood group ('O+') and address when none is given."""
+    from services import patient_service
+
+    new_id, patient_code = patient_service.get_next_canonical_patient_id(cur)
+    cur.execute(
+        """
+        INSERT INTO patients (
+            id, patient_code, first_name, last_name, date_of_birth, gender, phone, whatsapp_number,
+            guardian_patient_id, guardian_phone, relationship_to_contact, is_dependent,
+            preferred_language, registration_date, status, created_at, updated_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE,
+                  'ENGLISH', CURRENT_TIMESTAMP, 'ACTIVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        """,
+        (new_id, patient_code, first_name, last_name, date_of_birth, gender, phone, phone,
+         guardian_patient_id, phone, relationship),
+    )
+    return int(new_id)

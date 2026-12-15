@@ -60,7 +60,7 @@ def _validation_message(exc: RequestValidationError) -> str:
     first = errors[0]
     loc = [str(p) for p in first.get("loc", ()) if p not in ("body", "query", "path", "header")]
     field = ".".join(loc)
-    reason = first.get("msg") or "is invalid"
+    reason = (first.get("msg") or "is invalid").removeprefix("Value error, ")
     return f"{field}: {reason}" if field else reason
 
 
