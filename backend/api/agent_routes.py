@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Query, HTTPException, File, Form, UploadFile, Depends, Body
 from pydantic import BaseModel
 from typing import Optional, List
+import hashlib
 import sys
 import os
 import uuid
@@ -13,6 +14,7 @@ if backend_dir not in sys.path:
 import agent.agent_service as agent_service
 import agent.response_validator as response_validator
 import voice.voice_service as voice_service
+from api.auth_helper import get_current_user, own_patient_id, require_staff
 
 router = APIRouter(prefix="/api/agent", tags=["AI Agent"])
 
@@ -38,15 +40,29 @@ class AgentChatResponse(BaseModel):
     has_welcome_image: Optional[bool] = None
     welcome_image: Optional[str] = None
 
+def _chat_identity(user: dict, conversation_id: str, patient_code: Optional[str]):
+    """Conversation code and patient code the agent should use.
+
+    The agent trusts phone numbers inside a conversation code ("WA_<phone>_..."). A patient session
+    therefore gets a private code, derived from its own patient id and containing no digits, and
+    always its own patient code. Staff keep what they sent."""
+    patient_id = own_patient_id(user)
+    if patient_id is None:
+        return conversation_id, patient_code
+    digest = hashlib.sha256(f"{patient_id}:{conversation_id}".encode("utf-8")).hexdigest()[:24]
+    return "PWEB_" + digest.translate(str.maketrans("0123456789", "ghijklmnop")), user.get("patient_code")
+
+
 @router.post("/chat", response_model=AgentChatResponse)
-def agent_chat_endpoint(payload: AgentChatRequest):
+def agent_chat_endpoint(payload: AgentChatRequest, user: dict = Depends(get_current_user)):
     try:
         # If payload.patient_id is provided, check if it is a patient code or user ID
         # Pass payload.message and conversation_id to process_agent_message
         btn = payload.button_id or payload.interactive_id
+        conversation_code, patient_code = _chat_identity(user, payload.conversation_id, payload.patient_id)
         res = agent_service.process_agent_message(
-            conversation_code=payload.conversation_id,
-            patient_code=payload.patient_id,
+            conversation_code=conversation_code,
+            patient_code=patient_code,
             message_text=payload.message,
             language_override=payload.language,
             interactive_id=btn
@@ -54,7 +70,7 @@ def agent_chat_endpoint(payload: AgentChatRequest):
         res = response_validator.normalize_interactive_type(res)
         return AgentChatResponse(
             success=res["success"],
-            conversation_id=res["conversation_id"],
+            conversation_id=payload.conversation_id,
             language=res["language"],
             intent=res["intent"],
             response=res["response"],
@@ -67,6 +83,8 @@ def agent_chat_endpoint(payload: AgentChatRequest):
             welcome_image=res.get("welcome_image")
         )
 
+    except HTTPException:
+        raise
     except Exception as e:
         import traceback
         traceback.print_exc()
@@ -88,8 +106,10 @@ async def voice_process_endpoint(
     audio: UploadFile = File(...),
     session_id: str = Form(...),
     patient_code: Optional[str] = Form(None),
-    language: Optional[str] = Form(None)
+    language: Optional[str] = Form(None),
+    user: dict = Depends(get_current_user)
 ):
+    session_id, patient_code = _chat_identity(user, session_id, patient_code)
     # Validate MIME type (must be audio file)
     if audio.content_type and not audio.content_type.startswith("audio/") and not audio.filename.endswith((".wav", ".mp3", ".ogg", ".m4a", ".webm")):
         raise HTTPException(status_code=400, detail="Invalid file type. Only audio files are accepted.")
@@ -217,7 +237,6 @@ def knowledge_search_endpoint(payload: KnowledgeSearchRequest):
 # ─── Dynamic Agent Configuration API ─────────────────────────────────────────────
 import json
 import db_config
-from api.auth_helper import get_current_user
 
 class AgentConfigPayload(BaseModel):
     agent_id: str
@@ -972,7 +991,7 @@ def _format_config_row(row):
 
 
 @router.get("/config", summary="List all dynamic Agent Configurations")
-def list_agent_configs():
+def list_agent_configs(_user: dict = Depends(require_staff)):
     ensure_agent_config_table()
     conn = db_config.get_db_connection()
     try:
@@ -995,7 +1014,7 @@ def list_agent_configs():
 
 
 @router.get("/config/{agent_id}", summary="Get dynamic Agent Configuration")
-def get_agent_config(agent_id: str):
+def get_agent_config(agent_id: str, _user: dict = Depends(require_staff)):
     ensure_agent_config_table()
     conn = db_config.get_db_connection()
     try:
@@ -1028,7 +1047,7 @@ def get_agent_config(agent_id: str):
 def save_agent_config(
     agent_id: str,
     payload: AgentConfigPayload,
-    user: dict = Depends(get_current_user)
+    user: dict = Depends(require_staff)
 ):
     ensure_agent_config_table()
 
@@ -1128,7 +1147,7 @@ def save_agent_config(
 def publish_agent_version(
     agent_id: str,
     payload: dict = Body(...),
-    user: dict = Depends(get_current_user)
+    user: dict = Depends(require_staff)
 ):
     current = get_agent_config(agent_id)
     if not current.get("success"):
@@ -1173,7 +1192,7 @@ def publish_agent_version(
 def run_agent_playground(
     agent_id: str,
     payload: dict = Body(...),
-    user: dict = Depends(get_current_user)
+    user: dict = Depends(require_staff)
 ):
     prompt_text = payload.get("prompt", "")
     if not prompt_text.strip():

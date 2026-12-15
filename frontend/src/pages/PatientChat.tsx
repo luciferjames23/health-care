@@ -3,6 +3,7 @@ import {
   Send, Mic, RotateCcw, AlertTriangle, Play, Square, Volume2, VolumeX, CheckCheck, Menu, X, ChevronRight
 } from 'lucide-react';
 import { LoadingSpinner } from '../components/LoadingSpinner';
+import { authFetch } from '../services/api';
 
 interface ChatMessage {
   id: string;
@@ -139,7 +140,7 @@ const PatientChat: React.FC = () => {
     stopAudio();
 
     try {
-      const response = await fetch(`${BASE_URL}/api/agent/chat`, {
+      const response = await authFetch(`${BASE_URL}/api/agent/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -236,7 +237,7 @@ const PatientChat: React.FC = () => {
     setIsTyping(true);
 
     try {
-      const response = await fetch(`${BASE_URL}/api/agent/chat`, {
+      const response = await authFetch(`${BASE_URL}/api/agent/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -361,7 +362,7 @@ const PatientChat: React.FC = () => {
 
     try {
       setRecordingStatus('AI Assistant is responding...');
-      const response = await fetch(`${BASE_URL}/api/agent/voice/process`, {
+      const response = await authFetch(`${BASE_URL}/api/agent/voice/process`, {
         method: 'POST',
         body: formData
       });

@@ -7,6 +7,7 @@ import {
   SignOffResult,
   BatchDischargeSummaryResult
 } from './types';
+import { authFetch } from '../services/api';
 
 const API_BASE_URL = (import.meta as any).env?.VITE_API_BASE_URL ?? '';
 
@@ -15,7 +16,7 @@ export const agentApi = {
    * Fetch eligible admitted patients for the Discharge Agent pipeline
    */
   async getDischargeCandidates(): Promise<PatientCandidate[]> {
-    const res = await fetch(`${API_BASE_URL}/api/v1/agent/discharge/candidates`);
+    const res = await authFetch(`${API_BASE_URL}/api/v1/agent/discharge/candidates`);
     if (!res.ok) {
       throw new Error(`Failed to load candidates (${res.status})`);
     }
@@ -27,7 +28,7 @@ export const agentApi = {
    * Step 1: Extract clinical encounter and vitals for selected patient
    */
   async extractClinicalData(patientId: string | number): Promise<ExtractedClinicalData> {
-    const res = await fetch(`${API_BASE_URL}/api/v1/agent/discharge/extract`, {
+    const res = await authFetch(`${API_BASE_URL}/api/v1/agent/discharge/extract`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ patient_id: String(patientId) })
@@ -44,7 +45,7 @@ export const agentApi = {
    * Step 2: Evaluate Validation Gates (vitals, diagnostics, billing)
    */
   async validateGates(extractedData: ExtractedClinicalData): Promise<ValidationGatesResult> {
-    const res = await fetch(`${API_BASE_URL}/api/v1/agent/discharge/validate-gates`, {
+    const res = await authFetch(`${API_BASE_URL}/api/v1/agent/discharge/validate-gates`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ extracted_data: extractedData })
@@ -64,7 +65,7 @@ export const agentApi = {
     extractedData: ExtractedClinicalData,
     modelName: string = 'Meta-Llama-3.3-70B-Instruct'
   ): Promise<GeneratedDischargeSummary> {
-    const res = await fetch(`${API_BASE_URL}/api/v1/agent/discharge/generate`, {
+    const res = await authFetch(`${API_BASE_URL}/api/v1/agent/discharge/generate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -90,7 +91,7 @@ export const agentApi = {
     notes?: string;
     summaryPayload?: GeneratedDischargeSummary;
   }): Promise<SignOffResult> {
-    const res = await fetch(`${API_BASE_URL}/api/v1/agent/discharge/sign-off`, {
+    const res = await authFetch(`${API_BASE_URL}/api/v1/agent/discharge/sign-off`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -116,7 +117,7 @@ export const agentApi = {
     const url = modelName
       ? `${API_BASE_URL}/api/v1/agent/discharge/batch-status?model_name=${encodeURIComponent(modelName)}`
       : `${API_BASE_URL}/api/v1/agent/discharge/batch-status`;
-    const res = await fetch(url);
+    const res = await authFetch(url);
     if (!res.ok) {
       throw new Error(`Failed to load discharge status (${res.status})`);
     }
@@ -127,7 +128,7 @@ export const agentApi = {
    * Execute 1-Click Fully Automated Autonomous Discharge Summary Generation
    */
   async runBatchDischarge(modelName: string = 'Meta-Llama-3.3-70B-Instruct'): Promise<BatchDischargeSummaryResult> {
-    const res = await fetch(`${API_BASE_URL}/api/v1/agent/discharge/batch-generate`, {
+    const res = await authFetch(`${API_BASE_URL}/api/v1/agent/discharge/batch-generate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ model_name: modelName })

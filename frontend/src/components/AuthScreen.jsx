@@ -1,23 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { selectAccount, loginWithPassword } from '../services/accountSession';
-
-const API_BASE_URL = import.meta.env?.VITE_API_BASE_URL ?? '';
-
-const getPasswordForUser = (uname) => {
-  if (!uname) return 'Hospital@2026';
-  const lower = uname.toLowerCase();
-  if (lower === 'admin') return 'admin123';
-  return 'Hospital@2026';
-};
-
-// 5 Curated Sample Patients with clinical histories (kept for testing compatibility)
-export const SAMPLE_PATIENTS = [
-  { username: 'patient', patient_code: 'MER-PAT-0087227', name: 'Saanvier Parthalan', age: 34, gender: 'Other', blood: 'A+', condition: 'Asthma / Respiratory', patient_id: 87227 },
-  { username: 'kavitha.raman', patient_code: 'MER-PAT-0087225', name: 'Vijayer Parthalan', age: 46, gender: 'Male', blood: 'B+', condition: 'Post-Op Monitoring', patient_id: 87225 },
-  { username: 'rajesh.v', patient_code: 'MER-PAT-0142901', name: 'Rajesh Venkataraman', age: 52, gender: 'Male', blood: 'B+', condition: 'Cardiology / Hypertension', patient_id: 142901 },
-  { username: 'anand.n', patient_code: 'MER-PAT-0000004', name: 'Anand Narayanan', age: 39, gender: 'Male', blood: 'O+', condition: 'Inpatient / Diagnostics', patient_id: 4 },
-  { username: 'divya.n', patient_code: 'MER-PAT-0000009', name: 'Divya Narayanan', age: 28, gender: 'Female', blood: 'A+', condition: 'Clinical Care / Follow-up', patient_id: 9 },
-];
+import { loginWithPassword } from '../services/accountSession';
 
 export default function AuthScreen({
   onLoginSuccess,
@@ -31,37 +13,13 @@ export default function AuthScreen({
   const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState('');
   const [info, setInfo] = useState(initialInfo || '');
-  const [usersList, setUsersList] = useState([]);
-  const [loadingUsers, setLoadingUsers] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [showHelpDialog, setShowHelpDialog] = useState(false);
 
   useEffect(() => {
-    let isMounted = true;
-    async function loadUsers() {
-      try {
-        setLoadingUsers(true);
-        const res = await fetch(`${API_BASE_URL}/api/auth/users`);
-        if (res.ok) {
-          const data = await res.json();
-          if (data.users && data.users.length > 0 && isMounted) {
-            setUsersList(data.users);
-          }
-        }
-      } catch (err) {
-        console.warn('Could not load dynamic users list:', err);
-      } finally {
-        if (isMounted) setLoadingUsers(false);
-      }
-    }
-    loadUsers();
-    return () => { isMounted = false; };
-  }, []);
-
-  useEffect(() => {
     if (initialUsername) {
       setUsername(initialUsername);
-      setPassword(getPasswordForUser(initialUsername));
+      setPassword('');
     }
   }, [initialUsername]);
 
@@ -70,17 +28,6 @@ export default function AuthScreen({
       setInfo(initialInfo);
     }
   }, [initialInfo]);
-
-  const staffUsers = [...usersList].sort((a, b) => {
-    const rank = (user) => {
-      const role = user.role?.toLowerCase() || '';
-      if (role === 'radiologist') return 0;
-      if (role === 'admin') return 1;
-      if (role === 'patient') return 3;
-      return 2;
-    };
-    return rank(a) - rank(b);
-  });
 
   const handleSignIn = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
@@ -106,12 +53,6 @@ export default function AuthScreen({
     } finally {
       setSigningIn(false);
     }
-  };
-
-  const handleQuickFill = (user) => {
-    setUsername(user.username);
-    setPassword(getPasswordForUser(user.username));
-    setError('');
   };
 
   return (
@@ -469,68 +410,6 @@ export default function AuthScreen({
               Authorized clinical and administrative personnel only. System access is monitored, recorded, and audited under institutional security governance.
             </div>
           </div>
-
-          {/* Collapsible Development & Testing Credentials Helper */}
-          <details style={{
-            border: '1px dashed #cbd5e1',
-            borderRadius: '10px',
-            padding: '10px 14px',
-            background: '#ffffff',
-            color: '#64748b',
-            fontSize: '12px'
-          }}>
-            <summary style={{
-              cursor: 'pointer',
-              fontWeight: 600,
-              color: '#475569',
-              userSelect: 'none',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between'
-            }}>
-              <span>Demo Accounts &amp; Quick Fill</span>
-              <span style={{ fontSize: '10.5px', color: '#0284c7', background: '#f0f9ff', padding: '2px 8px', borderRadius: '12px', border: '1px solid #e0f2fe' }}>
-                {loadingUsers ? 'loading accounts...' : `${staffUsers.length} accounts available`}
-              </span>
-            </summary>
-
-            <div style={{ marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <div style={{ fontSize: '11px', color: '#64748b' }}>
-                Click any profile to auto-fill credentials for quick validation:
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', maxHeight: '160px', overflowY: 'auto', paddingRight: '4px' }}>
-                {staffUsers.map((r) => {
-                  const isSelected = username?.toLowerCase() === r.username?.toLowerCase();
-                  return (
-                    <button
-                      key={r.id || r.username}
-                      type="button"
-                      disabled={signingIn}
-                      onClick={() => handleQuickFill(r)}
-                      style={{
-                        height: '28px',
-                        padding: '0 10px',
-                        borderRadius: '14px',
-                        border: isSelected ? '1.5px solid #0d9488' : '1px solid #e2e8f0',
-                        background: isSelected ? '#f0fdfa' : '#f8fafc',
-                        cursor: 'pointer',
-                        fontSize: '11.5px',
-                        color: isSelected ? '#0f766e' : '#334155',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        transition: 'all 0.15s',
-                        fontWeight: isSelected ? 600 : 400
-                      }}
-                    >
-                      <span style={{ fontWeight: 600 }}>{r.role || 'Doctor'}</span>
-                      <span style={{ color: '#64748b' }}>· {r.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </details>
 
         </div>
       </main>

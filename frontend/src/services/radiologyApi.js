@@ -1,4 +1,4 @@
-import { fetchWithTimeout } from './api';
+import { authFetch, fetchWithTimeout } from './api';
 
 const RADIOLOGY_API_BASE_URL = import.meta.env?.VITE_RADIOLOGY_API_URL ?? import.meta.env?.VITE_API_BASE_URL ?? '';
 export const OHIF_BASE_URL =
@@ -44,7 +44,7 @@ export const radiologyApi = {
   getScanById: (scanId) => request(`/api/radiology/scans/${scanId}`),
 
   /**
-   * Public patient scan lookup — no radiologist token required.
+   * Patient scan lookup for any signed-in staff member (no radiologist role needed).
    * Uses the /api/v1/gold/patient-scans endpoint backed by radiology_scan table.
    */
   getPatientScans: (params = {}) => {
@@ -53,8 +53,7 @@ export const radiologyApi = {
     if (params.patient_id) q.set('patient_id', params.patient_id);
     if (params.limit) q.set('limit', params.limit);
     const qs = q.toString();
-    // This endpoint is on the public gold router (no radiologist auth needed)
-    return fetch(`${RADIOLOGY_API_BASE_URL}/api/v1/gold/patient-scans${qs ? `?${qs}` : ''}`)
+    return authFetch(`${RADIOLOGY_API_BASE_URL}/api/v1/gold/patient-scans${qs ? `?${qs}` : ''}`)
       .then(r => r.json().then(body => { if (!r.ok) throw new Error(body.detail || `Error ${r.status}`); return body; }));
   },
 

@@ -767,6 +767,16 @@ def verify_webhook(
     raise HTTPException(status_code=403, detail="Verification token mismatch")
 
 
+def signature_required() -> bool:
+    """WEBHOOK_REQUIRE_SIGNATURE=1 rejects unsigned webhooks. Default off: they are only logged."""
+    return (os.getenv("WEBHOOK_REQUIRE_SIGNATURE") or "0").strip().lower() in ("1", "true", "yes")
+
+
+def signature_is_valid(app_secret: str, raw_body: bytes, header: Optional[str]) -> bool:
+    expected = "sha256=" + hmac.new(app_secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected.encode("utf-8"), (header or "").strip().encode("utf-8"))
+
+
 @router.post("/webhook")
 async def receive_webhook(request: Request, background_tasks: BackgroundTasks):
     """
@@ -781,7 +791,11 @@ async def receive_webhook(request: Request, background_tasks: BackgroundTasks):
         print("[SECURITY] WhatsApp webhook signature validation failed: META_APP_SECRET is missing in real Meta API configuration")
         raise HTTPException(status_code=403, detail="App secret not configured")
 
-    if meta_app_secret:
+    if not is_mock and signature_required():
+        if not signature_is_valid(meta_app_secret, await request.body(), request.headers.get("X-Hub-Signature-256")):
+            print("[SECURITY] WhatsApp webhook rejected: missing or invalid X-Hub-Signature-256")
+            raise HTTPException(status_code=403, detail="Invalid webhook signature")
+    elif meta_app_secret:
         signature_header = request.headers.get("X-Hub-Signature-256")
         if not signature_header:
             print("[SECURITY WARNING] WhatsApp webhook missing X-Hub-Signature-256 header (continuing processing)")

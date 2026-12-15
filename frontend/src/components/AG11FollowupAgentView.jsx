@@ -4,6 +4,7 @@ import {
   UserCheck, ShieldAlert, Calendar, FileText, ChevronRight, X, Filter,
   MessageSquare, AlertCircle, HeartPulse, User, Phone, CheckCircle2, XCircle
 } from 'lucide-react';
+import { authFetch } from '../services/api';
 
 export default function AG11FollowupAgentView({ userRole = 'Doctor' }) {
   const [metrics, setMetrics] = useState({
@@ -42,7 +43,7 @@ export default function AG11FollowupAgentView({ userRole = 'Doctor' }) {
   // Fetch Overview Metrics
   const fetchMetrics = async () => {
     try {
-      const res = await fetch('/api/ag11-followup/overview-metrics');
+      const res = await authFetch('/api/ag11-followup/overview-metrics');
       const data = await res.json();
       if (data.success && data.metrics) {
         setMetrics(data.metrics);
@@ -62,7 +63,7 @@ export default function AG11FollowupAgentView({ userRole = 'Doctor' }) {
         page: 1,
         limit: 50
       });
-      const res = await fetch(`/api/ag11-followup/queue?${query}`);
+      const res = await authFetch(`/api/ag11-followup/queue?${query}`);
       const data = await res.json();
       if (data.success) {
         setQueue(data.items || []);
@@ -77,7 +78,7 @@ export default function AG11FollowupAgentView({ userRole = 'Doctor' }) {
   // Fetch Escalations
   const fetchEscalations = async () => {
     try {
-      const res = await fetch('/api/ag11-followup/escalations?status=OPEN');
+      const res = await authFetch('/api/ag11-followup/escalations?status=OPEN');
       const data = await res.json();
       if (data.success) {
         setEscalations(data.items || []);
@@ -90,7 +91,7 @@ export default function AG11FollowupAgentView({ userRole = 'Doctor' }) {
   // Fetch Callbacks
   const fetchCallbacks = async () => {
     try {
-      const res = await fetch('/api/ag11-followup/callbacks?status=PENDING');
+      const res = await authFetch('/api/ag11-followup/callbacks?status=PENDING');
       const data = await res.json();
       if (data.success) {
         setCallbacks(data.items || []);
@@ -117,7 +118,7 @@ export default function AG11FollowupAgentView({ userRole = 'Doctor' }) {
     setSelectedPatientId(patientId);
     setIsDetailLoading(true);
     try {
-      const res = await fetch(`/api/ag11-followup/patient/${patientId}/detail`);
+      const res = await authFetch(`/api/ag11-followup/patient/${patientId}/detail`);
       const data = await res.json();
       if (data.success) {
         setPatientDetail(data);
@@ -133,7 +134,7 @@ export default function AG11FollowupAgentView({ userRole = 'Doctor' }) {
   const handleTriggerScan = async () => {
     setIsLoading(true);
     try {
-      const res = await fetch('/api/ag11-followup/trigger-scan', { method: 'POST' });
+      const res = await authFetch('/api/ag11-followup/trigger-scan', { method: 'POST' });
       await res.json();
       fetchMetrics();
       fetchQueue();
@@ -149,7 +150,7 @@ export default function AG11FollowupAgentView({ userRole = 'Doctor' }) {
     if (!selectedEscalation) return;
     setEscalationError('');
     try {
-      const res = await fetch(`/api/ag11-followup/escalations/${selectedEscalation.id}/resolve`, {
+      const res = await authFetch(`/api/ag11-followup/escalations/${selectedEscalation.id}/resolve`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ disposition_notes: escalationNotes || 'Resolved by nursing staff.' })
@@ -176,7 +177,7 @@ export default function AG11FollowupAgentView({ userRole = 'Doctor' }) {
     if (!selectedCallback) return;
     setCallbackError('');
     try {
-      const res = await fetch(`/api/ag11-followup/callbacks/${selectedCallback.id}/complete`, {
+      const res = await authFetch(`/api/ag11-followup/callbacks/${selectedCallback.id}/complete`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ outcome_notes: callbackNotes || 'Patient contacted via telephone.' })

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { authFetch } from '../services/api';
 
 const API_BASE_URL = import.meta.env?.VITE_API_BASE_URL ?? '';
 
@@ -72,7 +73,7 @@ export default function EmployeeServiceChatbot({ currentUser, currentRole }) {
     setIsLoading(true);
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/v1/employee-agent/chat`, {
+      const response = await authFetch(`${API_BASE_URL}/api/v1/employee-agent/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -126,7 +127,7 @@ export default function EmployeeServiceChatbot({ currentUser, currentRole }) {
   const handleApplySlip = async (slip) => {
     setIsLoading(true);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/v1/employee-agent/apply-leave`, {
+      const response = await authFetch(`${API_BASE_URL}/api/v1/employee-agent/apply-leave`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

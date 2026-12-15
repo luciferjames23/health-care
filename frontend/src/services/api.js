@@ -105,6 +105,17 @@ export async function fetchWithTimeout(url, options = {}) {
   }
 }
 
+// Plain fetch plus the session token, for calls that handle their own timeout, body and errors.
+export async function authFetch(url, options = {}) {
+  const token = getSessionAuthToken();
+  const res = await fetch(url, {
+    ...options,
+    headers: { ...options.headers, ...(token ? { 'Authorization': `Bearer ${token}` } : {}) },
+  });
+  if (res.status === 401) handleUnauthorized(token || 'demo-session-token');
+  return res;
+}
+
 async function fetchCachedJson(url, options = {}) {
   const method = (options.method || 'GET').toUpperCase();
   const forceRefresh = Boolean(options.forceRefresh);
@@ -604,7 +615,7 @@ export const apiService = {
   },
 
   async applyEmployeeLeave(payload) {
-    const res = await fetch(`${API_BASE_URL}/api/v1/employee-agent/apply-leave`, {
+    const res = await authFetch(`${API_BASE_URL}/api/v1/employee-agent/apply-leave`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
@@ -613,7 +624,7 @@ export const apiService = {
   },
 
   async chatEmployeeAgent(payload) {
-    const res = await fetch(`${API_BASE_URL}/api/v1/employee-agent/chat`, {
+    const res = await authFetch(`${API_BASE_URL}/api/v1/employee-agent/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)

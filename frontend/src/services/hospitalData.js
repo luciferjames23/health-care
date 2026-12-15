@@ -1,6 +1,5 @@
 // Hospital Data Service providing store initialization, demo accounts, and state management
 
-export const DEMO_PASSWORD = 'Hospital@2026';
 export const DEMO_OTP = '246810';
 
 export const ALL_ROLES = [

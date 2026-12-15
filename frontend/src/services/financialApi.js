@@ -1,4 +1,5 @@
 // Dynamic Financial & Revenue API Service
+import { authFetch } from './api';
 
 const API_BASE_URL = import.meta.env?.VITE_API_BASE_URL ?? '';
 
@@ -8,7 +9,7 @@ async function request(url, options = {}) {
   const controller = new AbortController();
   const id = setTimeout(() => controller.abort(), options.timeoutMs || FETCH_TIMEOUT_MS);
   try {
-    const res = await fetch(`${API_BASE_URL}${url}`, {
+    const res = await authFetch(`${API_BASE_URL}${url}`, {
       ...options,
       signal: controller.signal,
       headers: {

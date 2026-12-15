@@ -4,6 +4,8 @@ import json
 import base64
 import time
 import os
+import secrets
+import sys
 try:
     import bcrypt
 except ImportError:
@@ -12,8 +14,40 @@ from fastapi import Header, HTTPException, Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 import db_config
 
-# Load secret key from environment or fallback to a default secure key
-SECRET_KEY = os.getenv("JWT_SECRET_KEY", "hospital_secure_jwt_secret_key_2026")
+# SHA-256 of keys that are public because they were once in this repository: the old built-in
+# default and the old .env.example placeholder. Anyone could sign an ADMIN token with them.
+_PUBLIC_KEY_HASHES = {
+    "a22bdbd812fc09bd0d5310b2fce3b8204fbf097ecffab5644978522569bc022b",
+    "d48db7c1611806b033de32036f92f6ee678ea0895005f4a18399fe352dc4f073",
+}
+
+
+def load_secret_key() -> str:
+    """JWT_SECRET_KEY, unless it is empty or publicly known.
+
+    In that case: refuse to start when ENVIRONMENT=production, otherwise use a random key that
+    lives as long as this process (every session ends on restart) and warn loudly.
+    """
+    key = (os.getenv("JWT_SECRET_KEY") or "").strip()
+    if key and hashlib.sha256(key.encode("utf-8")).hexdigest() not in _PUBLIC_KEY_HASHES:
+        return key
+    problem = "JWT_SECRET_KEY is empty or a publicly known default"
+    fix = 'Set your own: python -c "import secrets; print(secrets.token_urlsafe(48))"'
+    if (os.getenv("ENVIRONMENT") or "").strip().lower() == "production":
+        raise RuntimeError(f"{problem}. Refusing to start in production. {fix}")
+    bar = "!" * 78
+    print(f"\n{bar}\n[SECURITY WARNING] {problem}.\nUsing a random key for this process: everyone is "
+          f"signed out on each restart, and\nrunning more than one worker will not work.\n{fix}\n{bar}\n",
+          file=sys.stderr, flush=True)
+    return secrets.token_urlsafe(48)
+
+
+SECRET_KEY = load_secret_key()
+
+
+def dev_mode() -> bool:
+    """RAG_DEV_MODE=1 turns requests without a valid token into an ADMIN user. Off by default."""
+    return (os.getenv("RAG_DEV_MODE") or "").strip().lower() in ("1", "true", "yes")
 
 security = HTTPBearer(auto_error=False)
 
@@ -87,10 +121,10 @@ def get_hashed_password(plain_password: str) -> str:
 # ─── FastAPI Dependencies ──────────────────────────────────────────────────────
 
 def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)) -> dict:
-    """Dependency injection to authenticate requests via JWT with seamless fallback."""
+    """Require a valid JWT (or any request at all when RAG_DEV_MODE is explicitly on)."""
     if credentials and credentials.credentials:
         if credentials.credentials in ("demo-session-token", "demo_session_token", "demo-token", "dev-token"):
-            if os.getenv("RAG_DEV_MODE", "1").lower() in ("1", "true", "yes", ""):
+            if dev_mode():
                 return {"user_id": 1, "username": "admin", "role": "ADMIN", "full_name": "Hospital Administrator", "auth_method": "demo"}
             raise HTTPException(status_code=401, detail="A valid access token is required.", headers={"WWW-Authenticate": "Bearer"})
         payload = decode_token(credentials.credentials)
@@ -98,7 +132,7 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(securit
             return payload
 
     # Fallback for demo/dev environment
-    if os.getenv("RAG_DEV_MODE", "1").lower() in ("1", "true", "yes", ""):
+    if dev_mode():
         return {
             "user_id": 1,
             "username": "admin",
@@ -112,6 +146,24 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(securit
         detail="Authentication required. Please provide a valid access token.",
         headers={"WWW-Authenticate": "Bearer"}
     )
+
+def own_patient_id(user: dict) -> int | None:
+    """None for staff; for a PATIENT session the only patient it may act for."""
+    role = str(user.get("role") or "").strip().upper()
+    if role and role != "PATIENT":
+        return None
+    if not role or not user.get("patient_id"):
+        raise HTTPException(status_code=403, detail="This account is not linked to a patient record.")
+    return int(user["patient_id"])
+
+
+def require_staff(user: dict = Depends(get_current_user)) -> dict:
+    """Any signed-in hospital user. Patient sessions (portal and mobile app) are refused."""
+    role = str(user.get("role") or "").strip().upper()
+    if not role or role == "PATIENT":
+        raise HTTPException(status_code=403, detail="Staff authorization required")
+    return user
+
 
 def require_admin(user: dict = Depends(get_current_user)) -> dict:
     """Dependency injection to enforce ADMIN role."""

@@ -21,6 +21,8 @@ BASE_DIR = Path(__file__).resolve().parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
+from fastapi import Depends
+from api.auth_helper import get_current_user, require_staff  # refuses to start on an unsafe JWT key
 from config.config import Config
 from connectors.databricks_connector import DatabricksConnector
 # Safely import and mount available routers
@@ -233,8 +235,15 @@ async def global_exception_handler(request, exc):
         },
     )
 
+# Login policy. Every router below needs a signed-in hospital user; patient sessions get 403.
+# Public on purpose: /health, /api/v1/health, "/", /static, /api/mobile/v1/* (own auth),
+# /api/whatsapp/webhook, /api/auth/login and /api/auth/forgot-password/*.
+# tests/test_route_protection.py fails if a router is mounted without a decision here.
+STAFF_ONLY = [Depends(require_staff)]
+SIGNED_IN = [Depends(get_current_user)]
+
 for r in routers_to_mount:
-    app.include_router(r)
+    app.include_router(r, dependencies=STAFF_ONLY)
 
 
 # --- Prototype AI Patient Desk, Appointments & Operational Routers ---
@@ -266,14 +275,14 @@ from routers.patient_portal import router as patient_portal_router
 # AG-21 is an isolated, read-only management aggregation layer.
 from routers.ag21_management import router as ag21_management_router
 
-app.include_router(proto_agent_routes.router)
-app.include_router(proto_agent_routes.knowledge_router)
+app.include_router(proto_agent_routes.router, dependencies=SIGNED_IN)  # patients use /chat; /config is staff only
+app.include_router(proto_agent_routes.knowledge_router, dependencies=STAFF_ONLY)
 app.include_router(proto_whatsapp_routes.router)
-app.include_router(proto_dashboard_routes.router)
+app.include_router(proto_dashboard_routes.router, dependencies=STAFF_ONLY)
 app.include_router(proto_auth_routes.router)
-app.include_router(feedback_routes.router)
-app.include_router(proto_appointments_router)
-app.include_router(rcm_beds_router)
+app.include_router(feedback_routes.router, dependencies=STAFF_ONLY)
+app.include_router(proto_appointments_router, dependencies=SIGNED_IN)  # patients: own bookings only
+app.include_router(rcm_beds_router, dependencies=STAFF_ONLY)
 app.include_router(patient_portal_router)
 app.include_router(ag21_management_router)
 
@@ -366,7 +375,7 @@ def health_check():
             "notice": f"Database offline or connecting issue ({str(e)})"
         }
 
-@app.get("/api/v1/config")
+@app.get("/api/v1/config", dependencies=STAFF_ONLY)
 def get_config():
     return {
         "database": {
@@ -383,7 +392,7 @@ def get_config():
         }
     }
 
-@app.get("/api/v1/gold/tables")
+@app.get("/api/v1/gold/tables", dependencies=STAFF_ONLY)
 def list_gold_tables(schema: Optional[str] = None):
     try:
         target_schema = schema or Config.DATABRICKS_SCHEMA
@@ -397,7 +406,7 @@ def list_gold_tables(schema: Optional[str] = None):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to fetch gold tables: {str(e)}")
 
-@app.get("/api/v1/gold/tables/{table_name}/schema")
+@app.get("/api/v1/gold/tables/{table_name}/schema", dependencies=STAFF_ONLY)
 def get_table_schema(table_name: str, schema: Optional[str] = None):
     try:
         target_schema = schema or Config.DATABRICKS_SCHEMA
@@ -416,7 +425,7 @@ def get_table_schema(table_name: str, schema: Optional[str] = None):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to fetch schema for table '{table_name}': {str(e)}")
 
-@app.get("/api/v1/gold/tables/{table_name}/data")
+@app.get("/api/v1/gold/tables/{table_name}/data", dependencies=STAFF_ONLY)
 def query_table_data(
     table_name: str,
     limit: Optional[int] = Query(None, ge=1, description="Max rows to return. Omit for full data."),
@@ -430,7 +439,7 @@ def query_table_data(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to query table '{table_name}': {str(e)}")
 
-@app.get("/api/v1/gold/summary")
+@app.get("/api/v1/gold/summary", dependencies=STAFF_ONLY)
 def get_gold_summary():
     try:
         tables = db_connector.list_tables(schema=Config.DATABRICKS_SCHEMA)
@@ -446,25 +455,25 @@ def get_gold_summary():
         raise HTTPException(status_code=500, detail=f"Failed to compute gold summary: {str(e)}")
 
 from routers.imaging_orders import router as imaging_orders_router
-app.include_router(imaging_orders_router)
+app.include_router(imaging_orders_router, dependencies=STAFF_ONLY)
 from routers.service_billing import router as service_billing_router
-app.include_router(service_billing_router)
+app.include_router(service_billing_router, dependencies=STAFF_ONLY)
 from routers.diagnostic_preparation import router as diagnostic_preparation_router
-app.include_router(diagnostic_preparation_router)
+app.include_router(diagnostic_preparation_router, dependencies=STAFF_ONLY)
 from routers.radiology_clarifications import router as clarification_router
-app.include_router(clarification_router)
+app.include_router(clarification_router, dependencies=STAFF_ONLY)
 from routers.imaging_history import router as imaging_history_router
-app.include_router(imaging_history_router)
+app.include_router(imaging_history_router, dependencies=STAFF_ONLY)
 from routers.rag import router as rag_router
-app.include_router(rag_router)
+app.include_router(rag_router, dependencies=STAFF_ONLY)
 from routers.ai_trainer import router as ai_trainer_router
-app.include_router(ai_trainer_router)
+app.include_router(ai_trainer_router, dependencies=STAFF_ONLY)
 from routers.lab_critical_rules import router as lab_critical_rules_router
-app.include_router(lab_critical_rules_router)
+app.include_router(lab_critical_rules_router, dependencies=STAFF_ONLY)
 from routers.lab_critical_alerts import router as lab_critical_alerts_router
-app.include_router(lab_critical_alerts_router)
+app.include_router(lab_critical_alerts_router, dependencies=STAFF_ONLY)
 from routers.lab_critical_qa import router as lab_critical_qa_router
-app.include_router(lab_critical_qa_router)
+app.include_router(lab_critical_qa_router, dependencies=STAFF_ONLY)
 from routers.soap_notes import router as soap_notes_router, actions_router as soap_actions_router
-app.include_router(soap_notes_router)
-app.include_router(soap_actions_router)
+app.include_router(soap_notes_router, dependencies=STAFF_ONLY)
+app.include_router(soap_actions_router, dependencies=STAFF_ONLY)

@@ -1,13 +1,11 @@
 import time
 import random
-import os
-from urllib.parse import urlparse
-from fastapi import APIRouter, HTTPException, Depends, Request
+from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from typing import Optional
 import db_config
 import psycopg2.extras
-from api.auth_helper import verify_password, get_hashed_password, encode_token, decode_token, require_radiologist
+from api.auth_helper import verify_password, get_hashed_password, encode_token, get_current_user, own_patient_id, require_admin, require_radiologist
 from utils.email_service import send_otp_email
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
@@ -29,9 +27,9 @@ class ResetPasswordWithOTPRequest(BaseModel):
     new_password: str
 
 @router.get("/users")
-def get_auth_users():
+def get_auth_users(_admin: dict = Depends(require_admin)):
     """
-    Returns dynamic users and roles fetched directly from PostgreSQL database `users` table.
+    ADMIN only. Returns dynamic users and roles fetched directly from PostgreSQL database `users` table.
     """
     conn = db_config.get_db_connection()
     cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
@@ -173,25 +171,6 @@ def login(body: LoginRequest):
         is_password_valid = False
         if str(password_hash or "").startswith(("$2a$", "$2b$", "$2y$")):
             is_password_valid = verify_password(body.password, password_hash)
-
-        # Self-healing fallback for standard hospital passwords and credentials
-        allowed_fallbacks = {
-            "hospital@2026",
-            username.lower(),
-            "doctor123",
-            "doc1",
-            "doc2",
-            "admin",
-            "admin123"
-        }
-        if not is_password_valid and body.password.strip().lower() in allowed_fallbacks:
-            is_password_valid = True
-            try:
-                new_hash = get_hashed_password("Hospital@2026")
-                cur.execute("UPDATE users SET password_hash = %s WHERE id = %s;", (new_hash, user_id))
-                conn.commit()
-            except Exception:
-                pass
 
         if not is_password_valid:
             raise HTTPException(status_code=401, detail="Invalid password. Please try again.")
@@ -444,113 +423,17 @@ def radiology_access(user: dict = Depends(require_radiologist)):
     return {"allowed": True, "user": user}
 
 
-class AccountSelectionRequest(BaseModel):
-    username: str
-
-
-@router.post("/select-account")
-def select_account(body: AccountSelectionRequest, request: Request):
-    """Password-free account selection for local or explicitly enabled test access."""
-    client_is_local = bool(request.client and request.client.host in {"127.0.0.1", "::1"})
-    origin = request.headers.get("origin", "") if "headers" in request.scope else ""
-    origin_host = (urlparse(origin).hostname or "").lower()
-    temporary_cloudflare_test = (
-        os.getenv("ALLOW_TEMPORARY_CLOUDFLARE_LOGIN", "false").lower() == "true"
-        and origin_host.endswith(".trycloudflare.com")
-    )
-    if not client_is_local and not temporary_cloudflare_test:
-        raise HTTPException(status_code=403, detail="Account selection is available only on this computer.")
-    with db_config.get_db_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute("""
-                SELECT u.id, u.username, r.name,
-                       COALESCE(
-                           d.display_name, 
-                           NULLIF(TRIM(CONCAT(p.first_name, ' ', p.last_name)), ''), 
-                           u.staff_name, 
-                           u.username
-                       ),
-                       COALESCE(dept.department_name, CASE WHEN LOWER(r.name) = 'patient' THEN 'Patient Portal' ELSE NULL END),
-                       d.id, d.specialization,
-                       p.id as patient_id, p.patient_code,
-                       COALESCE(d.department_id, u.department_id),
-                       d.qualification, d.phone as doc_phone, u.phone as user_phone,
-                       d.email as doc_email, u.email as user_email,
-                       d.consultation_fee, d.experience_years, d.doctor_code
-                FROM users u JOIN roles r ON r.id=u.role_id
-                LEFT JOIN doctors d ON d.user_id=u.id
-                LEFT JOIN departments dept ON dept.id = COALESCE(d.department_id, u.department_id)
-                LEFT JOIN patients p ON (LOWER(r.name) = 'patient' AND LOWER(p.patient_code) = LOWER(u.username))
-                WHERE (lower(u.username)=lower(%s) OR (p.patient_code IS NOT NULL AND lower(p.patient_code)=lower(%s))) AND u.is_active=true
-                LIMIT 1
-            """, (body.username.strip(), body.username.strip()))
-            row = cur.fetchone()
-            if not row:
-                raise HTTPException(status_code=403, detail="This account is unavailable or inactive.")
-            (uid, username, role, name, department, doctor_id, specialization,
-             patient_id, patient_code, department_id,
-             doc_qual, doc_phone, user_phone, doc_email, user_email,
-             doc_fee, doc_exp, doc_code) = row
-            token = encode_token({
-                "user_id": uid,
-                "username": username,
-                "role": role.upper(),
-                "doctor_id": doctor_id,
-                "patient_id": patient_id,
-                "patient_code": patient_code,
-                "auth_method": "account_selection"
-            })
-            cur.execute("UPDATE users SET last_login_at=CURRENT_TIMESTAMP WHERE id=%s", (uid,))
-            conn.commit()
-
-            fee_val = float(doc_fee) if doc_fee is not None else None
-
-    return {"success": True, "token": token, "user": {
-        "username": username,
-        "role": role,
-        "name": name,
-        "department": department or ("Patient Portal" if role.lower() == "patient" else None),
-        "departmentId": department_id,
-        "department_id": department_id,
-        "specialization": specialization or (patient_code if role.lower() == "patient" else None),
-        "designation": specialization or role,
-        "qualification": doc_qual,
-        "phone": doc_phone or user_phone,
-        "email": doc_email or user_email,
-        "consultation_fee": fee_val,
-        "consultationFee": fee_val,
-        "experience_years": doc_exp,
-        "experienceYears": doc_exp,
-        "doctorCode": doc_code,
-        "doctor_code": doc_code,
-        "doctorId": doctor_id,
-        "patient_id": patient_id,
-        "patient_code": patient_code,
-        "patientId": patient_id,
-        "patientCode": patient_code,
-        "loginId": username,
-        "canAccessRadiology": role.strip().lower() == "radiologist",
-    }}
-
-
 @router.get("/profile")
-def get_user_profile(username: Optional[str] = None, request: Request = None):
+def get_user_profile(username: Optional[str] = None, user: dict = Depends(get_current_user)):
     """
     Returns canonical authenticated user or doctor profile details from database.
     Includes qualification, designation, department, phone, email, consultation fee, etc.
     Guarantees no fabricated data and strictly respects canonical database relations.
     """
-    target_username = (username or "").strip()
-    target_user_id = None
-    
-    auth_header = request.headers.get("Authorization", "") if request else ""
-    if auth_header.startswith("Bearer "):
-        token = auth_header.split(" ", 1)[1].strip()
-        payload = decode_token(token)
-        if payload:
-            if not target_username:
-                target_username = payload.get("username", "")
-            target_user_id = payload.get("user_id")
+    if own_patient_id(user) is not None:
+        username = None  # patients only ever see their own profile
+    target_username = (username or user.get("username") or "").strip()
+    target_user_id = user.get("user_id")
 
     if not target_username and not target_user_id:
         raise HTTPException(status_code=400, detail="User identification required.")
