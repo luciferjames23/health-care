@@ -1365,6 +1365,23 @@ def sender_owns_patient(cur, conversation_code: str, patient_id) -> bool:
     return any(n and normalize_phone(n) == sender for n in (cur.fetchone() or ()))
 
 
+def selected_guardian_child(conversation_code: str, state: dict, listed_patients: list):
+    """
+    ID of the selected patient when it is missing from the sender's phone list but linked to them by
+    guardian phone, else None. Without this, the next step would silently switch back to the guardian.
+    """
+    selected = state.get("selected_patient_id")
+    if not selected or not listed_patients or any(p["id"] == selected for p in listed_patients):
+        return None
+    conn = db_config.get_db_connection()
+    cur = conn.cursor()
+    try:
+        return selected if sender_owns_patient(cur, conversation_code, selected) else None
+    finally:
+        cur.close()
+        conn.close()
+
+
 def find_senders_patient(conversation_code: str, message_text: str) -> Optional[tuple]:
     """
     (id, first_name, last_name) of the patient the sender means, or None. Only records whose phone,
@@ -2059,6 +2076,13 @@ def ensure_patient_selected(conversation_code: str, state: dict, current_lang: s
     w_num = extract_whatsapp_number(conversation_code, state)
     all_pats = patient_id_service.get_all_patients_by_phone(w_num)
     if not all_pats or state.get("active_workflow") == "REGISTRATION" or state.get("conversation_state") == "REGISTER_NEW_PATIENT" or state.get("registration_stage") in ["AWAITING_NAME", "AWAITING_DOB", "AWAITING_GENDER"]:
+        return True, None
+
+    # Rule 0: a child linked only by guardian phone stays selected
+    child_id = selected_guardian_child(conversation_code, state, all_pats)
+    if child_id:
+        state["patient_id"] = child_id
+        state.setdefault("entities", {})["patient_id"] = child_id
         return True, None
 
     # Rule 1: Single Patient -> auto-select
@@ -3580,6 +3604,10 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                         break
 
                 code_match = re.search(r"\b(P\d{3,10}|P_[A-Z0-9_-]*\d+[A-Z0-9_-]*)\b", message_text, re.IGNORECASE)
+                if not matched_pat and code_match and re.fullmatch(r"P\d+", code_match.group(1), re.IGNORECASE):
+                    # A child may be linked only by guardian phone, which the list above does not include.
+                    child = find_senders_patient(conversation_code, code_match.group(1))
+                    matched_pat = {"id": child[0]} if child else None
                 if matched_pat:
                     btn_id = f"btn_select_pat_{matched_pat['id']}"
                 elif code_match:
@@ -3723,8 +3751,9 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                 state.get("intent") in ["PATIENT_REGISTRATION", "NEW_PATIENT_REGISTRATION"]
             )
         )
-        if len(all_pats) == 1 and not is_registering:
-            p_id = all_pats[0]["id"]
+        chosen_child = None if is_registering else selected_guardian_child(conversation_code, state, all_pats)
+        if (len(all_pats) == 1 or chosen_child) and not is_registering:
+            p_id = chosen_child or all_pats[0]["id"]
             state["patient_id"] = p_id
             state["selected_patient_id"] = p_id
             state.setdefault("entities", {})["patient_id"] = p_id
@@ -4843,7 +4872,7 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                     p_cond = get_phone_query_condition()
                     p_params = get_phone_query_params(w_num)
                     cur.execute(f"SELECT id FROM patients WHERE (id = %s OR patient_code = %s) AND ({p_cond});", (target_pid if isinstance(target_pid, int) else 0, str(target_pid), *p_params))
-                    if cur.fetchone():
+                    if cur.fetchone() or sender_owns_patient(cur, conversation_code, target_pid):
                         valid_ids.append(target_pid)
                 except Exception:
                     pass
@@ -7757,7 +7786,7 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
 
             if w_num:
                 id_res = patient_id_service.identify_patient_by_phone(w_num)
-                if id_res.get("found"):
+                if id_res.get("found") and not selected_guardian_child(conversation_code, state, id_res.get("patients")):
                     p_data = id_res.get("patient")
                     if not p_data and id_res.get("patients"):
                         sel_id = state.get("patient_id") or state.get("selected_patient_id")
@@ -9098,7 +9127,7 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                     existing_patient = next((p for p in id_res["patients"] if p.get("id") == sel_id), None)
                 if not existing_patient:
                     existing_patient = id_res["patients"][0]
-            if existing_patient:
+            if existing_patient and not selected_guardian_child(conversation_code, state, id_res.get("patients")):
                 state["patient_id"] = existing_patient["id"]
                 state["entities"]["patient_id"] = existing_patient["id"]
         elif state.get("patient_id"):
