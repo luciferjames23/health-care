@@ -140,3 +140,24 @@ class DependentCreateIn(BaseModel):
     gender: Gender
     # SELF is the account's main patient, so a dependent can never be SELF.
     relationship: Literal["SPOUSE", "SON", "DAUGHTER", "FATHER", "MOTHER", "OTHER"]
+
+
+# ─── Departments and doctors (contract #10-14) ───────────────────────────────
+
+class DepartmentOut(BaseModel):
+    id: int
+    name: str
+
+
+class DoctorCardOut(BaseModel):
+    id: int
+    name: str
+    department: str
+    specialization: Optional[str] = None
+    experience_years: Optional[int] = None
+    consultation_fee: Optional[float] = None
+
+
+class DoctorDetailOut(DoctorCardOut):
+    department_id: int
+    qualification: Optional[str] = None

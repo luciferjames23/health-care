@@ -14,7 +14,7 @@ MIN_DATE_OF_BIRTH = date(1900, 1, 1)
 
 
 def _check_date_of_birth(value: date) -> None:
-    if value > hospital_time.today_ist():
+    if value > hospital_time.today():
         raise MobileError(422, VALIDATION_ERROR, "date_of_birth: cannot be in the future")
     if value < MIN_DATE_OF_BIRTH:
         raise MobileError(422, VALIDATION_ERROR, "date_of_birth: is too far in the past")

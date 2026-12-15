@@ -6,7 +6,8 @@ mobile_api.services.db.transaction: commit on success or MobileError, roll back 
 import copy
 import re
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timezone
+from decimal import Decimal
 
 from mobile_api.errors import MobileError
 
@@ -32,6 +33,11 @@ class FakeDB:
         self.patients = []
         self.otps = []
         self.refresh_tokens = []
+        self.departments = []
+        self.doctors = []
+        self.shifts = []
+        self.appointments = []
+        self.reads = 0
         self._ids = {"otp": 0, "refresh": 0}
         self.commits = 0
         self.rollbacks = 0
@@ -167,12 +173,98 @@ class FakeDB:
                          relationship_to_contact=relationship, date_of_birth=date_of_birth, gender=gender)
         return pid
 
+    # ── doctors ──
+    def add_department(self, did, name, status="ACTIVE"):
+        self.departments.append({"id": did, "name": name, "status": status})
+
+    def add_doctor(self, did, name, department_id, status="ACTIVE", specialization="Physician"):
+        self.doctors.append({"id": did, "name": name, "department_id": department_id, "status": status,
+                             "specialization": specialization, "qualification": "MBBS",
+                             "experience_years": 10, "consultation_fee": Decimal("500.00")})
+
+    def add_shift(self, doctor_id, day, start, end, minutes=30, status="ACTIVE",
+                  effective_from=date(2026, 1, 1), effective_to=None):
+        self.shifts.append({"doctor_id": doctor_id, "day_of_week": day, "start_time": time.fromisoformat(start),
+                            "end_time": time.fromisoformat(end), "slot_duration_minutes": minutes,
+                            "status": status, "effective_from": effective_from, "effective_to": effective_to})
+
+    def book(self, doctor_id, day, at, status="CONFIRMED"):
+        self.appointments.append({"doctor_id": doctor_id, "date": day, "time": time.fromisoformat(at),
+                                  "status": status})
+
+    def _doctor_rows(self):
+        depts = {d["id"]: d for d in self.departments}
+        for d in self.doctors:
+            dept = depts[d["department_id"]]
+            yield {**d, "department": dept["name"], "department_status": dept["status"]}
+
+    def departments_active(self, cur):
+        return [{"id": d["id"], "name": d["name"]} for d in self.departments if d["status"] == "ACTIVE"]
+
+    def doctors_active(self, cur, department_id, q):
+        return [d for d in self._doctor_rows()
+                if d["status"] == d["department_status"] == "ACTIVE"
+                and department_id in (None, d["department_id"])
+                and (not q or q.lower() in d["name"].lower() or q.lower() in d["specialization"].lower())]
+
+    def doctor_get(self, cur, doctor_id):
+        return next((d for d in self._doctor_rows() if d["id"] == doctor_id), None)
+
+    def doctor_shifts(self, cur, doctor_id, first, last):
+        self.reads += 1
+        return [s for s in self.shifts if s["doctor_id"] == doctor_id and s["status"] == "ACTIVE"
+                and s["effective_from"] <= last and (s["effective_to"] is None or s["effective_to"] >= first)]
+
+    def doctor_booked(self, cur, doctor_id, first, last):
+        booked = {}
+        for a in self.appointments:
+            if (a["doctor_id"] == doctor_id and first <= a["date"] <= last
+                    and a["status"] not in ("CANCELLED", "RESCHEDULED")):
+                booked.setdefault(a["date"], set()).add(a["time"].strftime("%H:%M"))
+        return booked
+
+
+class SlotConnection:
+    """Answers the three queries of the REAL appointment_service.get_available_slots from a FakeDB,
+    so tests run its weekday, shift and booking logic."""
+
+    def __init__(self, fake_db):
+        self.db, self.rows = fake_db, []
+
+    def cursor(self):
+        return self
+
+    def close(self):
+        pass
+
+    def execute(self, sql, params):
+        if "FROM doctors" in sql:
+            d = self.db.doctor_get(None, params[0])
+            self.rows = [("F", "L", d["name"], d["department_id"], d["status"], None, None)] if d else []
+        elif "FROM doctor_schedules" in sql:
+            doctor_id, weekday, day, _ = params
+            self.rows = [(s["start_time"], s["end_time"], s["slot_duration_minutes"])
+                         for s in self.db.doctor_shifts(None, doctor_id, day, day)
+                         if s["day_of_week"] == weekday]
+        elif "FROM appointments" in sql:
+            self.rows = [(time.fromisoformat(t),)
+                         for t in self.db.doctor_booked(None, params[0], params[1], params[1]).get(params[1], ())]
+        else:
+            raise AssertionError(f"unexpected SQL: {sql}")
+
+    def fetchone(self):
+        return self.rows[0] if self.rows else None
+
+    def fetchall(self):
+        return self.rows
+
 
 REPO_FUNCTIONS = [
     "lock_phone", "otp_latest", "otp_count_since", "otp_invalidate_active", "otp_insert", "otp_delete",
     "otp_set_attempts", "otp_consume", "refresh_insert", "refresh_get_for_update", "refresh_rotate",
     "refresh_revoke", "refresh_revoke_all", "patients_for_phone",
     "patient_update", "patient_find_identical", "dependent_insert",
+    "departments_active", "doctors_active", "doctor_get", "doctor_shifts", "doctor_booked",
 ]
 
 

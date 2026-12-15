@@ -20,7 +20,7 @@ def created(day):
 
 @pytest.fixture(autouse=True)
 def family(fake_db, clock, monkeypatch):
-    monkeypatch.setattr(hospital_time, "today_ist", lambda: TODAY)
+    monkeypatch.setattr(hospital_time, "today", lambda: TODAY)
     fake_db.add_patient(1, PHONE, first_name="Ravi", last_name="Rao", gender="Male", created_at=created(1),
                         date_of_birth=date(1985, 2, 3), email="ravi@example.com")
     fake_db.add_patient(2, PHONE, first_name="Meena", last_name="Rao", created_at=created(2),

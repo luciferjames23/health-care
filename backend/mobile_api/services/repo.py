@@ -196,3 +196,74 @@ def dependent_insert(cur, *, first_name: str, last_name: str, date_of_birth, gen
          guardian_patient_id, phone, relationship),
     )
     return int(new_id)
+
+
+# ─── departments, doctors, schedules (read-only) ─────────────────────────────
+
+_DOCTOR_SELECT = """
+    SELECT d.id, d.display_name AS name, d.department_id, dept.department_name AS department,
+           d.specialization, d.qualification, d.experience_years, d.consultation_fee,
+           d.status, dept.status AS department_status
+    FROM doctors d JOIN departments dept ON dept.id = d.department_id
+"""
+
+
+def departments_active(cur) -> List[Dict[str, Any]]:
+    # 'DummyDept...' rows are test data; the WhatsApp menus hide them too.
+    cur.execute(
+        "SELECT id, department_name AS name FROM departments "
+        "WHERE status = 'ACTIVE' AND department_name NOT LIKE %s ORDER BY department_name",
+        ("DummyDept%",),
+    )
+    return [_row(cur, r) for r in cur.fetchall()]
+
+
+def doctors_active(cur, department_id: Optional[int], q: Optional[str]) -> List[Dict[str, Any]]:
+    where = ["d.status = 'ACTIVE'", "dept.status = 'ACTIVE'", "dept.department_name NOT LIKE %s"]
+    params: List[Any] = ["DummyDept%"]
+    if department_id is not None:
+        where.append("d.department_id = %s")
+        params.append(department_id)
+    if q:
+        # Escape LIKE wildcards so "%" or "_" typed by the user is matched literally.
+        like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        where.append("(d.display_name ILIKE %s OR d.specialization ILIKE %s)")
+        params += [like, like]
+    cur.execute(f"{_DOCTOR_SELECT} WHERE {' AND '.join(where)} ORDER BY d.display_name, d.id", params)
+    return [_row(cur, r) for r in cur.fetchall()]
+
+
+def doctor_get(cur, doctor_id: int) -> Optional[Dict[str, Any]]:
+    cur.execute(f"{_DOCTOR_SELECT} WHERE d.id = %s", (doctor_id,))
+    return _row(cur, cur.fetchone())
+
+
+def doctor_shifts(cur, doctor_id: int, first, last) -> List[Dict[str, Any]]:
+    """ACTIVE shifts in force on any day of the range (ON_LEAVE shifts are excluded)."""
+    cur.execute(
+        """
+        SELECT UPPER(day_of_week) AS day_of_week, start_time, end_time, slot_duration_minutes,
+               effective_from::date AS effective_from, effective_to::date AS effective_to
+        FROM doctor_schedules
+        WHERE doctor_id = %s AND UPPER(status) = 'ACTIVE' AND slot_duration_minutes > 0
+          AND effective_from <= %s AND (effective_to IS NULL OR effective_to >= %s)
+        """,
+        (doctor_id, last, first),
+    )
+    return [_row(cur, r) for r in cur.fetchall()]
+
+
+def doctor_booked(cur, doctor_id: int, first, last) -> Dict[Any, set]:
+    """{date: {"HH:MM", ...}} of taken slots."""
+    cur.execute(
+        """
+        SELECT appointment_date::date, appointment_time FROM appointments
+        WHERE doctor_id = %s AND appointment_date BETWEEN %s AND %s
+          AND appointment_time IS NOT NULL AND status NOT IN ('CANCELLED', 'RESCHEDULED')
+        """,
+        (doctor_id, first, last),
+    )
+    booked: Dict[Any, set] = {}
+    for day, time in cur.fetchall():
+        booked.setdefault(day, set()).add(time.strftime("%H:%M"))
+    return booked
