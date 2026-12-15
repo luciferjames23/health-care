@@ -1,6 +1,15 @@
-import { Redirect, useLocalSearchParams } from 'expo-router';
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Button, Platform, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
+import {
+  ActivityIndicator,
+  Button,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+} from 'react-native';
 
 import { publicApi } from '../api/client';
 import type { OtpRequestResult, OtpVerifyResult } from '../api/types';
@@ -9,16 +18,20 @@ import { onlyDigits } from '../auth/phone';
 import { useSingleRequest } from '../auth/useSingleRequest';
 import { getDeviceId } from '../storage/deviceId';
 
+// About the height of the status bar and title bar above this screen.
+const HEADER_SPACE = 100;
+
 type Params = { phone?: string; expiresAt?: string; resendAt?: string };
 
 export default function OtpScreen() {
   const { phone, expiresAt, resendAt } = useLocalSearchParams<Params>();
   // Opened without the phone step, e.g. through a link.
-  if (!phone) return <Redirect href="/login" />;
-  return <OtpForm phone={phone} firstExpiresAt={Number(expiresAt) || 0} firstResendAt={Number(resendAt) || 0} />;
+  if (!phone || !Number(expiresAt) || !Number(resendAt)) return <Redirect href="/login" />;
+  return <OtpForm phone={phone} firstExpiresAt={Number(expiresAt)} firstResendAt={Number(resendAt)} />;
 }
 
 function OtpForm({ phone, firstExpiresAt, firstResendAt }: { phone: string; firstExpiresAt: number; firstResendAt: number }) {
+  const router = useRouter();
   const { signIn } = useAuth();
   const { busy, error, run } = useSingleRequest();
   const [otp, setOtp] = useState('');
@@ -54,31 +67,39 @@ function OtpForm({ phone, firstExpiresAt, firstResendAt }: { phone: string; firs
     if (failure?.retryAfter) setResendAt(Date.now() + failure.retryAfter * 1000);
   };
 
+  const goBack = () => (router.canGoBack() ? router.back() : router.replace('/login'));
+
   return (
-    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-      <Text>Enter the 6-digit code sent on WhatsApp to {phone}.</Text>
-      <TextInput
-        style={styles.input}
-        accessibilityLabel="6-digit code"
-        placeholder="000000"
-        keyboardType="number-pad"
-        textContentType="oneTimeCode"
-        autoComplete={Platform.OS === 'android' ? 'sms-otp' : 'one-time-code'}
-        autoFocus
-        value={otp}
-        onChangeText={(text) => setOtp(onlyDigits(text).slice(0, 6))}
-        editable={!busy}
-      />
-      <Text>{expiresIn > 0 ? `Code expires in ${formatTime(expiresIn)}` : 'This code has expired. Request a new one.'}</Text>
-      {error && <Text style={styles.error}>{error.message}</Text>}
-      <Button title="Verify" onPress={verify} disabled={busy || otp.length !== 6 || expiresIn === 0} />
-      <Button
-        title={resendIn > 0 ? `Resend code in ${resendIn}s` : 'Resend code'}
-        onPress={resend}
-        disabled={busy || resendIn > 0}
-      />
-      {busy && <ActivityIndicator />}
-    </ScrollView>
+    <KeyboardAvoidingView style={styles.screen} behavior="padding" keyboardVerticalOffset={HEADER_SPACE}>
+      <ScrollView style={styles.screen} contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+        <Text style={styles.text}>Enter the 6-digit code sent on WhatsApp to {phone}.</Text>
+        <TextInput
+          style={styles.input}
+          accessibilityLabel="6-digit code"
+          placeholder="000000"
+          placeholderTextColor="#6B7280"
+          keyboardType="number-pad"
+          textContentType="oneTimeCode"
+          autoComplete={Platform.OS === 'android' ? 'sms-otp' : 'one-time-code'}
+          autoFocus
+          value={otp}
+          onChangeText={(text) => setOtp(onlyDigits(text).slice(0, 6))}
+          editable={!busy}
+        />
+        <Text style={styles.text}>
+          {expiresIn > 0 ? `Code expires in ${formatTime(expiresIn)}` : 'This code has expired. Request a new one.'}
+        </Text>
+        {error && <Text style={styles.error}>{error.message}</Text>}
+        <Button title="Verify" onPress={verify} disabled={busy || otp.length !== 6 || expiresIn === 0} />
+        <Button
+          title={resendIn > 0 ? `Resend code in ${resendIn}s` : 'Resend code'}
+          onPress={resend}
+          disabled={busy || resendIn > 0}
+        />
+        <Button title="Back" onPress={goBack} disabled={busy} />
+        {busy && <ActivityIndicator />}
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -91,10 +112,14 @@ function formatTime(seconds: number): string {
 }
 
 const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: '#F3F4F6' },
   container: { padding: 24, gap: 12 },
+  text: { color: '#111827', fontSize: 16 },
   input: {
     borderWidth: 1,
-    borderColor: '#CBD5E1',
+    borderColor: '#6B7280',
+    backgroundColor: '#FFFFFF',
+    color: '#111827',
     borderRadius: 8,
     padding: 12,
     fontSize: 24,

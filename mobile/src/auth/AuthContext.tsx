@@ -8,6 +8,8 @@ interface AuthState {
   /** True until the stored tokens have been read. */
   loading: boolean;
   signedIn: boolean;
+  /** True when the server ended the session, so the sign-in screen can say why it opened. */
+  sessionExpired: boolean;
   /** Patients from the login response. Null after an app restart: they are not stored on the phone. */
   loginPatients: Patient[] | null;
   signIn: (result: OtpVerifyResult) => Promise<void>;
@@ -19,15 +21,17 @@ const AuthContext = createContext<AuthState | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [signedIn, setSignedIn] = useState(false);
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [loginPatients, setLoginPatients] = useState<Patient[] | null>(null);
 
-  const endSession = useCallback(() => {
+  const endSession = useCallback((expired: boolean) => {
     setSignedIn(false);
+    setSessionExpired(expired);
     setLoginPatients(null);
   }, []);
 
   useEffect(() => {
-    setSessionExpiredHandler(endSession);
+    setSessionExpiredHandler(() => endSession(true));
     getTokens().then((tokens) => {
       setSignedIn(!!tokens);
       setLoading(false);
@@ -38,6 +42,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signIn = useCallback(async (result: OtpVerifyResult) => {
     await saveTokens(result);
     setLoginPatients(result.patients);
+    setSessionExpired(false);
     setSignedIn(true);
   }, []);
 
@@ -56,12 +61,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // The local tokens are removed below either way.
     }
     await clearTokens();
-    endSession();
+    endSession(false);
   }, [endSession]);
 
   const value = useMemo(
-    () => ({ loading, signedIn, loginPatients, signIn, signOut }),
-    [loading, signedIn, loginPatients, signIn, signOut],
+    () => ({ loading, signedIn, sessionExpired, loginPatients, signIn, signOut }),
+    [loading, signedIn, sessionExpired, loginPatients, signIn, signOut],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

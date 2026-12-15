@@ -12,7 +12,7 @@ const MESSAGES: Record<string, string> = {
   NOT_REGISTERED: "This number isn't registered, please register through the hospital's WhatsApp",
   OTP_EXPIRED: 'This code has expired. Tap "Resend code" to get a new one.',
   OTP_LOCKED: 'Too many wrong attempts. Tap "Resend code" to get a new one.',
-  UNAUTHORIZED: 'Please sign in again.',
+  UNAUTHORIZED: 'Session expired. Please sign in again.',
   NETWORK_ERROR: 'No connection, try again',
 };
 

@@ -5,11 +5,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { publicApi } from '../api/client';
 import type { OtpRequestResult } from '../api/types';
+import { useAuth } from '../auth/AuthContext';
 import { cleanNumber, DEFAULT_COUNTRY_CODE, onlyDigits, phoneProblem } from '../auth/phone';
 import { useSingleRequest } from '../auth/useSingleRequest';
+import { API_URL_STATUS, DEV_BUILD } from '../config';
 
 export default function PhoneScreen() {
   const router = useRouter();
+  const { sessionExpired } = useAuth();
   const { busy, error, run } = useSingleRequest();
   const [countryCode, setCountryCode] = useState(DEFAULT_COUNTRY_CODE);
   const [number, setNumber] = useState('');
@@ -39,6 +42,7 @@ export default function PhoneScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <Text style={styles.title}>Sign in</Text>
+      {sessionExpired && <Text style={styles.error}>Session expired. Please sign in again.</Text>}
       <Text>Enter the mobile number registered with the hospital.</Text>
       <View style={styles.row}>
         <Text style={styles.plus}>+</Text>
@@ -67,6 +71,7 @@ export default function PhoneScreen() {
       </View>
       {message && <Text style={styles.error}>{message}</Text>}
       <Button title="Send code" onPress={sendCode} disabled={busy || !number} />
+      {__DEV__ && <Text style={styles.devNote}>API URL: {API_URL_STATUS} | Build {DEV_BUILD}</Text>}
       {busy && <ActivityIndicator />}
     </SafeAreaView>
   );
@@ -80,5 +85,8 @@ const styles = StyleSheet.create({
   input: { borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 8, padding: 12, fontSize: 18 },
   code: { width: 64, textAlign: 'center' },
   number: { flex: 1 },
+
+
   error: { color: '#B91C1C' },
+  devNote: { color: '#6B7280', fontSize: 12, textAlign: 'center' },
 });
