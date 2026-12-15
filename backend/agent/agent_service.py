@@ -1354,6 +1354,46 @@ def verified_sender_phone(cur, conversation_code: str) -> str:
     return "" if phone == normalize_phone("919999999999") else phone
 
 
+def find_senders_patient(conversation_code: str, message_text: str) -> Optional[tuple]:
+    """
+    (id, first_name, last_name) of the patient the sender means, or None. Only records whose phone,
+    WhatsApp number or guardian phone is the sender's number are considered; a patient ID or phone
+    number typed in the message narrows that list. The sender's own record comes before a child's.
+    """
+    text = (message_text or "").lower()
+    typed_id = re.search(r"\b(mer-pat-\d+|pat\d+|p\d+)\b", text)
+    typed_phone = re.search(r"\b(\d{10,12})\b", text)
+    conn = db_config.get_db_connection()
+    cur = conn.cursor()
+    try:
+        sender = verified_sender_phone(cur, conversation_code)
+        if not sender:
+            return None
+        last10 = "RIGHT(REGEXP_REPLACE(COALESCE({}, ''), '[^0-9]', '', 'g'), 10) = %s"
+        cur.execute(f"""
+            SELECT id, first_name, last_name, patient_code, phone, whatsapp_number, guardian_phone
+            FROM patients
+            WHERE ({last10.format('phone')} OR {last10.format('whatsapp_number')} OR {last10.format('guardian_phone')})
+              AND status = 'ACTIVE'
+            ORDER BY id ASC;
+        """, (sender[-10:],) * 3)
+        rows = cur.fetchall()
+    finally:
+        cur.close()
+        conn.close()
+
+    def has_phone(numbers, phone):
+        return any(n and normalize_phone(n) == phone for n in numbers)
+
+    rows = [r for r in rows if has_phone(r[4:7], sender)]
+    if typed_id:
+        rows = [r for r in rows if (r[3] or "").lower() == typed_id.group(1)]
+    elif typed_phone:
+        rows = [r for r in rows if has_phone(r[4:7], normalize_phone(typed_phone.group(1)))]
+    rows.sort(key=lambda r: not has_phone(r[4:6], sender))
+    return rows[0][:3] if rows else None
+
+
 def handle_unknown_patient_identification_flow(
     conversation_code: str,
     state: dict,
@@ -8908,6 +8948,10 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
     # The rule-based extractor handles booking_id, patient_code, doctor button-taps.
     # It does NOT override LLM+grounded fields.
     extracted = entity_extractor.extract_entities(message_text)
+    if extracted.get("patient_id"):
+        # The extractor finds any patient by typed ID; keep it only if it is the sender's own.
+        own = find_senders_patient(conversation_code, message_text)
+        extracted["patient_id"] = own[0] if own else None
 
     new_doc_id  = extracted.get("doctor_id")
     new_dept_id = extracted.get("department_id")
@@ -9129,35 +9173,8 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
 
     elif intent == "IDENTIFY_PATIENT":
         state["interactive_buttons"] = []
-        match_pat = re.search(r"\b(p\d+)\b", message_text.lower())
-        match_phone = re.search(r"\b(\d{10,12})\b", message_text.lower())
-        resolved_patient = None
-        conn = db_config.get_db_connection()
-        cur = conn.cursor()
-        try:
-            if match_pat:
-                p_code = match_pat.group(1).upper()
-                cur.execute("SELECT id, first_name, last_name FROM patients WHERE patient_code = %s AND status = 'ACTIVE';", (p_code,))
-                resolved_patient = cur.fetchone()
-            elif match_phone:
-                phone_num = match_phone.group(1)
-                cond = get_phone_query_condition()
-                params = get_phone_query_params(phone_num)
-                cur.execute(f"SELECT id, first_name, last_name FROM patients WHERE {cond} AND status = 'ACTIVE' LIMIT 1;", params)
-                resolved_patient = cur.fetchone()
-            else:
-                # Lookup by WhatsApp conversation number
-                cur.execute("SELECT whatsapp_number FROM conversations WHERE conversation_code = %s;", (conversation_code,))
-                w_row = cur.fetchone()
-                if w_row and w_row[0]:
-                    cond = get_phone_query_condition()
-                    params = get_phone_query_params(w_row[0])
-                    cur.execute(f"SELECT id, first_name, last_name FROM patients WHERE {cond} AND status = 'ACTIVE' LIMIT 1;", params)
-                    resolved_patient = cur.fetchone()
-        finally:
-            cur.close()
-            conn.close()
-            
+        resolved_patient = find_senders_patient(conversation_code, message_text)
+
         if resolved_patient:
             pat_id, first_name, last_name = resolved_patient
             full_name = f"{first_name} {last_name or ''}".strip()
