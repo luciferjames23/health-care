@@ -183,6 +183,13 @@ app.add_middleware(
 )
 from mobile_api.tunnel_guard import TunnelGuardMiddleware
 app.add_middleware(TunnelGuardMiddleware)
+try:
+    from mobile_api.router import router as mobile_api_router
+    app.include_router(mobile_api_router)
+except Exception as e:
+    import logging, traceback
+    logging.getLogger("uvicorn").error("MOBILE API NOT MOUNTED - /api/mobile/v1 is unavailable: %r", e)
+    traceback.print_exc()
 
 
 @app.on_event("startup")

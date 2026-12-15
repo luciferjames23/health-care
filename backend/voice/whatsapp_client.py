@@ -249,7 +249,7 @@ def send_text_message(to_number: str, text: str) -> dict:
         return {"success": False, "status": "FAILED", "error": str(e)}
 
 
-def send_template_message(to_number: str, template_name: str = "hospital_patient_welcome", language_code: str = "en") -> dict:
+def send_template_message(to_number: str, template_name: str = "hospital_patient_welcome", language_code: str = "en", components: list = None) -> dict:
     """Send a Meta WhatsApp template message."""
     to_number = clean_whatsapp_number(to_number)
     payload = {
@@ -269,13 +269,18 @@ def send_template_message(to_number: str, template_name: str = "hospital_patient
         log_outbound_simulation("template", to_number, payload)
         return {"success": True, "status": "ACCEPTED", "message_id": f"wam.mock_template_{uuid.uuid4().hex[:12]}", "simulated": True}
 
+    # Components can hold an OTP, so they go only into the request, never into `payload`, which is logged.
+    request_payload = payload
+    if components:
+        request_payload = {**payload, "template": {**payload["template"], "components": components}}
+
     url = f"{get_api_url()}/{get_phone_number_id()}/messages"
     headers = {
         "Authorization": f"Bearer {get_access_token()}",
         "Content-Type": "application/json"
     }
     try:
-        res = get_http_session().post(url, json=payload, headers=headers, timeout=10)
+        res = get_http_session().post(url, json=request_payload, headers=headers, timeout=10)
         if not res.ok:
             parse_and_log_meta_error(res)
             err_msg = get_meta_error_message(res)

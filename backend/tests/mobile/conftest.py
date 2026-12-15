@@ -1,0 +1,75 @@
+"""Shared fixtures for mobile API tests. Offline: no PostgreSQL, no WhatsApp, no main.py."""
+import os
+import sys
+
+import pytest
+
+BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if BACKEND_DIR not in sys.path:
+    sys.path.insert(0, BACKEND_DIR)
+TESTS_MOBILE_DIR = os.path.dirname(os.path.abspath(__file__))
+if TESTS_MOBILE_DIR not in sys.path:
+    sys.path.insert(0, TESTS_MOBILE_DIR)
+
+from fakes import Clock, FakeDB, install  # noqa: E402
+
+
+class FakeWhatsApp:
+    """Stands in for voice.whatsapp_client. Default: real mode, sender supports components."""
+
+    def __init__(self):
+        self.mock = False
+        self.sent = []
+        self.succeed = True
+
+    def is_mock_mode(self):
+        return self.mock
+
+    def send_template_message(self, to_number, template_name="hospital_patient_welcome", language_code="en",
+                              components=None):
+        self.sent.append({"to": to_number, "template": template_name, "language": language_code,
+                          "components": components})
+        return {"success": self.succeed}
+
+
+@pytest.fixture
+def fake_db(monkeypatch):
+    db = FakeDB()
+    install(monkeypatch, db)
+    return db
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    from mobile_api.services import otp_service, token_service
+
+    c = Clock()
+    monkeypatch.setattr(otp_service, "_now", c)
+    monkeypatch.setattr(token_service, "_now", c)
+    return c
+
+
+@pytest.fixture
+def whatsapp(monkeypatch):
+    from mobile_api.services import otp_service
+
+    wa = FakeWhatsApp()
+    monkeypatch.setattr(otp_service, "_whatsapp_client", lambda: wa)
+    return wa
+
+
+@pytest.fixture
+def mobile_env(monkeypatch):
+    for name in ("DEV_FIXED_OTP", "ENVIRONMENT", "MOBILE_OTP_TEMPLATE_NAME"):
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture
+def client(fake_db, clock, whatsapp, mobile_env):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from mobile_api.router import router
+
+    app = FastAPI()
+    app.include_router(router)
+    return TestClient(app, raise_server_exceptions=False)
