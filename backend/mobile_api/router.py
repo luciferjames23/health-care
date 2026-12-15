@@ -3,10 +3,23 @@ from fastapi import APIRouter
 
 from mobile_api.errors import NOT_FOUND, MobileError, MobileRoute
 from mobile_api.routes import appointments, auth, chat, devices, doctors, hospital, patients
+from mobile_api.schemas import ErrorOut
 
 PREFIX = "/api/mobile/v1"
 
-router = APIRouter(prefix=PREFIX, route_class=MobileRoute)
+# Documentation only: errors are produced by MobileRoute. 422 replaces FastAPI's default format.
+ERROR_RESPONSES = {
+    400: {"model": ErrorOut, "description": "Invalid request"},
+    401: {"model": ErrorOut, "description": "Not signed in"},
+    403: {"model": ErrorOut, "description": "Not allowed for this account"},
+    404: {"model": ErrorOut, "description": "Not found"},
+    409: {"model": ErrorOut, "description": "Conflict with the current state"},
+    422: {"model": ErrorOut, "description": "Validation error"},
+    429: {"model": ErrorOut, "description": "Too many requests"},
+    502: {"model": ErrorOut, "description": "Chat assistant unavailable"},
+}
+
+router = APIRouter(prefix=PREFIX, route_class=MobileRoute, responses=ERROR_RESPONSES)
 
 for _module in (hospital, auth, patients, doctors, appointments, chat, devices):
     router.include_router(_module.router)

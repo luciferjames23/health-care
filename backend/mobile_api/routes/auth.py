@@ -6,12 +6,13 @@ from mobile_api.errors import MobileRoute
 from mobile_api.schemas import (
     OtpRequestIn, OtpRequestOut, OtpVerifyIn, OtpVerifyOut, RefreshTokenIn, TokenPairOut,
 )
-from mobile_api.services import otp_service, token_service
+from mobile_api.services import ip_rate_limit, otp_service, token_service
 
 router = APIRouter(route_class=MobileRoute, tags=["Mobile: Auth"])
 
 
-@router.post("/auth/otp/request", status_code=202, response_model=OtpRequestOut)
+@router.post("/auth/otp/request", status_code=202, response_model=OtpRequestOut,
+             dependencies=[Depends(ip_rate_limit.limit_otp_requests)])
 def otp_request(body: OtpRequestIn):
     return otp_service.request_otp(body.phone)
 

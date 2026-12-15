@@ -64,6 +64,14 @@ def mobile_env(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
+@pytest.fixture(autouse=True)
+def no_earlier_otp_requests():
+    """The per-IP counts live in memory and every TestClient has the same address."""
+    from mobile_api.services import ip_rate_limit
+
+    ip_rate_limit.reset()
+
+
 @pytest.fixture
 def client(fake_db, clock, whatsapp, mobile_env):
     from fastapi import FastAPI

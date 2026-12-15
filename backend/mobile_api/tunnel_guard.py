@@ -44,6 +44,26 @@ def _is_tunnel_host(hosts: Iterable[str], suffixes: Tuple[str, ...]) -> bool:
     return False
 
 
+def _configured_suffixes(value: str = None) -> Tuple[str, ...]:
+    if value is None:
+        value = os.getenv("TUNNEL_HOST_SUFFIXES", DEFAULT_TUNNEL_HOST_SUFFIXES)
+    return tuple(s.lower() for s in _split_csv(value))
+
+
+def _request_hosts(scope) -> List[str]:
+    hosts: List[str] = []
+    for name, value in scope.get("headers") or []:
+        if name in (b"host", b"x-forwarded-host"):
+            # X-Forwarded-Host may hold a comma-separated chain; check every entry.
+            hosts.extend(value.decode("latin-1").split(","))
+    return hosts
+
+
+def arrived_through_tunnel(scope) -> bool:
+    """Same rule as the guard, for code that treats tunnel requests differently."""
+    return _is_tunnel_host(_request_hosts(scope), _configured_suffixes())
+
+
 def _path_allowed(path: str, prefixes: Tuple[str, ...]) -> bool:
     # Match on a path-segment boundary so "/healthz" or "/api/mobile/v1x" are not allowed.
     if ".." in path.split("/"):
@@ -58,12 +78,7 @@ def _path_allowed(path: str, prefixes: Tuple[str, ...]) -> bool:
 class TunnelGuardMiddleware:
     def __init__(self, app, host_suffixes: str = None, allowed_prefixes: str = None):
         self.app = app
-        self.host_suffixes = tuple(
-            s.lower() for s in _split_csv(
-                host_suffixes if host_suffixes is not None
-                else os.getenv("TUNNEL_HOST_SUFFIXES", DEFAULT_TUNNEL_HOST_SUFFIXES)
-            )
-        )
+        self.host_suffixes = _configured_suffixes(host_suffixes)
         self.allowed_prefixes = tuple(
             _split_csv(
                 allowed_prefixes if allowed_prefixes is not None
@@ -71,20 +86,12 @@ class TunnelGuardMiddleware:
             )
         )
 
-    def _request_hosts(self, scope) -> List[str]:
-        hosts: List[str] = []
-        for name, value in scope.get("headers") or []:
-            if name in (b"host", b"x-forwarded-host"):
-                # X-Forwarded-Host may hold a comma-separated chain; check every entry.
-                hosts.extend(value.decode("latin-1").split(","))
-        return hosts
-
     async def __call__(self, scope, receive, send):
         if scope.get("type") not in ("http", "websocket") or not self.host_suffixes:
             await self.app(scope, receive, send)
             return
 
-        if not _is_tunnel_host(self._request_hosts(scope), self.host_suffixes):
+        if not _is_tunnel_host(_request_hosts(scope), self.host_suffixes):
             await self.app(scope, receive, send)
             return
 
