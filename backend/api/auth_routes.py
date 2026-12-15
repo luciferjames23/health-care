@@ -147,7 +147,7 @@ def login(body: LoginRequest):
                     FROM users u
                     JOIN roles r ON u.role_id = r.id
                     WHERE LOWER(r.name) = 'patient'
-                      AND (LOWER(u.username) = LOWER(%s) OR (u.phone IS NOT NULL AND u.phone = %s) OR LOWER(u.username) = 'patient')
+                      AND (LOWER(u.username) = LOWER(%s) OR (u.phone IS NOT NULL AND u.phone = %s))
                     ORDER BY CASE WHEN LOWER(u.username) = LOWER(%s) THEN 0 ELSE 1 END, u.id ASC
                     LIMIT 1;
                 """, (patient_code, pat_phone, patient_code))

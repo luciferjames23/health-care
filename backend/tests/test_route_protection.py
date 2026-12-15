@@ -180,6 +180,48 @@ def test_no_fallback_password_and_no_silent_reset(login, password, stored):
     assert not any("UPDATE" in sql for sql in statements)
 
 
+@pytest.mark.parametrize("own_account,status", [(False, 401), (True, 200)])
+def test_patient_login_never_uses_the_shared_patient_account(monkeypatch, own_account, status):
+    """The shared 'patient' account's password must not open a record that has no account of its own."""
+    password_hash = auth_helper.get_hashed_password("right-horse")
+
+    class PatientCursor(Cursor):
+        def execute(self, sql, params=()):
+            super().execute(sql, params)
+            self.row = None
+            if "FROM patients p" in sql:
+                self.row = (7, "MER-PAT-0000007", "Pat", "Ient", None, None)
+            elif "LOWER(r.name) = 'patient'" in sql:
+                if own_account:
+                    self.row = (5, "MER-PAT-0000007", password_hash, True, "Patient", None, None)
+                elif "= 'patient')" in sql:  # the removed fallback
+                    self.row = (9, "patient", password_hash, True, "Patient", None, None)
+
+        def fetchone(self):
+            return self.row
+
+    class Connection:
+        def cursor(self, **_):
+            return PatientCursor(None)
+
+        def commit(self):
+            pass
+
+        def close(self):
+            pass
+    monkeypatch.setattr(auth_routes.db_config, "get_db_connection", Connection)
+    response = app_with(auth_routes.router).post(
+        "/api/auth/login", json={"username": "MER-PAT-0000007", "password": "right-horse"})
+    assert response.status_code == status
+
+
+def test_frontend_bundle_has_no_default_password():
+    path = os.path.join(os.path.dirname(BACKEND), "frontend", "public", "hospital-bundle.js")
+    with open(path, encoding="utf-8") as f:
+        bundle = f.read()
+    assert "DEMO_PASSWORD" not in bundle and "api.signIn" not in bundle
+
+
 def test_select_account_is_gone():
     assert app_with(auth_routes.router).post("/api/auth/select-account", json={"username": "x"}).status_code == 404
 

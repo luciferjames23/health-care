@@ -1401,7 +1401,6 @@ window.__mm2.erp5 = (function () {
   const TOKENS = { primary: '#0F766E', secondary: '#2563EB', success: '#16A34A', warning: '#D97706', critical: '#DC2626', error: '#B91C1C', info: '#0284C7', ai: '#7C3AED', bg: '#F8FAFC', surface: '#FFFFFF', text: '#0F172A', text2: '#475569', muted: '#64748B', border: '#E2E8F0', disabled: '#94A3B8', sidebar: '#0F172A' };
   // Existing Hospital palette (kept for visual continuity) → semantic token it plays. New UI reuses the same literals so the product stays one product.
   const PALETTE = { primary: 'oklch(0.5 0.1 200)', primaryText: 'oklch(0.4 0.1 200)', primaryTint: 'oklch(0.95 0.03 200)', success: 'oklch(0.4 0.12 150)', successTint: 'oklch(0.95 0.04 150)', warning: 'oklch(0.5 0.13 70)', warningTint: 'oklch(0.96 0.05 80)', critical: 'oklch(0.45 0.17 25)', criticalTint: 'oklch(0.96 0.03 25)', ai: 'oklch(0.5 0.1 300)', aiText: 'oklch(0.45 0.1 300)', aiBorder: 'oklch(0.85 0.05 300)', aiTint: 'oklch(0.97 0.02 300)', text: '#15181b', text2: '#52585e', muted: '#8a9096', border: '#e3e6e8', surface: '#fff', bg: '#fbfbfc', sidebar: '#15181b' };
-  const DEMO_PASSWORD = 'Hospital@2026';
   const DEMO_OTP = '246810';
   function installErp5(api) {
     const S = api.S, { audit, notify, emit, int, fmt } = api._h;
@@ -1414,16 +1413,6 @@ window.__mm2.erp5 = (function () {
     const findUser = q => { const s = String(q || '').trim().toLowerCase(); if (!s) return null; return S.users.find(u => u.username === s || u.id.toLowerCase() === s || String(u.empId).toLowerCase() === s || u.name.toLowerCase() === s) || null; };
     api.findUser = findUser;
     api.demoAccounts = () => ['Doctor', 'Nurse', 'Laboratory', 'Radiologist', 'Pharmacy', 'Billing', 'Insurance', 'Front Office', 'Hospital Management', 'IT Administrator'].map(r => S.users.find(u => u.role === r && u.status === 'Active')).filter(Boolean);
-    api.signIn = (username, password) => {
-      const A = S.auth; A.error = ''; A.errorKind = ''; const u = findUser(username);
-      if (!u) { A.error = 'No account matches "' + username + '". Use your Employee ID or username.'; A.errorKind = 'error'; audit('anonymous', 'Sign-in failed · unknown account', username || '—', '—', 'Denied', 'Unknown account', '—', 'Auth'); emit(); return false; }
-      if (u.status !== 'Active') { A.error = 'Account ' + u.username + ' is disabled. Contact the IT Administrator.'; A.errorKind = 'unauthorized'; audit(u.name, 'Sign-in refused · account disabled', u.id, u.status, 'Denied', '—', '—', 'Auth'); emit(); return false; }
-      if (u.locked) { A.error = 'Account locked after 5 failed attempts. IT Administrator has been notified.'; A.errorKind = 'unauthorized'; audit(u.name, 'Sign-in refused · account locked', u.id, 'Locked', 'Denied', '—', '—', 'Auth'); emit(); return false; }
-      if (password !== DEMO_PASSWORD) { A.attempts[u.id] = (A.attempts[u.id] || 0) + 1; const left = 5 - A.attempts[u.id]; if (left <= 0) { u.locked = true; A.error = 'Account locked after 5 failed attempts. IT Administrator has been notified.'; A.errorKind = 'unauthorized'; notify('Account locked', u.name + ' (' + u.username + ') · 5 failed sign-in attempts', 'High', 'Security', { page: 'users', id: u.id }); } else { A.error = 'Incorrect password · ' + left + ' attempt' + (left === 1 ? '' : 's') + ' left before the account locks.'; A.errorKind = 'error'; } audit(u.name, 'Sign-in failed · wrong password', u.id, '—', 'Denied', 'Attempt ' + A.attempts[u.id], '—', 'Auth'); emit(); return false; }
-      A.attempts[u.id] = 0;
-      if (u.mfa) { A.state = 'otp'; A.userId = u.id; A.otp = { code: DEMO_OTP, to: u.phone, sentAt: S.clock, tries: 0 }; audit(u.name, 'Password accepted · OTP sent', u.id, '—', 'OTP pending', 'SMS to ' + u.phone, '—', 'Auth'); emit(); return 'otp'; }
-      activate(u, 'Password only (MFA not enrolled)'); return true;
-    };
     const activate = (u, how) => { const A = S.auth; A.state = 'active'; A.userId = u.id; A.otp = null; A.error = ''; A.errorKind = ''; A.lastActive = S.clock; A.expiredAt = null; A.signedInAt = S.clock; api.login(u.id, u.role); audit(u.name, 'Signed in · ' + how, u.id, '—', 'Active', '—', '—', 'Auth'); emit(); };
     api.verifyOtp = code => { const A = S.auth; if (A.state !== 'otp' || !A.otp) return false; const u = S.users.find(x => x.id === A.userId); if (String(code).trim() !== A.otp.code) { A.otp.tries++; if (A.otp.tries >= 3) { A.state = 'signed-out'; A.otp = null; A.error = 'OTP failed 3 times. Sign in again.'; A.errorKind = 'error'; audit(u.name, 'OTP failed · returned to sign-in', u.id, 'OTP pending', 'Denied', '—', '—', 'Auth'); } else { A.error = 'Incorrect code · ' + (3 - A.otp.tries) + ' tr' + (3 - A.otp.tries === 1 ? 'y' : 'ies') + ' left.'; A.errorKind = 'error'; } emit(); return false; } activate(u, 'Password + OTP'); return true; };
     api.resendOtp = () => { const A = S.auth; if (A.state !== 'otp' || !A.otp) return; A.otp.sentAt = S.clock; A.otp.tries = 0; A.error = ''; const u = S.users.find(x => x.id === A.userId); audit(u.name, 'OTP re-sent', u.id, '—', 'OTP pending', 'SMS to ' + u.phone, '—', 'Auth'); emit(); };
@@ -1468,7 +1457,7 @@ window.__mm2.erp5 = (function () {
     return api;
   }
 
-  return { TOKENS, PALETTE, DEMO_PASSWORD, DEMO_OTP, installErp5 };
+  return { TOKENS, PALETTE, DEMO_OTP, installErp5 };
 })();
 window.__mm2.views6 = (function () {
   // V2.1 view patches: SOAP entry points in the existing encounter drawer, page access for the SOAP page, drawer for a signed SOAP note.
