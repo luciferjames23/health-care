@@ -40,6 +40,14 @@ export async function loginWithPassword(username, password) {
   return userObj;
 }
 
+// Staff usernames for the sign-in page. The backend only answers on its own computer, when enabled.
+export async function fetchLoginAccounts() {
+  const response = await fetch(`${API_BASE_URL}/api/auth/login-accounts`);
+  if (response.status === 404) throw new Error('The account list is not available here. Please type your username.');
+  if (!response.ok) throw new Error('Unable to load accounts. Please type your username.');
+  return (await response.json()).accounts || [];
+}
+
 export async function fetchUserProfile(username = '') {
   const token = sessionStorage.getItem('hc_auth_token') || '';
   const headers = {};

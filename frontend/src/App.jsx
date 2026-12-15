@@ -162,10 +162,6 @@ function resolvePageFromPath(path) {
 }
 
 export default function App() {
-  useEffect(() => {
-    // Proactively pre-fetch and warm cache in background so all tabs load instantly without loading spinners
-    apiService.preloadAllGoldData();
-  }, []);
   // ── Session persistence: hydrate from sessionStorage on first load ──────────
   const [auth, setAuth] = useState(() => {
     try { return JSON.parse(sessionStorage.getItem('hx_auth') || 'null'); } catch { return null; }
@@ -201,6 +197,12 @@ export default function App() {
   useEffect(() => {
     try { sessionStorage.setItem('hx_auth', JSON.stringify(auth)); } catch { }
   }, [auth]);
+  const isSignedIn = Boolean(auth);
+  useEffect(() => {
+    // Warm the cache so tabs load instantly. Only once signed in (these calls need a session),
+    // and after the effect above has stored the token they use.
+    if (isSignedIn) apiService.preloadAllGoldData();
+  }, [isSignedIn, auth?.username]);
   useEffect(() => {
     try { if (role) sessionStorage.setItem('hx_role', role); else sessionStorage.removeItem('hx_role'); } catch { }
   }, [role]);
@@ -262,6 +264,10 @@ export default function App() {
   }, [auth?.name, role]);
 
   useEffect(() => {
+    if (!isSignedIn) {
+      setAlertsCount(0);
+      return;
+    }
     let isMounted = true;
     async function loadAlerts() {
       try {
@@ -297,7 +303,7 @@ export default function App() {
       clearInterval(interval);
       window.removeEventListener('hc_api_updated', handleUpdate);
     };
-  }, [role, auth?.username, auth?.name]);
+  }, [isSignedIn, role, auth?.username, auth?.name]);
 
   const setRole = (newRole) => {
     setRoleState(newRole);

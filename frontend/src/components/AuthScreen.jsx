@@ -1,5 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import AccountPicker from './AccountPicker';
 import { loginWithPassword } from '../services/accountSession';
+import { getSavedPassword, offerToSavePassword } from '../services/savedPassword';
 
 export default function AuthScreen({
   onLoginSuccess,
@@ -29,6 +31,22 @@ export default function AuthScreen({
     }
   }, [initialInfo]);
 
+  // Set to null as soon as the user types, so a late answer never overwrites their input.
+  const pickedAccount = useRef(null);
+
+  const handleAccountSelect = async (selected) => {
+    pickedAccount.current = selected;
+    setUsername(selected);
+    setPassword('');
+    setError('');
+    setInfo('');
+    document.getElementById('login-password-input')?.focus();
+    const saved = await getSavedPassword(selected);
+    if (pickedAccount.current !== selected) return;
+    if (saved) setPassword(saved);
+    else setInfo(`No saved password was filled for ${selected}. Type it once and let your browser save it.`);
+  };
+
   const handleSignIn = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
     if (signingIn) return;
@@ -46,6 +64,7 @@ export default function AuthScreen({
     setInfo('Authenticating credentials…');
     try {
       const userObj = await loginWithPassword(targetUsername, password);
+      if (rememberMe) offerToSavePassword(targetUsername, password);
       onLoginSuccess(userObj);
     } catch (err) {
       setError(err.message || 'Unable to sign in. Please check your username and password.');
@@ -244,6 +263,7 @@ export default function AuthScreen({
                   id="login-username-input"
                   value={username}
                   onChange={e => {
+                    pickedAccount.current = null;
                     setUsername(e.target.value);
                     setError('');
                   }}
@@ -296,6 +316,7 @@ export default function AuthScreen({
                   id="login-password-input"
                   value={password}
                   onChange={e => {
+                    pickedAccount.current = null;
                     setPassword(e.target.value);
                     setError('');
                   }}
@@ -397,6 +418,11 @@ export default function AuthScreen({
                 )}
               </button>
             </form>
+
+            <AccountPicker
+              disabled={signingIn}
+              onSelect={handleAccountSelect}
+            />
 
             {/* Security Notice */}
             <div style={{

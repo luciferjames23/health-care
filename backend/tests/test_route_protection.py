@@ -239,6 +239,36 @@ def test_user_list_is_admin_only(monkeypatch, user, status):
     assert response.status_code == status
 
 
+@pytest.mark.parametrize("flag,environment,client_ip,headers,status", [
+    ("1", "", "127.0.0.1", {}, 200),
+    ("", "", "127.0.0.1", {}, 404),
+    ("1", "production", "127.0.0.1", {}, 404),
+    ("1", "", "192.168.1.50", {}, 404),
+    ("1", "", "127.0.0.1", {"Cf-Connecting-Ip": "203.0.113.9"}, 404),
+    ("1", "", "127.0.0.1", {"X-Forwarded-For": "203.0.113.9"}, 404),
+])
+def test_login_account_list_is_opt_in_and_local_only(monkeypatch, flag, environment, client_ip, headers, status):
+    class StaffCursor(Cursor):
+        def fetchall(self):
+            return [("boss", "The Boss", "Admin")]
+
+    class Connection:
+        def cursor(self, **_):
+            return StaffCursor(None)
+
+        def close(self):
+            pass
+    monkeypatch.setattr(auth_routes.db_config, "get_db_connection", Connection)
+    monkeypatch.setenv("LOGIN_ACCOUNT_LIST", flag)
+    monkeypatch.setenv("ENVIRONMENT", environment)
+    app = FastAPI()
+    app.include_router(auth_routes.router)
+    response = TestClient(app, client=(client_ip, 5000)).get("/api/auth/login-accounts", headers=headers)
+    assert response.status_code == status
+    if status == 200:
+        assert response.json() == {"accounts": [{"username": "boss", "name": "The Boss", "role": "Admin"}]}
+
+
 def test_profile_needs_login():
     assert app_with(auth_routes.router).get("/api/auth/profile?username=admin").status_code == 401
 

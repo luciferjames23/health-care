@@ -347,15 +347,16 @@ export const apiService = {
 
   preloadAllGoldData() {
     // Asynchronously preload all core datasets on app launch so subsequent page navigation is 0ms
-    try {
-      this.getCurrentAdmissions();
-      this.getDischargedPatients();
-      this.getBedManagementData();
-      this.getPatients({ limit: 100 });
-      this.getWards({ limit: 100 });
-      this.getBeds({ limit: 500 });
-      this.getPostgresTables();
-    } catch (e) { }
+    // Best effort: a failed preload is ignored, the page itself reports its own errors.
+    return Promise.allSettled([
+      this.getCurrentAdmissions(),
+      this.getDischargedPatients(),
+      this.getBedManagementData(),
+      this.getPatients({ limit: 100 }),
+      this.getWards({ limit: 100 }),
+      this.getBeds({ limit: 500 }),
+      this.getPostgresTables(),
+    ]);
   },
 
   // Databricks Healthcare Lakehouse Generic Table APIs

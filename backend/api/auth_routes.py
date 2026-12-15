@@ -1,6 +1,7 @@
+import os
 import time
 import random
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Request
 from pydantic import BaseModel
 from typing import Optional
 import db_config
@@ -87,6 +88,45 @@ def get_auth_users(_admin: dict = Depends(require_admin)):
     finally:
         cur.close()
         conn.close()
+
+def _login_accounts_allowed(request: Request) -> bool:
+    """The account picker needs no login, so it is opt-in and only for this computer.
+
+    Tunnels and reverse proxies also connect from loopback; their forwarding headers give them away.
+    """
+    if (os.getenv("LOGIN_ACCOUNT_LIST") or "").strip().lower() not in ("1", "true", "yes"):
+        return False
+    if (os.getenv("ENVIRONMENT") or "").strip().lower() == "production":
+        return False
+    if any(h in request.headers for h in ("cf-connecting-ip", "cf-ray", "x-forwarded-for", "forwarded")):
+        return False
+    return bool(request.client) and request.client.host in ("127.0.0.1", "::1")
+
+
+@router.get("/login-accounts")
+def login_accounts(request: Request):
+    """Active staff usernames for the sign-in page's Accounts button. Never patients or passwords."""
+    if not _login_accounts_allowed(request):
+        raise HTTPException(status_code=404, detail="Not Found")
+    conn = db_config.get_db_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute("""
+            SELECT u.username,
+                   COALESCE(NULLIF(TRIM(u.staff_name), ''),
+                            NULLIF(TRIM(CONCAT(u.first_name, ' ', u.last_name)), ''),
+                            u.username),
+                   r.name
+            FROM users u
+            JOIN roles r ON u.role_id = r.id
+            WHERE u.is_active AND LOWER(r.name) <> 'patient'
+            ORDER BY CASE WHEN LOWER(r.name) = 'admin' THEN 0 ELSE 1 END, r.name, u.username;
+        """)
+        return {"accounts": [{"username": u, "name": n, "role": r} for u, n, r in cur.fetchall()]}
+    finally:
+        cur.close()
+        conn.close()
+
 
 @router.post("/login")
 def login(body: LoginRequest):
