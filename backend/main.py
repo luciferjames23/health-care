@@ -181,6 +181,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+from mobile_api.tunnel_guard import TunnelGuardMiddleware
+app.add_middleware(TunnelGuardMiddleware)
 
 
 @app.on_event("startup")
