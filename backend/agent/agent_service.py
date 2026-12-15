@@ -1339,6 +1339,21 @@ def handle_registration_confirmation(conversation_code: str, state: dict, curren
         conn.close()
 
 
+def verified_sender_phone(cur, conversation_code: str) -> str:
+    """
+    Normalized phone the sender really controls, or "" if there is none (web chat).
+    WhatsApp: the number in the session code, because flows can overwrite conversations.whatsapp_number
+    with a typed phone. Mobile app: the signed-in number stored on the conversation.
+    """
+    if str(conversation_code).startswith("WA_"):
+        raw = extract_whatsapp_number(conversation_code)
+    else:
+        cur.execute("SELECT whatsapp_number FROM conversations WHERE conversation_code = %s AND channel = 'MOBILE_APP';", (conversation_code,))
+        raw = (cur.fetchone() or (None,))[0]
+    phone = normalize_phone(raw)
+    return "" if phone == normalize_phone("919999999999") else phone
+
+
 def handle_unknown_patient_identification_flow(
     conversation_code: str,
     state: dict,
@@ -1350,7 +1365,7 @@ def handle_unknown_patient_identification_flow(
     Handles patient identification gate & registration flow for unknown/new WhatsApp numbers and registration workflows.
     Stages:
       - AWAITING_PATIENT_TYPE: Ask 'First-time Visitor' vs 'Existing Patient'
-      - AWAITING_PATIENT_ID: Prompt for Patient ID, validate against DB, link WhatsApp number, show confirmation + Main Menu
+      - AWAITING_PATIENT_ID: Prompt for Patient ID, accept it only from a phone already on that record, show confirmation + Main Menu
       - REGISTRATION: Collect registration fields (name, dob, gender, phone, email, blood_group)
       - REGISTRATION_CONFIRMATION: Render draft confirmation card with [Confirm] and [Edit] buttons
       - REGISTRATION_EDIT: Render field selection buttons ([Name], [DOB], [Gender], [Phone], [Email], [Back])
@@ -1577,21 +1592,21 @@ def handle_unknown_patient_identification_flow(
             try:
                 numeric_part = extracted_pid.lstrip("P").lstrip("AT")
                 cur.execute("""
-                    SELECT id, patient_code, first_name, last_name, date_of_birth, gender, phone, whatsapp_number
+                    SELECT id, patient_code, first_name, last_name, date_of_birth, gender, phone, whatsapp_number, guardian_phone
                     FROM patients
-                    WHERE (UPPER(patient_code) = %s OR id::text = %s OR UPPER(patient_code) = %s) AND status = 'ACTIVE'
-                    LIMIT 1;
+                    WHERE (UPPER(patient_code) = %s OR id::text = %s OR UPPER(patient_code) = %s) AND status = 'ACTIVE';
                 """, (extracted_pid.upper(), numeric_part, f"P{numeric_part}"))
-                row = cur.fetchone()
+                matches = cur.fetchall()
+                # Knowing an ID is not proof of identity: someone else's ID gets the "not found" reply.
+                sender = verified_sender_phone(cur, conversation_code)
+                row = next((r for r in matches if sender and any(n and normalize_phone(n) == sender for n in r[6:9])), None)
 
                 if row:
-                    pat_id, p_code, fn, ln, dob, gen, ph, wa = row
+                    pat_id, p_code, fn, ln, dob, gen = row[:6]
                     full_name = f"{fn or ''} {ln or ''}".strip() or "Patient"
                     str_dob = str(dob) if dob else "Not recorded"
                     str_gen = gen or "Not recorded"
 
-                    if whatsapp_val and whatsapp_val != "919999999999":
-                        cur.execute("UPDATE patients SET whatsapp_number = %s WHERE id = %s;", (whatsapp_val, pat_id))
                     cur.execute("UPDATE conversations SET patient_id = %s WHERE conversation_code = %s;", (pat_id, conversation_code))
                     conn.commit()
 
