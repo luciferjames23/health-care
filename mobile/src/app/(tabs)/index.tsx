@@ -1,4 +1,4 @@
-import axios from 'axios';
+import { isAxiosError } from 'axios';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Button, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -20,18 +20,26 @@ export default function HomeScreen() {
   const [error, setError] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
 
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      setConfig((await api.get<HospitalConfig>('/hospital/config')).data);
-    } catch (e) {
-      setError(toApiError(e).message);
-    }
-  }, []);
+  const load = useCallback(
+    () =>
+      api
+        .get<HospitalConfig>('/hospital/config')
+        .then(({ data }) => {
+          setConfig(data);
+          setError(null);
+        })
+        .catch((e: unknown) => setError(toApiError(e).message)),
+    [],
+  );
 
   useEffect(() => {
     load();
   }, [load]);
+
+  const retry = () => {
+    setError(null); // shows the spinner again
+    load();
+  };
 
   const pullToRefresh = async () => {
     setPulling(true);
@@ -69,7 +77,7 @@ export default function HomeScreen() {
       ) : error ? (
         <>
           <Text style={styles.error}>{error}</Text>
-          <Button title="Try again" onPress={load} />
+          <Button title="Try again" onPress={retry} />
         </>
       ) : (
         <ActivityIndicator size="large" />
@@ -108,7 +116,7 @@ function usePatients() {
           status = response.status;
           setLoaded({ patients: response.data.patients, at: new Date() });
         } catch (e) {
-          if (axios.isAxiosError(e) && e.response) status = e.response.status;
+          if (isAxiosError(e) && e.response) status = e.response.status;
           throw e;
         } finally {
           setDebug(`${status}, ${Date.now() - startedAt} ms`);
@@ -126,11 +134,9 @@ function usePatients() {
 
 function Patients({ patients, updatedAt, busy, error, debug, reload }: ReturnType<typeof usePatients>) {
   const [lingering, setLingering] = useState(false);
+  if (busy && !lingering) setLingering(true);
   useEffect(() => {
-    if (busy) {
-      setLingering(true);
-      return;
-    }
+    if (busy) return;
     const timer = setTimeout(() => setLingering(false), SPINNER_MS);
     return () => clearTimeout(timer);
   }, [busy]);

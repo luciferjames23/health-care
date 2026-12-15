@@ -1,4 +1,4 @@
-import axios from 'axios';
+import { isAxiosError } from 'axios';
 
 import { API_BASE_URL } from '../config';
 import type { ApiErrorBody } from './types';
@@ -25,7 +25,7 @@ export function toApiError(error: unknown): AppError {
   if (!API_BASE_URL) {
     return { error_code: 'NOT_CONFIGURED', message: 'Set EXPO_PUBLIC_API_BASE_URL in mobile/.env and restart Expo.' };
   }
-  if (axios.isAxiosError(error)) {
+  if (isAxiosError(error)) {
     const response = error.response;
     if (!response) return networkError();
 

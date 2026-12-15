@@ -22,6 +22,7 @@ export async function saveTokens({ access_token, refresh_token }: StoredTokens):
   await SecureStore.setItemAsync(TOKENS_KEY, JSON.stringify({ access_token, refresh_token }));
 }
 
+/** Never rejects, so the user always reaches the sign-in screen. */
 export async function clearTokens(): Promise<void> {
-  await SecureStore.deleteItemAsync(TOKENS_KEY);
+  await SecureStore.deleteItemAsync(TOKENS_KEY).catch(() => {});
 }

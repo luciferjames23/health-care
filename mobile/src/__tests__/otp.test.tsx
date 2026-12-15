@@ -55,6 +55,21 @@ test('a session ended by the server opens the phone screen and says why', async 
   expect(screen.getByText(/^Session expired/)).toBeTruthy();
 });
 
+test('editing the number removes the previous server error', async () => {
+  publicApi.defaults.adapter = async (config) => {
+    const data = { error_code: 'NOT_REGISTERED', message: 'x' };
+    throw new AxiosError('failed', undefined, config, null, { config, status: 404, data, statusText: '', headers: {} } as AxiosResponse);
+  };
+  await open('/');
+  await fireEvent.changeText(screen.getByLabelText('Mobile number'), '9876543210');
+  await fireEvent.press(screen.getByText('Send code'));
+  await settle();
+  expect(screen.getByText(/isn't registered/)).toBeTruthy();
+
+  await fireEvent.changeText(screen.getByLabelText('Mobile number'), '9876543211');
+  expect(screen.queryByText(/isn't registered/)).toBeNull();
+});
+
 test('a signed-out start opens the phone screen; code, sign in and sign out work from there', async () => {
   jest.spyOn(publicApi, 'post').mockImplementation(async (url) =>
     url === '/auth/otp/request'

@@ -26,5 +26,7 @@ export function useSingleRequest() {
     }
   }, []);
 
-  return { busy, error, run };
+  const clearError = useCallback(() => setError(null), []);
+
+  return { busy, error, run, clearError };
 }

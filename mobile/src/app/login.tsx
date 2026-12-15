@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, Button, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Button, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { publicApi } from '../api/client';
@@ -13,10 +13,15 @@ import { API_URL_STATUS, DEV_BUILD } from '../config';
 export default function PhoneScreen() {
   const router = useRouter();
   const { sessionExpired } = useAuth();
-  const { busy, error, run } = useSingleRequest();
+  const { busy, error, run, clearError } = useSingleRequest();
   const [countryCode, setCountryCode] = useState(DEFAULT_COUNTRY_CODE);
   const [number, setNumber] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
+
+  const clearMessages = () => {
+    setProblem(null);
+    clearError();
+  };
 
   const sendCode = () => {
     const invalid = phoneProblem(number, countryCode);
@@ -40,53 +45,59 @@ export default function PhoneScreen() {
   const message = problem ?? error?.message;
 
   return (
-    <SafeAreaView style={styles.container}>
-      <Text style={styles.title}>Sign in</Text>
-      {sessionExpired && <Text style={styles.error}>Session expired. Please sign in again.</Text>}
-      <Text>Enter the mobile number registered with the hospital.</Text>
-      <View style={styles.row}>
-        <Text style={styles.plus}>+</Text>
-        <TextInput
-          style={[styles.input, styles.code]}
-          accessibilityLabel="Country code"
-          keyboardType="number-pad"
-          value={countryCode}
-          onChangeText={(text) => setCountryCode(onlyDigits(text).slice(0, 3))}
-          editable={!busy}
-        />
-        <TextInput
-          style={[styles.input, styles.number]}
-          accessibilityLabel="Mobile number"
-          placeholder="Mobile number"
-          keyboardType="number-pad"
-          autoComplete="tel"
-          textContentType="telephoneNumber"
-          value={number}
-          onChangeText={(text) => {
-            setNumber(cleanNumber(text, countryCode));
-            setProblem(null);
-          }}
-          editable={!busy}
-        />
-      </View>
-      {message && <Text style={styles.error}>{message}</Text>}
-      <Button title="Send code" onPress={sendCode} disabled={busy || !number} />
-      {__DEV__ && <Text style={styles.devNote}>API URL: {API_URL_STATUS} | Build {DEV_BUILD}</Text>}
-      {busy && <ActivityIndicator />}
+    <SafeAreaView style={styles.screen}>
+      <KeyboardAvoidingView style={styles.screen} behavior="padding">
+        <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+          <Text style={styles.title}>Sign in</Text>
+          {sessionExpired && <Text style={styles.error}>Session expired. Please sign in again.</Text>}
+          <Text>Enter the mobile number registered with the hospital.</Text>
+          <View style={styles.row}>
+            <Text style={styles.plus}>+</Text>
+            <TextInput
+              style={[styles.input, styles.code]}
+              accessibilityLabel="Country code"
+              keyboardType="number-pad"
+              value={countryCode}
+              onChangeText={(text) => {
+                setCountryCode(onlyDigits(text).slice(0, 3));
+                clearMessages();
+              }}
+              editable={!busy}
+            />
+            <TextInput
+              style={[styles.input, styles.number]}
+              accessibilityLabel="Mobile number"
+              placeholder="Mobile number"
+              keyboardType="number-pad"
+              autoComplete="tel"
+              textContentType="telephoneNumber"
+              value={number}
+              onChangeText={(text) => {
+                setNumber(cleanNumber(text, countryCode));
+                clearMessages();
+              }}
+              editable={!busy}
+            />
+          </View>
+          {message && <Text style={styles.error}>{message}</Text>}
+          <Button title="Send code" onPress={sendCode} disabled={busy || !number} />
+          {__DEV__ && <Text style={styles.devNote}>API URL: {API_URL_STATUS} | Build {DEV_BUILD}</Text>}
+          {busy && <ActivityIndicator />}
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, justifyContent: 'center', padding: 24, gap: 12 },
+  screen: { flex: 1 },
+  container: { flexGrow: 1, justifyContent: 'center', padding: 24, gap: 12 },
   title: { fontSize: 26, fontWeight: '700' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   plus: { fontSize: 18 },
   input: { borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 8, padding: 12, fontSize: 18 },
   code: { width: 64, textAlign: 'center' },
   number: { flex: 1 },
-
-
   error: { color: '#B91C1C' },
   devNote: { color: '#6B7280', fontSize: 12, textAlign: 'center' },
 });

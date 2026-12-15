@@ -1,4 +1,4 @@
-import axios from 'axios';
+import { create, isAxiosError } from 'axios';
 
 import { API_BASE_URL } from '../config';
 import { clearTokens, getTokens, saveTokens } from '../storage/tokens';
@@ -18,10 +18,10 @@ const options = {
 };
 
 /** For signed-in calls. */
-export const api = axios.create(options);
+export const api = create(options);
 
 /** No token and no 401 handling: OTP and refresh calls. */
-export const publicApi = axios.create(options);
+export const publicApi = create(options);
 
 let onSessionExpired: () => void = () => {};
 
@@ -48,7 +48,7 @@ function refreshAccessToken(): Promise<string | null> {
 /** The server looked at the refresh token and refused it. */
 function isRejected(error: unknown): boolean {
   return (
-    axios.isAxiosError(error) &&
+    isAxiosError(error) &&
     (error.response?.status === 401 || error.response?.data?.error_code === 'UNAUTHORIZED')
   );
 }
@@ -81,7 +81,7 @@ api.interceptors.request.use(async (config) => {
 });
 
 api.interceptors.response.use(undefined, async (error: unknown) => {
-  if (!axios.isAxiosError(error) || error.response?.status !== 401) throw error;
+  if (!isAxiosError(error) || error.response?.status !== 401) throw error;
   const config = error.config;
   if (!config || config._retried) throw error;
 
