@@ -86,10 +86,10 @@ def to_error_response(request: Request, exc: Exception) -> JSONResponse:
     if isinstance(exc, StarletteHTTPException):
         code, message = _HTTP_STATUS_CODES.get(exc.status_code, (INTERNAL_ERROR, "Something went wrong"))
         return error_response(exc.status_code, code, message, headers=getattr(exc, "headers", None))
-    # Unexpected: log server-side (method + route pattern only), return a generic message. The real
-    # path is not logged because DELETE /devices/{token} has a push token in it.
-    logger.exception("Unhandled mobile API error on %s %s", request.method,
-                     getattr(request.scope.get("route"), "path", "unknown route"))
+    # Unexpected: log the method, route pattern and exception type only, and return a generic message.
+    # A database error quotes patient values, and the path of DELETE /devices/{token} has a push token.
+    logger.error("Unhandled mobile API error on %s %s: %s", request.method,
+                 getattr(request.scope.get("route"), "path", "unknown route"), type(exc).__name__)
     return error_response(500, INTERNAL_ERROR, "Something went wrong. Please try again.")
 
 

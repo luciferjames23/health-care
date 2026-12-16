@@ -84,6 +84,8 @@ class AccountUpdateIn(BaseModel):
 
 def _clean_name(value: str) -> str:
     value = " ".join(value.split())
+    if "\x00" in value:  # PostgreSQL text cannot hold NUL
+        raise ValueError("has a character that is not allowed")
     if value and not any(ch.isalpha() for ch in value):
         raise ValueError("must contain letters")
     return value
@@ -104,7 +106,7 @@ def _email(value: str) -> Optional[str]:
     value = value.strip()
     if not value:
         return None
-    if not re.fullmatch(r"[^@\s]+@[^@\s.]+(\.[^@\s.]+)+", value):
+    if not re.fullmatch(r"[^@\s\x00]+@[^@\s.\x00]+(\.[^@\s.\x00]+)+", value):
         raise ValueError("must be a valid email address")
     return value
 

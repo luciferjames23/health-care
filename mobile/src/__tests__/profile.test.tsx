@@ -312,6 +312,16 @@ test('a family member can be edited, but not the patient ID', async () => {
   expect(screen.getByRole('button', { name: 'Mina Test' })).toBeTruthy();
 });
 
+test('the Save button can be scrolled above the tab bar and the safe area', async () => {
+  await open('/profile/edit/2');
+  // A phone with a navigation bar: 49 for the tab bar and 48 for the safe area.
+  const layout = { x: 0, y: 0, width: 400, height: 97 };
+  await fireEvent(screen.getByLabelText(/^Chat, tab/), 'layout', { nativeEvent: { layout } });
+  const form = screen.getByTestId('member-form');
+  expect(StyleSheet.flatten(form.props.contentContainerStyle).paddingBottom).toBe(16 + 97);
+  expect(within(form).getByRole('button', { name: 'Save' })).toBeEnabled();
+});
+
 test('own details: edited with a confirm step, and the new name is on every screen', async () => {
   coming = true;
   await open();

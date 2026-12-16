@@ -3,8 +3,13 @@
 Reads go through patient_scope, the same query that decides access, so a patient that is
 listed is always one the account may open.
 """
+import logging
+from contextlib import contextmanager
 from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
+
+import psycopg2
+from psycopg2 import errors as pg_errors
 
 import utils.cache_service as cache_service
 from mobile_api.errors import (
@@ -12,8 +17,21 @@ from mobile_api.errors import (
 )
 from mobile_api.services import account_service, db, hospital_time, patient_scope, repo
 
+logger = logging.getLogger("mobile_api")
+
 MAX_AGE = 120
 MAX_DEPENDENTS = 6  # also in the app: mobile/src/patients/family.ts
+
+
+@contextmanager
+def _saving():
+    """A transaction in which a value that the database refuses is a 422, not a 500."""
+    try:
+        with db.transaction() as cur:
+            yield cur
+    except (psycopg2.DataError, pg_errors.CheckViolation) as exc:
+        logger.warning("Patient details refused by the database: %s", type(exc).__name__)  # the message has values
+        raise MobileError(422, VALIDATION_ERROR, "Some details are not valid. Please check them and try again.") from None
 
 
 def _check_date_of_birth(value: date) -> None:
@@ -112,7 +130,7 @@ def update_patient(phone: str, patient_id: int, changes: Dict[str, Any]) -> Dict
     if not changes:
         raise MobileError(422, VALIDATION_ERROR, "Nothing to update")
 
-    with db.transaction() as cur:
+    with _saving() as cur:
         repo.lock_phone(cur, phone)
         account = patient_scope.load_account_patients(phone, cur=cur)
         _detail(account, patient_id)  # still accessible?
@@ -130,7 +148,7 @@ def update_patient(phone: str, patient_id: int, changes: Dict[str, Any]) -> Dict
 def update_self(phone: str, patient_id: int, changes: Dict[str, Any]) -> Dict[str, Any]:
     """Name, date of birth and gender of the account's own patient. Unknown ids and other patients
     get the same 404."""
-    with db.transaction() as cur:
+    with _saving() as cur:
         repo.lock_phone(cur, phone)
         account = patient_scope.load_account_patients(phone, cur=cur)
         if patient_id != account.primary_id:
@@ -151,7 +169,7 @@ def add_dependent(phone: str, first_name: str, last_name: str, date_of_birth: da
     lost response) returns the existing patient instead of creating a second record."""
     _check_date_of_birth(date_of_birth)
 
-    with db.transaction() as cur:
+    with _saving() as cur:
         repo.lock_phone(cur, phone)
         account = patient_scope.load_account_patients(phone, cur=cur)
         if account.primary_id is None:

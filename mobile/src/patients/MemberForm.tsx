@@ -1,3 +1,4 @@
+import { useBottomTabBarHeight } from 'expo-router/js-tabs';
 import { useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -12,6 +13,7 @@ import { usePatients } from './PatientContext';
 
 // About the height of the status bar and title bar above this screen.
 const HEADER_SPACE = 100;
+const PADDING = 16;
 
 interface Props {
   initial: MemberValues;
@@ -28,6 +30,7 @@ interface Props {
 export function MemberForm({ initial, editedId, withRelationship = true, onSave, children }: Props) {
   const { t } = useAccount();
   const { patients } = usePatients();
+  const tabBarHeight = useBottomTabBarHeight(); // with the safe area below it
   const { busy, error, run, clearError } = useSingleRequest();
   const [values, setValues] = useState(initial);
   const [checked, setChecked] = useState(false);
@@ -88,7 +91,11 @@ export function MemberForm({ initial, editedId, withRelationship = true, onSave,
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior="padding" keyboardVerticalOffset={HEADER_SPACE}>
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        testID="member-form"
+        contentContainerStyle={[styles.container, { paddingBottom: PADDING + tabBarHeight }]}
+        keyboardShouldPersistTaps="handled"
+      >
         {children}
         {nameField('firstName')}
         {nameField('lastName', `${t('lastName')} ${t('optional')}`)}
@@ -182,7 +189,7 @@ function Choice<T extends string>({ label, options, value, onChange, disabled }:
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  container: { padding: 16, gap: 14 },
+  container: { padding: PADDING, gap: 14 },
   field: { gap: 6 },
   label: { color: colors.muted },
   input: {

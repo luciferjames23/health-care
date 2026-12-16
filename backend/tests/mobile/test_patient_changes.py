@@ -1,10 +1,16 @@
 """PATCH /patients/{id} (the account's own patient), the relationship of a dependent, and the change history."""
 import logging
+import os
+import re
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
+from conftest import BACKEND_DIR
+from psycopg2 import errors as pg_errors
 
-from mobile_api.services import hospital_time, token_service
+from mobile_api.services import dependent_service, hospital_time, repo, token_service
+
+REAL_CHANGES_ADD = repo.patient_changes_add  # before the fake database replaces it
 
 PHONE = "+919810009201"
 OTHER_PHONE = "+919810009999"
@@ -156,3 +162,73 @@ def test_values_are_not_logged(patch, put, caplog):
     put({"first_name": "Secretname", "date_of_birth": "1985-02-04"})
     for value in ("Secretname", "1985-02-04", PHONE, OTHER_PHONE):
         assert value not in caplog.text
+
+
+# ── the 500 on saving a family member ──
+
+class RecordingCursor:
+    def __init__(self):
+        self.calls = []
+
+    def execute(self, sql, params=None):
+        self.calls.append((" ".join(sql.split()), list(params or [])))
+
+
+@pytest.fixture
+def real_history(fake_db, monkeypatch):
+    """The real history SQL, with a cursor that records it."""
+    cursor = RecordingCursor()
+    monkeypatch.setattr(dependent_service.repo, "patient_changes_add",
+                        lambda cur, *args: REAL_CHANGES_ADD(cursor, *args))
+    return cursor
+
+
+@pytest.mark.parametrize("old", [None, "", "  ", "Relative"])
+def test_parent_and_date_are_saved_with_any_old_relationship(put, fake_db, real_history, old):
+    row(fake_db, 2)["relationship_to_contact"] = old
+    r = put({"relationship": "PARENT", "date_of_birth": "1960-01-02"})
+    assert r.status_code == 200, r.text
+    assert (r.json()["relationship"], r.json()["date_of_birth"]) == ("FATHER", "1960-01-02")
+    assert [params for _, params in real_history.calls] == [
+        [2, PHONE, "date_of_birth", "2012-01-31", "1960-01-02"],
+        [2, PHONE, "relationship_to_contact", old, "FATHER"],
+    ]
+
+
+def test_history_insert_matches_the_migration(real_history, put):
+    assert put({"first_name": "New"}).status_code == 200
+    table, names = re.match(r"INSERT INTO (\w+) \((.*?)\)", real_history.calls[0][0]).groups()
+    path = os.path.join(BACKEND_DIR, "migrations", "060_mobile_patient_changes.sql")
+    with open(path, encoding="utf-8") as fh:
+        body = re.search(r"CREATE TABLE IF NOT EXISTS %s \((.*?)\n\);" % table, fh.read(), re.S).group(1)
+    assert set(names.split(", ")) <= {line.split()[0] for line in body.strip().splitlines()}
+
+
+def failing_history(monkeypatch, error):
+    def fail(*args):
+        raise error("Secretvalue")
+    monkeypatch.setattr(dependent_service.repo, "patient_changes_add", fail)
+
+
+def test_missing_history_table_logs_the_type_only(put, monkeypatch, caplog):
+    """What happened: migration 060 was not applied."""
+    failing_history(monkeypatch, pg_errors.UndefinedTable)
+    r = put({"relationship": "PARENT"})
+    assert (r.status_code, r.json()["error_code"]) == (500, "INTERNAL_ERROR")
+    assert "UndefinedTable" in caplog.text and "Secretvalue" not in caplog.text + r.text
+
+
+@pytest.mark.parametrize("error", [
+    pg_errors.StringDataRightTruncation, pg_errors.InvalidDatetimeFormat, pg_errors.CheckViolation])
+def test_values_refused_by_the_database_are_a_422(put, patch, monkeypatch, caplog, error):
+    failing_history(monkeypatch, error)
+    for r in (put({"first_name": "New"}), patch({"first_name": "New"})):
+        assert (r.status_code, r.json()["error_code"]) == (422, "VALIDATION_ERROR")
+        assert "Secretvalue" not in caplog.text + r.text
+
+
+@pytest.mark.parametrize("body", [
+    {"first_name": "A\x00b"}, {"last_name": "A\x00b"}, {"email": "a\x00@example.com"},
+    {"date_of_birth": "02-01-1960"}, {"date_of_birth": "1960-02-30"}, {"date_of_birth": ""}])
+def test_bad_input_for_a_dependent(put, fake_db, before, body):
+    assert_refused(put(body), 422, "VALIDATION_ERROR", fake_db, before)
