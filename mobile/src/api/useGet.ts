@@ -12,6 +12,9 @@ interface Result<T> {
 /**
  * Loads a URL when the screen opens, and again when the URL or `version` changes. Answers that arrive
  * late, for an earlier URL, are dropped. A null URL loads nothing.
+ *
+ * `reload` shows the loading state. `refresh` works in the background: data that is already there stays,
+ * also when the refresh fails, and then there is an `error` next to it.
  */
 export function useGet<T>(url: string | null, version = '') {
   const key = `${url}#${version}`;
@@ -22,14 +25,15 @@ export function useGet<T>(url: string | null, version = '') {
   const load = useCallback(async () => {
     if (!url) return;
     const id = ++latest.current;
-    let next: Result<T>;
+    let data: T | undefined;
+    let error: AppError | undefined;
     try {
-      next = { key, data: (await api.get<T>(url)).data };
+      data = (await api.get<T>(url)).data;
     } catch (e) {
-      next = { key, error: toApiError(e) };
+      error = toApiError(e);
     }
     if (id !== latest.current) return;
-    setResult(next);
+    setResult((old) => (error && old?.key === key ? { ...old, error } : { key, data, error }));
     setReloading(false);
   }, [url, key]);
 
@@ -46,5 +50,5 @@ export function useGet<T>(url: string | null, version = '') {
   }, [load]);
 
   const current = result?.key === key ? result : null;
-  return { data: current?.data, error: current?.error, loading: !!url && (!current || reloading), reload };
+  return { data: current?.data, error: current?.error, loading: !!url && (!current || reloading), reload, refresh: load };
 }

@@ -124,7 +124,7 @@ test('books once on a double tap and shows the booking', async () => {
 
   await fireEvent.press(screen.getByRole('button', { name: 'My Appointments' }));
   await settle();
-  expect(screen.getByText(/will be listed here/)).toBeTruthy();
+  expect(screen).toHavePathname('/appointments');
 });
 
 test('a retry after a network failure repeats the same key and details; a new booking gets a new key', async () => {
@@ -183,7 +183,7 @@ test('FORBIDDEN_PATIENT stays on the form and can be tried again', async () => {
   await chooseSlot();
   await tap('Confirm booking');
 
-  expect(screen.getByText(/cannot book for this patient/)).toBeTruthy();
+  expect(screen.getByText(/do not have access to this patient/)).toBeTruthy();
   expect(screen.queryByText(/will not book twice/)).toBeNull();
   expect(screen.getByRole('button', { name: 'Confirm booking' })).toBeEnabled();
 });

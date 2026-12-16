@@ -16,12 +16,15 @@ export default function TabsLayout() {
     <PatientProvider>
       <Tabs screenOptions={{ headerRight: () => <PatientSwitcher /> }}>
         <Tabs.Screen name="index" options={{ title: 'Home', tabBarIcon: tabIcon('home-outline') }} />
-        {/* Has its own header, with a back button. */}
+        {/* This one and the next have their own header, with a back button. */}
         <Tabs.Screen
           name="book"
           options={{ title: 'Book', tabBarIcon: tabIcon('add-circle-outline'), headerShown: false }}
         />
-        <Tabs.Screen name="appointments" options={{ title: 'My Appointments', tabBarIcon: tabIcon('calendar-outline') }} />
+        <Tabs.Screen
+          name="appointments"
+          options={{ title: 'My Appointments', tabBarIcon: tabIcon('calendar-outline'), headerShown: false }}
+        />
       </Tabs>
     </PatientProvider>
   );

@@ -1,5 +1,8 @@
 import TabsLayout from '../app/(tabs)/_layout';
-import AppointmentsScreen from '../app/(tabs)/appointments';
+import AppointmentDetailScreen from '../app/(tabs)/appointments/[id]';
+import AppointmentsLayout from '../app/(tabs)/appointments/_layout';
+import AppointmentsScreen from '../app/(tabs)/appointments/index';
+import RescheduleScreen from '../app/(tabs)/appointments/reschedule/[id]';
 import BookLayout from '../app/(tabs)/book/_layout';
 import ConfirmScreen from '../app/(tabs)/book/confirm';
 import DoctorScreen from '../app/(tabs)/book/doctor/[id]';
@@ -18,7 +21,10 @@ export const routes = {
   otp: OtpScreen,
   '(tabs)/_layout': TabsLayout,
   '(tabs)/index': HomeScreen,
-  '(tabs)/appointments': AppointmentsScreen,
+  '(tabs)/appointments/_layout': AppointmentsLayout,
+  '(tabs)/appointments/index': AppointmentsScreen,
+  '(tabs)/appointments/[id]': AppointmentDetailScreen,
+  '(tabs)/appointments/reschedule/[id]': RescheduleScreen,
   '(tabs)/book/_layout': BookLayout,
   '(tabs)/book/index': DepartmentsScreen,
   '(tabs)/book/doctors': DoctorsScreen,

@@ -1,12 +1,12 @@
 import { randomUUID } from 'expo-crypto';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { api } from '../../../api/client';
 import type { Appointment, AppointmentCreate, Patient } from '../../../api/types';
 import { useSingleRequest } from '../../../auth/useSingleRequest';
-import { ActionButton, colors } from '../../../components/ui';
+import { ActionButton, colors, Detail, ReasonInput } from '../../../components/ui';
 import { formatDate } from '../../../formatDate';
 import { usePatients } from '../../../patients/PatientContext';
 
@@ -78,6 +78,7 @@ function ConfirmForm({ doctorId, doctorName, department, date, time }: ConfirmFo
         pathname: '/book/success',
         params: {
           bookingId: data.booking_id,
+          patientId: String(data.patient_id),
           patientName: data.patient_name,
           doctorName: data.doctor_name ?? doctorName ?? '',
           date: data.date ?? date,
@@ -119,16 +120,7 @@ function ConfirmForm({ doctorId, doctorName, department, date, time }: ConfirmFo
           <Detail label="Date" value={formatDate(date)} />
           <Detail label="Time" value={time} />
         </View>
-        <Text style={styles.label}>Reason for the visit (optional)</Text>
-        <TextInput
-          style={styles.input}
-          accessibilityLabel="Reason for the visit"
-          multiline
-          maxLength={500}
-          value={reason}
-          onChangeText={setReason}
-          editable={!sent}
-        />
+        <ReasonInput label="Reason for the visit" value={reason} onChangeText={setReason} editable={!sent} />
         {error && <Text style={styles.error}>{error.message}</Text>}
         {error && sent && !busy && (
           <Text style={styles.hint}>
@@ -152,32 +144,10 @@ function ConfirmForm({ doctorId, doctorName, department, date, time }: ConfirmFo
   );
 }
 
-function Detail({ label, value }: { label: string; value: string }) {
-  return (
-    <View>
-      <Text style={styles.label}>{label}</Text>
-      <Text style={styles.value}>{value}</Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   container: { padding: 16, gap: 12 },
   card: { padding: 16, gap: 12, borderRadius: 8, backgroundColor: colors.card },
-  label: { color: colors.muted },
-  value: { color: colors.text, fontSize: 17, fontWeight: '600' },
-  input: {
-    minHeight: 80,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 8,
-    backgroundColor: colors.card,
-    color: colors.text,
-    fontSize: 16,
-    textAlignVertical: 'top',
-  },
   error: { color: colors.error, fontSize: 16 },
   hint: { color: colors.muted },
 });

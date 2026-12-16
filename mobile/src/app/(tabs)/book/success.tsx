@@ -3,12 +3,21 @@ import { ScrollView, StyleSheet, Text } from 'react-native';
 
 import { ActionButton, colors } from '../../../components/ui';
 import { formatDate } from '../../../formatDate';
+import { usePatients } from '../../../patients/PatientContext';
 
-type Params = { bookingId?: string; patientName?: string; doctorName?: string; date?: string; time?: string };
+type Params = {
+  bookingId?: string;
+  patientId?: string;
+  patientName?: string;
+  doctorName?: string;
+  date?: string;
+  time?: string;
+};
 
 export default function SuccessScreen() {
   const router = useRouter();
-  const { bookingId, patientName, doctorName, date, time } = useLocalSearchParams<Params>();
+  const { patients, select } = usePatients();
+  const { bookingId, patientId, patientName, doctorName, date, time } = useLocalSearchParams<Params>();
   if (!bookingId) return <Redirect href="/book" />;
 
   return (
@@ -21,8 +30,11 @@ export default function SuccessScreen() {
       <ActionButton
         title="My Appointments"
         onPress={() => {
+          // The header may show another patient by now, and the list is for the patient in the header.
+          const patient = patients?.find(({ id }) => id === Number(patientId));
+          if (patient) select(patient);
           router.dismissTo('/book'); // the Book tab starts again next time
-          router.navigate('/appointments');
+          router.dismissTo({ pathname: '/appointments', params: { booked: bookingId } });
         }}
       />
       <ActionButton title="Book another" onPress={() => router.dismissTo('/book')} secondary />

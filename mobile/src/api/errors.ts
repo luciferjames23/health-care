@@ -17,7 +17,10 @@ const MESSAGES: Record<string, string> = {
   SLOT_TAKEN: 'That time was just taken. Please choose another.',
   SLOT_IN_PAST: 'That time has already passed. Please choose another.',
   DOCTOR_UNAVAILABLE: 'The doctor is not available. Please choose another time or doctor.',
-  FORBIDDEN_PATIENT: 'You cannot book for this patient. Please choose another patient.',
+  FORBIDDEN_PATIENT: 'You do not have access to this patient. Please choose another patient.',
+  ALREADY_CANCELLED: 'This appointment was already cancelled.',
+  CANNOT_CANCEL: 'This appointment can no longer be cancelled.', // used by the app only
+  CANNOT_RESCHEDULE: 'This appointment can no longer be rescheduled.',
 };
 const UNKNOWN_MESSAGE = 'Something went wrong. Please try again.';
 
