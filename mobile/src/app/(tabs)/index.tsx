@@ -4,7 +4,6 @@ import { ActivityIndicator, Button, Pressable, RefreshControl, ScrollView, Style
 import { api } from '../../api/client';
 import { toApiError } from '../../api/errors';
 import type { HospitalConfig } from '../../api/types';
-import { useAuth } from '../../auth/AuthContext';
 import { colors } from '../../components/ui';
 import { DEV_BUILD } from '../../config';
 import { formatTime } from '../../formatDate';
@@ -14,12 +13,10 @@ import { usePatients } from '../../patients/PatientContext';
 const SPINNER_MS = 600;
 
 export default function HomeScreen() {
-  const { signOut } = useAuth();
   const patients = usePatients();
   const [pulling, setPulling] = useState(false);
   const [config, setConfig] = useState<HospitalConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [signingOut, setSigningOut] = useState(false);
 
   const load = useCallback(
     () =>
@@ -84,16 +81,6 @@ export default function HomeScreen() {
         <ActivityIndicator size="large" />
       )}
       <Patients />
-      <View style={styles.signOut}>
-        <Button
-          title={signingOut ? 'Signing out...' : 'Sign out'}
-          disabled={signingOut}
-          onPress={() => {
-            setSigningOut(true);
-            signOut().finally(() => setSigningOut(false));
-          }}
-        />
-      </View>
     </ScrollView>
   );
 }
@@ -153,7 +140,6 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   swatch: { width: 28, height: 28, borderRadius: 6 },
   error: { color: '#B91C1C' },
-  signOut: { marginTop: 32 },
   reload: {
     flexDirection: 'row',
     justifyContent: 'center',

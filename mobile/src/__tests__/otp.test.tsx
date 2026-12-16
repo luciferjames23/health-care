@@ -27,6 +27,13 @@ async function open(initialUrl: string) {
   await settle();
 }
 
+async function signOut() {
+  for (const name of ['Open profile', 'Sign out', 'Yes, sign out']) {
+    await fireEvent.press(screen.getByRole('button', { name }));
+    await settle();
+  }
+}
+
 test.each(['/otp', '/otp?phone=%2B919876543210'])('%s without all params redirects to the phone screen', async (url) => {
   await open(url);
   expect(screen.getByLabelText('Mobile number')).toBeTruthy();
@@ -59,7 +66,7 @@ test('an answer that arrives after signing out does not say that the session exp
   };
   await saveTokens({ access_token: 'a', refresh_token: 'r' });
   await open('/');
-  await fireEvent.press(screen.getByText('Sign out'));
+  await signOut();
   await settle();
   expect(screen.getByLabelText('Mobile number')).toBeTruthy();
 
@@ -107,7 +114,7 @@ test('a signed-out start opens the phone screen; code, sign in and sign out work
   await settle();
   expect(screen.getByText('Test Patient - SELF')).toBeTruthy();
 
-  await fireEvent.press(screen.getByText('Sign out'));
+  await signOut();
   await settle();
   expect(screen.getByLabelText('Mobile number')).toBeTruthy();
 });

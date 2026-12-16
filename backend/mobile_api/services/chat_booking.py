@@ -127,7 +127,7 @@ def again(turn: Turn, cancelled: Dict[str, Any]) -> Answer:
 _RELATIONS = {
     ("SON",): "son, மகன், बेटा, बेटे, కొడుకు, മകൻ, മകന, بیٹا, بیٹے",
     ("DAUGHTER",): "daughter, மகள், बेटी, కూతురు, മകൾ, മകള, ಮಗಳು, بیٹی",
-    ("SON", "DAUGHTER"): "child, kid, baby, குழந்தை, ಮಗ",
+    ("SON", "DAUGHTER", "CHILD"): "child, kid, baby, குழந்தை, ಮಗ",
     ("MOTHER",): "mother, mom, mum, அம்மா, माँ, मां, అమ్మ, അമ്മ, ತಾಯಿ, والدہ",
     ("FATHER",): "father, dad, அப்பா, पिता, నాన్న, അച്ഛ, ತಂದೆ, والد",
     ("SPOUSE",): "wife, husband, spouse, மனைவி, கணவர், पत्नी, पति, భార్య, భర్త, ഭാര്യ, ഭർത്താ, ಹೆಂಡತಿ, ಗಂಡ, بیوی, شوہر",
@@ -136,7 +136,7 @@ _RELATIONS = {
 }
 _RELATION_LABELS = {"SELF": chat_texts.SELF, "SPOUSE": chat_texts.SPOUSE, "SON": chat_texts.SON,
                     "DAUGHTER": chat_texts.DAUGHTER, "FATHER": chat_texts.FATHER, "MOTHER": chat_texts.MOTHER,
-                    "OTHER": chat_texts.FAMILY}
+                    "CHILD": chat_texts.FAMILY, "PARENT": chat_texts.FAMILY, "OTHER": chat_texts.FAMILY}
 
 
 def family_mention(text: str) -> Optional[Tuple[str, ...]]:

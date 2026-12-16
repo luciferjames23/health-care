@@ -10,8 +10,11 @@ from typing import Any, Dict, List, Optional
 from mobile_api.errors import FORBIDDEN_PATIENT, MobileError
 from mobile_api.services import db, repo
 
-RELATIONSHIPS = ("SELF", "SPOUSE", "SON", "DAUGHTER", "FATHER", "MOTHER", "OTHER")
+RELATIONSHIPS = ("SELF", "SPOUSE", "CHILD", "SON", "DAUGHTER", "PARENT", "FATHER", "MOTHER", "OTHER")
 _RELATIONSHIP_ALIASES = {"HUSBAND": "SPOUSE", "WIFE": "SPOUSE"}
+
+# The app asks for "Child" or "Parent". The chat looks for a son, daughter, father or mother.
+_BY_GENDER = {"CHILD": {"Male": "SON", "Female": "DAUGHTER"}, "PARENT": {"Male": "FATHER", "Female": "MOTHER"}}
 
 _FAR_FUTURE = datetime.max.replace(tzinfo=timezone.utc)
 
@@ -37,6 +40,14 @@ def contract_relationship(raw: Optional[str]) -> str:
     value = _RELATIONSHIP_ALIASES.get(value, value)
     # SELF is reserved for the account's primary patient.
     return value if value in RELATIONSHIPS and value != "SELF" else "OTHER"
+
+
+def relationship_for_gender(relationship: str, gender: str) -> str:
+    """CHILD + Female -> DAUGHTER. SON + Female -> DAUGHTER, after the gender was corrected."""
+    for general, specific in _BY_GENDER.items():
+        if relationship == general or relationship in specific.values():
+            return specific.get(gender, general)
+    return relationship
 
 
 def _iso(value) -> Optional[str]:

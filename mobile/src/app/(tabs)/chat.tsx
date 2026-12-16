@@ -1,7 +1,8 @@
 import { useHeaderHeight } from 'expo-router/react-navigation';
-import { Fragment, useEffect, useRef, useState, type ComponentRef } from 'react';
+import { Fragment, useEffect, useRef, type ComponentRef } from 'react';
 import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { useAccount } from '../../account/AccountContext';
 import type { ChatCard, ChatLanguage } from '../../api/types';
 import { useAppointmentChanges } from '../../appointments/ChangesContext';
 import { CardRenderer } from '../../chat/cards/CardRenderer';
@@ -11,27 +12,15 @@ import { useConversation } from '../../chat/useConversation';
 import { ActionButton, colors, LoadState } from '../../components/ui';
 import { DEV_BUILD } from '../../config';
 import { usePatients } from '../../patients/PatientContext';
-import { getChatLanguage, saveChatLanguage } from '../../storage/chatLanguage';
 
 export default function ChatScreen() {
   const { patients, selected, reload, error } = usePatients();
   const headerHeight = useHeaderHeight();
-  const [chosen, setChosen] = useState<ChatLanguage | null>(null);
-  const language = chosen ?? 'en';
-
-  useEffect(() => {
-    // A choice made before the stored one was read wins.
-    void getChatLanguage().then((stored) => setChosen((current) => current ?? stored));
-  }, []);
-
-  const changeLanguage = (next: ChatLanguage) => {
-    setChosen(next);
-    void saveChatLanguage(next);
-  };
+  const { language } = useAccount();
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior="padding" keyboardVerticalOffset={headerHeight}>
-      <LanguageSelector language={language} onChange={changeLanguage} />
+      <LanguageSelector />
       {selected ? (
         // The key gives every patient an own conversation, also while a request is running.
         <Conversation key={selected.id} patientId={selected.id} language={language} />

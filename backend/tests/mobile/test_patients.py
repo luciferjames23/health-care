@@ -110,6 +110,66 @@ def test_adding_the_same_person_twice_returns_the_first(client, auth, fake_db):
     assert len(fake_db.patients) == 5
 
 
+def test_duplicate_of_a_dependent_with_another_phone(client, auth, fake_db):
+    row(fake_db, 3)["date_of_birth"] = date(2012, 1, 31)
+    r = client.post(f"{BASE}/patients/dependents", headers=auth, json={
+        **KAVYA, "first_name": "arun", "date_of_birth": "2012-01-31"})
+    assert (r.status_code, r.json()["id"]) == (200, 3)
+    assert len(fake_db.patients) == 4
+
+
+def test_at_most_six_dependents(client, auth, fake_db):
+    def add(name):
+        return client.post(f"{BASE}/patients/dependents", headers=auth, json={**KAVYA, "first_name": name})
+
+    for name in ("A", "B", "C", "D"):  # there are two already
+        assert add(name).status_code == 201
+    refused = add("E")
+    assert_error(refused, 409, "DEPENDENT_LIMIT")
+    assert "6" in refused.json()["message"]
+    assert add("D").status_code == 200  # a repeated request still gets its answer
+    assert len(fake_db.patients) == 8
+
+
+@pytest.mark.parametrize("relationship,gender,saved", [
+    ("SPOUSE", "Female", "SPOUSE"), ("OTHER", "Male", "OTHER"),
+    ("CHILD", "Male", "SON"), ("CHILD", "Female", "DAUGHTER"), ("CHILD", "Other", "CHILD"),
+    ("PARENT", "Male", "FATHER"), ("PARENT", "Female", "MOTHER"), ("PARENT", "Other", "PARENT"),
+])
+def test_relationships_of_the_app(client, auth, relationship, gender, saved):
+    r = client.post(f"{BASE}/patients/dependents", headers=auth, json={
+        **KAVYA, "relationship": relationship, "gender": gender})
+    assert (r.status_code, r.json()["relationship"]) == (201, saved)
+
+
+def test_relationship_follows_a_corrected_gender(client, auth, fake_db):
+    for pid, gender, relationship in ((3, "Female", "DAUGHTER"), (3, "Other", "CHILD"), (3, "Male", "SON"),
+                                      (2, "Male", "SPOUSE")):
+        r = client.put(f"{BASE}/patients/{pid}", headers=auth, json={"gender": gender})
+        assert (r.status_code, r.json()["relationship"]) == (200, relationship)
+
+
+def test_the_chat_has_a_label_for_every_relationship():
+    from mobile_api.services import chat_booking, patient_scope
+    assert set(chat_booking._RELATION_LABELS) == set(patient_scope.RELATIONSHIPS)
+
+
+def test_dependent_belongs_to_the_signed_in_account_only(client, auth, fake_db):
+    """The owner comes from the token: an owner in the body is ignored."""
+    r = client.post(f"{BASE}/patients/dependents", headers=auth, json={
+        **KAVYA, "guardian_patient_id": 50, "guardian_phone": OTHER_PHONE, "phone": OTHER_PHONE, "id": 50})
+    new_id = r.json()["id"]
+    saved = dict(row(fake_db, new_id))
+    assert (r.status_code, saved["guardian_patient_id"], saved["phone"]) == (201, 1, PHONE)
+
+    other = {"Authorization": f"Bearer {token_service.make_access_token(OTHER_PHONE, 50)}"}
+    assert_error(client.get(f"{BASE}/patients/{new_id}", headers=other), 403, "FORBIDDEN_PATIENT")
+    assert_error(client.put(f"{BASE}/patients/{new_id}", headers=other, json={"first_name": "Hacked"}),
+                 403, "FORBIDDEN_PATIENT")
+    assert new_id not in [p["id"] for p in client.get(f"{BASE}/patients", headers=other).json()["patients"]]
+    assert row(fake_db, new_id) == saved
+
+
 def test_cannot_add_yourself(client, auth, fake_db):
     me = {**KAVYA, "first_name": "Ravi", "date_of_birth": "1985-02-03"}
     assert_error(client.post(f"{BASE}/patients/dependents", headers=auth, json=me), 422, "VALIDATION_ERROR")
@@ -147,7 +207,7 @@ def test_newborn_and_single_name(client, auth):
 # ── update ──
 
 def test_update_allowed_fields(client, auth, fake_db):
-    changes = {"first_name": "Arun", "last_name": "Kumar", "date_of_birth": "2012-01-31", "gender": "Male",
+    changes = {"first_name": "Arjun", "last_name": "Kumar", "date_of_birth": "2012-01-31", "gender": "Male",
                "email": "arun@example.com"}
     r = client.put(f"{BASE}/patients/3", headers=auth, json=changes)
     assert r.status_code == 200
@@ -157,12 +217,30 @@ def test_update_allowed_fields(client, auth, fake_db):
 
 
 def test_update_leaves_other_fields_alone(client, auth, fake_db):
-    before = dict(row(fake_db, 1))
-    r = client.put(f"{BASE}/patients/1", headers=auth, json={
+    before = dict(row(fake_db, 3))
+    r = client.put(f"{BASE}/patients/3", headers=auth, json={
         "last_name": "Raman", "phone": OTHER_PHONE, "whatsapp_number": OTHER_PHONE, "status": "INACTIVE",
-        "guardian_patient_id": 50, "relationship": "OTHER", "id": 50})
+        "guardian_patient_id": 50, "relationship": "OTHER", "id": 50, "patient_code": "PT00050"})
     assert r.status_code == 200
-    assert row(fake_db, 1) == {**before, "last_name": "Raman"}
+    assert row(fake_db, 3) == {**before, "last_name": "Raman"}
+
+
+@pytest.mark.parametrize("change", [
+    {"first_name": "New"}, {"last_name": "New"}, {"date_of_birth": "1990-01-01"}, {"gender": "Other"}])
+def test_main_patient_details_cannot_be_changed(client, auth, fake_db, change):
+    before = dict(row(fake_db, 1))
+    assert_error(client.put(f"{BASE}/patients/1", headers=auth, json=change), 422, "VALIDATION_ERROR")
+    assert row(fake_db, 1) == before
+
+
+def test_update_cannot_make_a_duplicate(client, auth, fake_db):
+    new_id = client.post(f"{BASE}/patients/dependents", headers=auth, json=KAVYA).json()["id"]
+    before = dict(row(fake_db, 3))
+    same = {"first_name": " KAVYA", "last_name": "rao", "date_of_birth": KAVYA["date_of_birth"]}
+    assert_error(client.put(f"{BASE}/patients/3", headers=auth, json=same), 409, "DUPLICATE_PATIENT")
+    assert row(fake_db, 3) == before
+    # Saving a patient without changes is not a duplicate of itself.
+    assert client.put(f"{BASE}/patients/{new_id}", headers=auth, json=same).status_code == 200
 
 
 def test_email_can_be_cleared(client, auth, fake_db):
@@ -177,13 +255,13 @@ def test_email_can_be_cleared(client, auth, fake_db):
     {"gender": None}, {"email": "not-an-email"}, {"gender": "X"},
 ])
 def test_update_bad_input(client, auth, fake_db, body):
-    before = dict(row(fake_db, 1))
-    assert_error(client.put(f"{BASE}/patients/1", headers=auth, json=body), 422, "VALIDATION_ERROR")
-    assert row(fake_db, 1) == before
+    before = dict(row(fake_db, 3))
+    assert_error(client.put(f"{BASE}/patients/3", headers=auth, json=body), 422, "VALIDATION_ERROR")
+    assert row(fake_db, 3) == before
 
 
 def test_whatsapp_lookup_cache_is_cleared(client, auth):
-    for call in (lambda: client.put(f"{BASE}/patients/1", headers=auth, json={"last_name": "R"}),
+    for call in (lambda: client.put(f"{BASE}/patients/3", headers=auth, json={"last_name": "R"}),
                  lambda: client.post(f"{BASE}/patients/dependents", headers=auth, json=KAVYA)):
         cache_service.set_cache("pat_phone_9810009201", ["stale"])
         assert call().status_code in (200, 201)

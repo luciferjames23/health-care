@@ -154,7 +154,8 @@ def patients_for_phone(cur, phone: str) -> List[Dict[str, Any]]:
 
 # ─── patient create / update ─────────────────────────────────────────────────
 
-PATIENT_EDITABLE_FIELDS = ("first_name", "last_name", "date_of_birth", "gender", "email")
+# relationship_to_contact only follows the gender (son, daughter). The app cannot send it.
+PATIENT_EDITABLE_FIELDS = ("first_name", "last_name", "date_of_birth", "gender", "email", "relationship_to_contact")
 
 
 def patient_update(cur, patient_id: int, changes: Dict[str, Any]) -> None:
@@ -169,13 +170,18 @@ def patient_update(cur, patient_id: int, changes: Dict[str, Any]) -> None:
     )
 
 
-def patient_find_identical(cur, first_name: str, last_name: str, date_of_birth, phone: str) -> Optional[int]:
-    """Same name + date of birth + phone, using the hospital-wide duplicate rule."""
-    from services import patient_service
+def patient_language(cur, patient_id: int) -> Optional[str]:
+    cur.execute("SELECT preferred_language FROM patients WHERE id = %s", (patient_id,))
+    row = cur.fetchone()
+    return row[0] if row else None
 
-    match = patient_service.find_identical_registered_patient(
-        cur, first_name, last_name, date_of_birth.isoformat(), phone)
-    return int(match[0]) if match else None
+
+def patient_set_language(cur, patient_id: int, language: str) -> None:
+    cur.execute(
+        "UPDATE patients SET preferred_language = %s, updated_at = CURRENT_TIMESTAMP "
+        "WHERE id = %s AND status = 'ACTIVE'",
+        (language, patient_id),
+    )
 
 
 def dependent_insert(cur, *, first_name: str, last_name: str, date_of_birth, gender: str, phone: str,

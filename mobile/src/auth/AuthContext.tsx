@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { api, setSessionExpiredHandler } from '../api/client';
 import type { OtpVerifyResult, Patient } from '../api/types';
 import { deleteChatFiles } from '../chat/openFile';
+import { clearLanguage } from '../storage/chatLanguage';
 import { clearSelectedPatientId } from '../storage/selectedPatient';
 import { clearTokens, getTokens, saveTokens } from '../storage/tokens';
 
@@ -31,6 +32,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSessionExpired(expired);
     setLoginPatients(null);
     void clearSelectedPatientId();
+    void clearLanguage();
     deleteChatFiles();
   }, []);
 

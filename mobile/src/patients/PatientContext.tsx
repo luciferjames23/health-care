@@ -1,5 +1,5 @@
 import { isAxiosError } from 'axios';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { api } from '../api/client';
 import type { AppError } from '../api/errors';
@@ -16,6 +16,8 @@ interface PatientState {
   select: (patient: Patient) => void;
   /** Never rejects: failures end up in `error`. */
   reload: () => Promise<unknown>;
+  /** Shows an added or changed patient on every screen at once, then loads the list again. */
+  applyChange: (patient: Patient) => void;
   busy: boolean;
   error: AppError | null;
   /** When the list last came from GET /patients. Undefined while it is the login response. */
@@ -33,13 +35,20 @@ export function PatientProvider({ children }: { children: ReactNode }) {
   const [debug, setDebug] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
 
+  const changes = useRef(0);
+
   const reload = useCallback(
     () =>
       run(async () => {
         const startedAt = Date.now();
         let status: number | string = 'no response';
         try {
-          const response = await api.get<PatientList>('/patients');
+          let response;
+          let seen;
+          do {
+            seen = changes.current;
+            response = await api.get<PatientList>('/patients');
+          } while (seen !== changes.current); // an answer from before a change is out of date
           status = response.status;
           setLoaded({ patients: response.data.patients, at: new Date() });
         } catch (e) {
@@ -76,9 +85,26 @@ export function PatientProvider({ children }: { children: ReactNode }) {
   const selected = patients?.find((patient) => patient.id === selectedId) ?? patients?.[0] ?? null;
   const updatedAt = loaded?.at;
 
+  const applyChange = useCallback(
+    (patient: Patient) => {
+      changes.current += 1;
+      setLoaded((old) => {
+        const list = old?.patients ?? loginPatients;
+        if (!list) return old;
+        const known = list.some(({ id }) => id === patient.id);
+        return {
+          patients: known ? list.map((item) => (item.id === patient.id ? patient : item)) : [...list, patient],
+          at: new Date(),
+        };
+      });
+      void reload(); // ignored while a request is running, which then loads the list again itself
+    },
+    [loginPatients, reload],
+  );
+
   const value = useMemo(
-    () => ({ patients, selected, select, reload, busy, error, updatedAt, debug }),
-    [patients, selected, select, reload, busy, error, updatedAt, debug],
+    () => ({ patients, selected, select, reload, applyChange, busy, error, updatedAt, debug }),
+    [patients, selected, select, reload, applyChange, busy, error, updatedAt, debug],
   );
   return <PatientContext.Provider value={value}>{children}</PatientContext.Provider>;
 }

@@ -35,9 +35,17 @@ export interface OtpVerifyResult extends TokenPair {
   patients: Patient[];
 }
 
+// Account
+export interface Account {
+  phone_last4: string;
+  language: ChatLanguage;
+}
+
 // Patients
 export type Gender = 'Male' | 'Female' | 'Other';
-export type DependentRelationship = 'SPOUSE' | 'SON' | 'DAUGHTER' | 'FATHER' | 'MOTHER' | 'OTHER';
+/** The server turns a child or parent into a son, daughter, father or mother when the gender says so. */
+export type DependentRelationship =
+  'SPOUSE' | 'CHILD' | 'SON' | 'DAUGHTER' | 'PARENT' | 'FATHER' | 'MOTHER' | 'OTHER';
 
 export interface Patient {
   id: number;

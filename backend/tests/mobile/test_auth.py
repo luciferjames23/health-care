@@ -376,7 +376,7 @@ def test_primary_falls_back_to_first():
 
 @pytest.mark.parametrize("raw,expected", [
     ("Spouse", "SPOUSE"), ("wife", "SPOUSE"), ("HUSBAND", "SPOUSE"), ("son", "SON"), ("Daughter", "DAUGHTER"),
-    ("father", "FATHER"), ("Mother", "MOTHER"), ("Self", "OTHER"), ("CHILD", "OTHER"), (None, "OTHER"),
+    ("father", "FATHER"), ("Mother", "MOTHER"), ("Self", "OTHER"), ("CHILD", "CHILD"), (None, "OTHER"),
 ])
 def test_contract_relationship(raw, expected):
     assert patient_scope.contract_relationship(raw) == expected

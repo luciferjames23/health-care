@@ -11,6 +11,9 @@ class ErrorOut(BaseModel):
     message: str
 
 
+LanguageCode = Literal["en", "ta", "hi", "te", "ml", "kn", "ur"]
+
+
 class LanguageOut(BaseModel):
     code: str
     name: str
@@ -63,6 +66,17 @@ class OtpVerifyOut(TokenPairOut):
 
 class RefreshTokenIn(BaseModel):
     refresh_token: str = Field(..., min_length=20, max_length=200)
+
+
+# ─── Account (contract #24-25) ───────────────────────────────────────────────
+
+class AccountOut(BaseModel):
+    phone_last4: str  # the full number never leaves the server
+    language: LanguageCode
+
+
+class AccountUpdateIn(BaseModel):
+    language: LanguageCode
 
 
 # ─── Patients (contract #6-9) ────────────────────────────────────────────────
@@ -139,7 +153,7 @@ class DependentCreateIn(BaseModel):
     date_of_birth: IsoDate
     gender: Gender
     # SELF is the account's main patient, so a dependent can never be SELF.
-    relationship: Literal["SPOUSE", "SON", "DAUGHTER", "FATHER", "MOTHER", "OTHER"]
+    relationship: Literal["SPOUSE", "CHILD", "SON", "DAUGHTER", "PARENT", "FATHER", "MOTHER", "OTHER"]
 
 
 # ─── Departments and doctors (contract #10-14) ───────────────────────────────
@@ -241,7 +255,7 @@ class ChatMessageIn(BaseModel):
     text: Optional[Annotated[str, Field(max_length=1000), AfterValidator(_clean_text)]] = None
     quick_reply_id: Optional[str] = Field(None, pattern=r"^[A-Za-z0-9_:.\-]{1,200}$")
     action: Optional[ChatTapIn] = None
-    language: Literal["en", "ta", "hi", "te", "ml", "kn", "ur"] = "en"
+    language: LanguageCode = "en"
 
     @model_validator(mode="after")
     def _has_content(self):

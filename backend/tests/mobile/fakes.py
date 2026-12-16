@@ -175,14 +175,11 @@ class FakeDB:
     def patient_update(self, cur, patient_id, changes):
         next(p for p in self.patients if p["id"] == patient_id).update(changes)
 
-    def patient_find_identical(self, cur, first_name, last_name, date_of_birth, phone):
-        for p in self.patients:
-            if (p["status"] == "ACTIVE" and last10(p["phone"]) == last10(phone)
-                    and p["first_name"].lower() == first_name.lower()
-                    and p["last_name"].lower() == last_name.lower()
-                    and p["date_of_birth"] == date_of_birth):
-                return p["id"]
-        return None
+    def patient_language(self, cur, patient_id):
+        return next(p for p in self.patients if p["id"] == patient_id).get("preferred_language")
+
+    def patient_set_language(self, cur, patient_id, language):
+        next(p for p in self.patients if p["id"] == patient_id)["preferred_language"] = language
 
     def dependent_insert(self, cur, *, first_name, last_name, date_of_birth, gender, phone,
                          guardian_patient_id, relationship):
@@ -542,7 +539,7 @@ REPO_FUNCTIONS = [
     "lock_phone", "otp_latest", "otp_count_since", "otp_invalidate_active", "otp_insert", "otp_delete",
     "otp_set_attempts", "otp_consume", "refresh_insert", "refresh_get_for_update", "refresh_rotate",
     "refresh_revoke", "refresh_revoke_all", "patients_for_phone",
-    "patient_update", "patient_find_identical", "dependent_insert",
+    "patient_update", "patient_language", "patient_set_language", "dependent_insert",
     "departments_active", "doctors_active", "doctor_get", "doctor_shifts", "doctor_booked",
     "records_lab", "records_prescriptions", "records_diagnoses", "records_admissions", "records_discharge_summaries",
     "records_discharge_waiting", "records_xrays", "appointment_set_insurance", "insurance_valid", "appointments_list", "appointment_get", "idempotency_get", "idempotency_put",

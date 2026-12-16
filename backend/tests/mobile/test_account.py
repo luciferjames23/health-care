@@ -1,0 +1,49 @@
+"""Contract #24-25: the masked number and the language of the account."""
+import pytest
+
+from mobile_api.services import token_service
+
+PHONE = "+919810009201"
+OTHER_PHONE = "+919810009999"
+URL = "/api/mobile/v1/account"
+
+
+def auth(phone, pid):
+    return {"Authorization": f"Bearer {token_service.make_access_token(phone, pid)}"}
+
+
+@pytest.fixture(autouse=True)
+def accounts(fake_db, clock):
+    fake_db.add_patient(1, PHONE, preferred_language="English")
+    fake_db.add_patient(2, PHONE, is_dependent=True, guardian_patient_id=1, preferred_language="ENGLISH")
+    fake_db.add_patient(50, OTHER_PHONE, preferred_language="Hindi")
+
+
+def stored(fake_db):
+    return {p["id"]: p["preferred_language"] for p in fake_db.patients}
+
+
+def test_only_the_last_four_digits_are_returned(client):
+    r = client.get(URL, headers=auth(PHONE, 1))
+    assert (r.status_code, r.json()) == (200, {"phone_last4": "9201", "language": "en"})
+
+
+@pytest.mark.parametrize("value,code", [("Tamil", "ta"), ("URDU", "ur"), (None, "en"), ("", "en"), ("Klingon", "en")])
+def test_stored_language(client, fake_db, value, code):
+    fake_db.patients[0]["preferred_language"] = value
+    assert client.get(URL, headers=auth(PHONE, 1)).json()["language"] == code
+
+
+@pytest.mark.parametrize("code,name", [("en", "English"), ("ta", "Tamil"), ("hi", "Hindi"), ("te", "Telugu"),
+                                       ("ml", "Malayalam"), ("kn", "Kannada"), ("ur", "Urdu")])
+def test_language_is_saved_for_this_account_only(client, fake_db, code, name):
+    assert client.put(URL, headers=auth(PHONE, 1), json={"language": code}).status_code == 200
+    assert client.get(URL, headers=auth(PHONE, 1)).json()["language"] == code  # also after a new sign-in
+    assert stored(fake_db) == {1: name, 2: "ENGLISH", 50: "Hindi"}
+
+
+@pytest.mark.parametrize("body", [{}, {"language": "fr"}, {"language": None}, {"language": "Tamil"}])
+def test_bad_language(client, fake_db, body):
+    r = client.put(URL, headers=auth(PHONE, 1), json=body)
+    assert (r.status_code, r.json()["error_code"]) == (422, "VALIDATION_ERROR")
+    assert stored(fake_db)[1] == "English"

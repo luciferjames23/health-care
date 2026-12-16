@@ -11,6 +11,10 @@ import DepartmentsScreen from '../app/(tabs)/book/index';
 import SuccessScreen from '../app/(tabs)/book/success';
 import ChatScreen from '../app/(tabs)/chat';
 import HomeScreen from '../app/(tabs)/index';
+import * as profileLayout from '../app/(tabs)/profile/_layout';
+import AddMemberScreen from '../app/(tabs)/profile/add';
+import EditMemberScreen from '../app/(tabs)/profile/edit/[id]';
+import ProfileScreen from '../app/(tabs)/profile/index';
 import RootLayout from '../app/_layout';
 import PhoneScreen from '../app/login';
 import OtpScreen from '../app/otp';
@@ -33,4 +37,8 @@ export const routes = {
   '(tabs)/book/confirm': ConfirmScreen,
   '(tabs)/book/success': SuccessScreen,
   '(tabs)/chat': ChatScreen,
+  '(tabs)/profile/_layout': profileLayout,
+  '(tabs)/profile/index': ProfileScreen,
+  '(tabs)/profile/add': AddMemberScreen,
+  '(tabs)/profile/edit/[id]': EditMemberScreen,
 };

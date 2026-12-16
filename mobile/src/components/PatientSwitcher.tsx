@@ -65,7 +65,7 @@ export function PatientSwitcher() {
 }
 
 const styles = StyleSheet.create({
-  trigger: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: 170, marginRight: 12 },
+  trigger: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: 170, marginEnd: 12 },
   triggerText: { flexShrink: 1, color: colors.primary, fontSize: 15, fontWeight: '600' },
   arrow: { color: colors.primary, fontSize: 15 },
   backdrop: { flex: 1, justifyContent: 'center', padding: 24, backgroundColor: 'rgba(0, 0, 0, 0.4)' },
