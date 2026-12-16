@@ -499,6 +499,81 @@ def appointment_booking_ids(cur, references: List[str]) -> List[str]:
     return [r[0] for r in cur.fetchall()]
 
 
+# ─── Health records ──────────────────────────────────────────────────────────
+
+# The readers of services/patient_360_service.py fill missing values with texts such as "Confirmed" or
+# "No acute abnormality", which a patient must not see. So these read what is really on file.
+
+def _all(cur) -> List[Dict[str, Any]]:
+    return [_row(cur, r) for r in cur.fetchall()]
+
+
+def records_lab(cur, patient_id: int, limit: int) -> List[Dict[str, Any]]:
+    """Only results that the laboratory has verified."""
+    cur.execute(
+        "SELECT COALESCE(t.test_name, r.test_parameter, '-') AS test_name, r.test_parameter, r.result_value, r.unit, "
+        "r.reference_range, r.result_date FROM lab_results r "
+        "LEFT JOIN lab_orders o ON o.lab_order_id = r.lab_order_id LEFT JOIN lab_tests t ON t.lab_test_id = o.lab_test_id "
+        "WHERE r.patient_id = %s AND (o.lab_order_id IS NULL OR o.patient_id = r.patient_id) "
+        "AND r.verification_status = 'Verified' AND r.result_value IS NOT NULL "
+        "ORDER BY r.result_date DESC NULLS LAST, r.lab_result_id DESC LIMIT %s", (patient_id, limit))
+    return _all(cur)
+
+
+def records_prescriptions(cur, patient_id: int, limit: int) -> List[Dict[str, Any]]:
+    cur.execute(
+        "SELECT COALESCE(m.medication_name, m.generic_name) AS medication, i.dosage, i.frequency, i.duration, "
+        "i.instructions, p.prescription_date FROM prescriptions p "
+        "JOIN prescription_items i ON i.prescription_id = p.prescription_id "
+        "JOIN medications m ON m.medication_id = i.medication_id "
+        "WHERE p.patient_id = %s AND COALESCE(UPPER(p.status), '') NOT IN ('CANCELLED', 'DRAFT') "
+        "AND COALESCE(UPPER(i.status), '') <> 'CANCELLED' AND COALESCE(m.medication_name, m.generic_name) IS NOT NULL "
+        "ORDER BY p.prescription_date DESC NULLS LAST, i.prescription_item_id DESC LIMIT %s", (patient_id, limit))
+    return _all(cur)
+
+
+def records_diagnoses(cur, patient_id: int, limit: int) -> List[Dict[str, Any]]:
+    cur.execute(
+        "SELECT diagnosis_name, diagnosis_date FROM diagnoses WHERE patient_id = %s AND diagnosis_name IS NOT NULL "
+        "ORDER BY diagnosis_date DESC NULLS LAST, diagnosis_id DESC LIMIT %s", (patient_id, limit))
+    return _all(cur)
+
+
+def records_admissions(cur, patient_id: int, limit: int) -> List[Dict[str, Any]]:
+    cur.execute(
+        "SELECT admission_number, reason_for_admission, admission_date, discharge_date FROM admissions "
+        "WHERE patient_id = %s ORDER BY admission_date DESC NULLS LAST, admission_id DESC LIMIT %s", (patient_id, limit))
+    return _all(cur)
+
+
+def records_discharge_summaries(cur, patient_id: int, limit: int) -> List[Dict[str, Any]]:
+    """Approved ones. The same id in both tables means the generated one, like in patient_360_service."""
+    cur.execute(
+        "SELECT summary_id, discharge_date FROM ("
+        "SELECT summary_id, discharge_date::date AS discharge_date FROM dim_generated_discharge_summaries "
+        "WHERE patient_id = %s AND LOWER(TRIM(approval_status)) IN ('approved', 'signed', 'final') "
+        "UNION ALL SELECT d.summary_id, d.discharge_date FROM discharge_summaries d WHERE d.patient_id = %s "
+        "AND NOT EXISTS (SELECT 1 FROM dim_generated_discharge_summaries g "
+        "WHERE g.patient_id = d.patient_id AND g.summary_id = d.summary_id)) s "
+        "ORDER BY discharge_date DESC NULLS LAST, summary_id DESC LIMIT %s", (patient_id, patient_id, limit))
+    return _all(cur)
+
+
+def records_discharge_waiting(cur, patient_id: int) -> bool:
+    cur.execute(
+        "SELECT EXISTS (SELECT 1 FROM dim_generated_discharge_summaries WHERE patient_id = %s "
+        "AND LOWER(TRIM(approval_status)) LIKE 'pending%%')", (patient_id,))
+    return cur.fetchone()[0]
+
+
+def records_xrays(cur, patient_id: int, limit: int) -> List[Dict[str, Any]]:
+    cur.execute(
+        "SELECT scan_id, scan_type, review_status, radiologist_finding, COALESCE(created_at, analyzed_at, reviewed_at) "
+        "AS scan_date, (image IS NOT NULL AND image <> '') AS has_image FROM radiology_scan WHERE patient_id = %s "
+        "ORDER BY scan_date DESC NULLS LAST, scan_id DESC LIMIT %s", (patient_id, limit))
+    return _all(cur)
+
+
 # ─── mobile_device_tokens ────────────────────────────────────────────────────
 
 def device_upsert(cur, phone: str, token: str, platform: str, device_id: str, now) -> None:

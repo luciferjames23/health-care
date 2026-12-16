@@ -1007,7 +1007,7 @@ def test_emergency_words_also_during_a_booking(chat, agent, text, language):
     assert EMERGENCY["response"] in body["reply"]["text"] and body["reply"]["cards"] == []
 
 
-@pytest.mark.parametrize("text", ["my chest x-ray report", "cardiology timings", "what is the fee for a skin doctor",
+@pytest.mark.parametrize("text", ["how long does a chest x-ray take", "cardiology timings", "what is the fee for a skin doctor",
                                   "show my fever prescription", "thanks", "does 10 am fit you"])
 def test_other_topics_go_to_the_agent(chat, agent, text):
     chat(text)
@@ -1355,3 +1355,144 @@ def test_next_booking_starts_empty(chat, agent, fake_db, service):
 def test_cancer_is_not_read_as_cancel(chat, agent, mine):
     """The agent's spelling correction turns the one into the other."""
     assert all(c["type"] != "appointment_list" for c in cards(chat("I have cancer")))
+
+
+# ── health records, discharge summaries and X-rays ──
+
+def lab(value="13.5", **extra):
+    return {"test_name": "Complete Blood Count", "test_parameter": "Hemoglobin", "result_value": value, "unit": "g/dL",
+            "reference_range": "12-16", "result_date": date(2026, 12, 1), **extra}
+
+
+@pytest.fixture
+def records(fake_db, agent, family):
+    fake_db.records = {
+        ("lab", 1): [lab()], ("lab", 2): [lab("11.1")], ("lab", 50): [lab("99.9")],
+        ("prescriptions", 1): [{"medication": "Paracetamol", "dosage": "500mg", "frequency": "BD", "duration": "3 Days",
+                                "instructions": None, "prescription_date": date(2026, 12, 1)}],
+        ("diagnoses", 1): [{"diagnosis_name": "Viral fever", "diagnosis_date": date(2026, 12, 1)}],
+        ("admissions", 1): [{"admission_number": "A1", "reason_for_admission": "Dengue",
+                             "admission_date": date(2026, 11, 1), "discharge_date": date(2026, 11, 5)}],
+        ("discharge_summaries", 1): [{"summary_id": 7, "discharge_date": date(2026, 11, 5)}],
+        ("xrays", 1): [
+            {"scan_id": 7, "scan_type": "Chest X-Ray", "review_status": "Confirmed", "radiologist_finding": "Clear lungs",
+             "scan_date": date(2026, 12, 2), "has_image": True},
+            {"scan_id": 8, "scan_type": "Chest X-Ray", "review_status": "Pending Review",
+             "radiologist_finding": "Draft opinion", "scan_date": date(2026, 12, 3), "has_image": True},
+            {"scan_id": 9, "scan_type": None, "review_status": None, "radiologist_finding": None, "scan_date": None,
+             "has_image": False}],
+    }
+    return fake_db
+
+
+@pytest.mark.parametrize("text, value", [
+    ("show my lab results", "13.5 g/dL (reference range 12-16)"), ("my prescriptions", "500mg, BD, 3 Days"),
+    ("my diagnosis", None), ("my hospital stays", "until 05-11-2026")])
+def test_record_sections(chat, agent, records, text, value):
+    r = chat(text)
+    [card] = cards(r)
+    [item] = card["items"]
+    assert (card["type"], item.get("value")) == ("record_summary", value) and item["date"].startswith("2026-1")
+    assert r.json()["reply"]["text"].endswith(": Ravi Patient") and agent.calls == []
+    # What is on the card is not kept in the chat history.
+    assert item["label"] not in str(seen(chat)) and str(value) not in str(seen(chat))
+
+
+@pytest.mark.parametrize("body", [{"text": "my health records"}, {"text": "reports"}, {"text": "मेरी रिपोर्ट दिखाओ"},
+                                  {"quick_reply_id": "btn_my_reports"}])
+def test_record_menu(chat, agent, records, body):
+    r = chat(**body)
+    assert titles(r) == ["Lab results", "Prescriptions", "Diagnoses", "Hospital stays", "Discharge summaries", "X-rays"]
+    r = chat(quick_reply_id=r.json()["reply"]["quick_replies"][0]["id"])
+    assert cards(r)[0]["section"] == "lab" and agent.calls == []
+    assert seen(chat)[-2] == ("user", "Lab results")
+
+
+def test_discharge_summary_is_a_file_card(chat, agent, client, records, files):
+    r = chat("discharge summary")
+    [card] = cards(r)
+    assert (card["type"], card["media_type"], card["date"]) == ("file", "application/pdf", "2026-11-05")
+    assert card["expires_at"] and "waiting" not in r.json()["reply"]["text"]
+    url = "/api/mobile/v1" + card["url"]
+    assert client.get(url, headers=chat.headers).content == b"pdf"
+    other = {"Authorization": f"Bearer {token_service.make_access_token(STRANGER, 50)}"}
+    assert_error(client.get(url, headers=other), 404, "NOT_FOUND")
+
+
+def test_summary_that_waits_for_approval(chat, agent, records):
+    records.records = {("discharge_waiting", 1): True}
+    r = chat("my discharge summary")
+    assert "nothing on file" in r.json()["reply"]["text"] and "approval" in r.json()["reply"]["text"] and not cards(r)
+
+
+def test_xrays_show_only_what_a_radiologist_confirmed(chat, agent, client, records, files):
+    r = chat("show my x-ray")
+    confirmed, waiting, old = cards(r)
+    assert (confirmed["kind"], confirmed["note"]) == ("xray", "Clear lungs")
+    assert waiting["note"] == "Not yet confirmed by a radiologist." and "Draft opinion" not in r.text
+    assert old["items"] == [{"label": "X-Ray (no image on file)", "value": "Not yet confirmed by a radiologist."}]
+    assert client.get("/api/mobile/v1" + confirmed["url"], headers=chat.headers).content == b"png"
+
+
+def test_older_records_are_mentioned(chat, agent, records):
+    records.records["lab", 1] = [lab(str(i)) for i in range(11)]
+    r = chat("my lab results")
+    assert len(cards(r)[0]["items"]) == 10 and "latest" in r.json()["reply"]["text"]
+
+
+@pytest.mark.parametrize("text", ["my daughter's lab results", "show Kavya lab results"])
+def test_records_of_a_family_member(chat, agent, records, text):
+    r = chat(text)
+    assert "Kavya Patient" in r.json()["reply"]["text"] and cards(r)[0]["items"][0]["value"].startswith("11.1")
+
+
+def test_records_of_an_unclear_family_member_are_not_guessed(chat, agent, records):
+    r = chat("lab results of a family member")
+    assert cards(r) == [] and titles(r) == ["Kavya Patient", "Arun Patient"]
+    r = chat("show lab results of my mother")
+    assert cards(r) == [] and "not registered" in r.json()["reply"]["text"]
+
+
+@pytest.mark.parametrize("section", ["menu", "lab", "rx", "dx", "stay", "ds", "xray"])
+def test_records_of_a_stranger_are_refused(chat, agent, records, section):
+    assert_error(chat(quick_reply_id=f"rec_{section}_50"), 403, "FORBIDDEN_PATIENT")
+    assert_error(chat("my records", patient_id=50), 403, "FORBIDDEN_PATIENT")
+
+
+def test_records_of_a_family_member_with_another_phone(chat, agent, records):
+    records.records["lab", 3] = [lab("10.0")]
+    r = chat("my lab results", patient_id=3)
+    assert cards(r)[0]["items"][0]["value"].startswith("10.0") and agent.calls == []
+
+
+@pytest.mark.parametrize("button", ["btn_xray_50", "btn_send_xray_image_50", "btn_view_rad_report_50",
+                                    "btn_send_discharge_pdf_50", "btn_report_50"])
+def test_agent_buttons_for_one_record_stay_with_the_patient(chat, agent, records, button):
+    r = chat(quick_reply_id=button)
+    assert r.json()["intent"] == "HEALTH_RECORDS" and agent.calls == []
+
+
+def test_records_listed_by_the_agent_become_cards(chat, agent, records):
+    agent.answers = [{"response": "AI finding: opacity", "intent": "MY_REPORTS",
+                      "interactive_buttons": [{"id": "btn_view_rad_report_8", "title": "x"}]}]
+    r = chat("something else")
+    assert "opacity" not in r.text and cards(r)[0]["kind"] == "xray"
+
+
+@pytest.mark.parametrize("text", ["how much is an x-ray", "lab timings", "what should I prepare for a blood test",
+                                  "my medicine gives me trouble"])
+def test_questions_about_tests_are_not_requests_for_records(chat, agent, records, text):
+    assert chat(text).json()["intent"] != "HEALTH_RECORDS"
+
+
+def test_emergency_wins_over_records(chat, agent, records):
+    agent.answers = [EMERGENCY]
+    assert chat("show my x-ray, he is unconscious").json()["reply"]["text"] == EMERGENCY["response"]
+
+
+def test_records_do_not_disturb_a_booking(chat, agent, records, service):
+    chat("cardiology")
+    chat("Sanjay")
+    assert cards(chat("show my lab results"))[0]["section"] == "lab"
+    r = chat("x-ray checkup")  # the reason that was asked for
+    assert picker(r) and records.flows[1]["data"]["visit_reason"] == "X-ray checkup"

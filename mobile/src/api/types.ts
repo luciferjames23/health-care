@@ -259,6 +259,8 @@ export interface FileCard extends CardBase {
   url: string;
   expires_at?: string;
   date?: string;
+  /** What a radiologist found, or that it is not confirmed yet. */
+  note?: string;
 }
 
 export interface RecordSummaryCard extends CardBase {

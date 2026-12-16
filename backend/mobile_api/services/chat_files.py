@@ -13,6 +13,7 @@ import hmac
 import json
 import re
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -60,6 +61,14 @@ def attachments(phone: str, patient_id: int, answer: Dict[str, Any]) -> List[Dic
                 found.append({"type": media_type, "name": title.format(file_id),
                               "url": f"/chat/files/{_make_link(phone, patient_id, kind, file_id)}"})
     return found
+
+
+def card(phone: str, patient_id: int, kind: str, file_id: int, day: Optional[str]) -> Dict[str, Any]:
+    """A card that opens the file. The caller has checked that the file belongs to the patient."""
+    _, media_type, title = _KINDS[kind]
+    expires = datetime.fromtimestamp(int(time.time()) + LINK_SECONDS, timezone.utc)
+    return {"type": "file", "kind": kind, "name": title.format(file_id), "media_type": media_type, "date": day,
+            "url": f"/chat/files/{_make_link(phone, patient_id, kind, file_id)}", "expires_at": expires.isoformat()}
 
 
 def _patient_files():

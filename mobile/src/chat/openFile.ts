@@ -16,24 +16,40 @@ export function deleteChatFiles(): void {
   }
 }
 
-/** Downloads a file and shows it in the phone's viewer. Returns the error to show, if any. */
-export async function openFile({ url, name, type }: ChatAttachment): Promise<AppError | null> {
+interface Downloaded {
+  file?: File;
+  error?: AppError;
+}
+
+/** Saves the file in the app's own folder, in place of the previous one. */
+export async function downloadFile({ url, name }: ChatAttachment): Promise<Downloaded> {
   let content: ArrayBuffer;
   try {
     content = (await api.get<ArrayBuffer>(url, { responseType: 'arraybuffer', timeout: 60000 })).data;
   } catch (e) {
     // The error body is binary here, so its code cannot be read.
     if (isAxiosError(e) && e.response?.status === 404) {
-      return { error_code: 'NOT_FOUND', message: 'This file link has expired. Please ask for the file again.' };
+      return { error: { error_code: 'NOT_FOUND', message: 'This file link has expired. Please ask for the file again.' } };
     }
-    return toApiError(e);
+    return { error: toApiError(e) };
   }
   try {
     deleteChatFiles();
     folder().create({ intermediates: true });
     const file = new File(folder(), name);
     file.write(new Uint8Array(content));
-    await File.preview(file, { mimeType: type, title: name });
+    return { file };
+  } catch {
+    return { error: { error_code: 'CANNOT_SAVE', message: 'The file cannot be saved on this phone.' } };
+  }
+}
+
+/** Downloads a file and shows it in the phone's viewer. Returns the error to show, if any. */
+export async function openFile(attachment: ChatAttachment): Promise<AppError | null> {
+  const { file, error } = await downloadFile(attachment);
+  if (!file) return error ?? null;
+  try {
+    await File.preview(file, { mimeType: attachment.type, title: attachment.name });
     return null;
   } catch {
     return { error_code: 'CANNOT_OPEN', message: 'No app on this phone can open this file.' };

@@ -48,6 +48,7 @@ class FakeDB:
         self.messages = []
         self.flows = {}
         self.terms = []
+        self.records = {}  # (name of the repo function without "records_", patient id) -> rows
         self.policies = []  # (patient id, insurer, valid until)
         self.notifications = []
         self.audit = []
@@ -239,6 +240,30 @@ class FakeDB:
 
     def appointment_set_insurance(self, cur, booking_id, status):
         self.appointment(booking_id)["insurance_status"] = status
+
+    def _records(self, kind, patient_id, limit):
+        return [dict(r) for r in self.records.get((kind, patient_id), [])][:limit]
+
+    def records_lab(self, cur, patient_id, limit):
+        return self._records("lab", patient_id, limit)
+
+    def records_prescriptions(self, cur, patient_id, limit):
+        return self._records("prescriptions", patient_id, limit)
+
+    def records_diagnoses(self, cur, patient_id, limit):
+        return self._records("diagnoses", patient_id, limit)
+
+    def records_admissions(self, cur, patient_id, limit):
+        return self._records("admissions", patient_id, limit)
+
+    def records_discharge_summaries(self, cur, patient_id, limit):
+        return self._records("discharge_summaries", patient_id, limit)
+
+    def records_discharge_waiting(self, cur, patient_id):
+        return bool(self.records.get(("discharge_waiting", patient_id)))
+
+    def records_xrays(self, cur, patient_id, limit):
+        return self._records("xrays", patient_id, limit)
 
     def insurance_valid(self, cur, patient_id, today):
         return next((insurer for pid, insurer, until in self.policies if pid == patient_id and until >= today), None)
@@ -508,7 +533,8 @@ REPO_FUNCTIONS = [
     "refresh_revoke", "refresh_revoke_all", "patients_for_phone",
     "patient_update", "patient_find_identical", "dependent_insert",
     "departments_active", "doctors_active", "doctor_get", "doctor_shifts", "doctor_booked",
-    "appointment_set_insurance", "insurance_valid", "appointments_list", "appointment_get", "idempotency_get", "idempotency_put",
+    "records_lab", "records_prescriptions", "records_diagnoses", "records_admissions", "records_discharge_summaries",
+    "records_discharge_waiting", "records_xrays", "appointment_set_insurance", "insurance_valid", "appointments_list", "appointment_get", "idempotency_get", "idempotency_put",
     "chat_active", "chat_close", "chat_create", "chat_last_message_id", "chat_messages_after", "chat_hide",
     "departments_bookable", "symptom_terms", "flow_get", "flow_save",
     "chat_add", "chat_history", "appointment_owners", "appointment_booking_ids", "device_upsert", "device_revoke",

@@ -45,6 +45,9 @@ jest.mock('expo-file-system', () => ({
     constructor(...parts: string[]) {
       this.name = parts[1];
     }
+    get uri() {
+      return `file:///cache/${this.name}`;
+    }
     write(content: Uint8Array) {
       mockFiles.written.push([this.name, content.length]);
     }
@@ -474,6 +477,28 @@ test('file and record cards are shown, unknown cards are left out', async () => 
   expect(screen.getByText('Item A')).toBeTruthy();
   await tap('Open Summary.pdf');
   expect(mockFiles.written).toEqual([['Summary.pdf', 3]]);
+});
+
+test('an X-ray is shown inside the app and deleted when it is closed', async () => {
+  const card = { type: 'file', kind: 'xray', name: 'XRay_0007.png', media_type: 'image/png', url: '/chat/files/link' };
+  answers = [cards({ ...card, date: '2026-12-02', note: 'Clear lungs' })];
+  fileAnswers = [async (config) => reply(config, 200, new ArrayBuffer(3))];
+  await open();
+  await send('my x-ray');
+  expect(screen.getByText('Wed 2 Dec 2026')).toBeTruthy();
+  expect(screen.getByText('Clear lungs')).toBeTruthy();
+  await tap('Open XRay_0007.png');
+  const image = () => screen.getByLabelText('XRay_0007.png');
+  expect(image().props.source).toEqual({ uri: 'file:///cache/XRay_0007.png' });
+  expect(mockFiles.previewed).toEqual([]);
+  const width = () => (image().props.style as { width: number }).width;
+  const before = width();
+  expect(button('Smaller')).toBeDisabled();
+  await tap('Larger');
+  expect(width()).toBe(before * 2);
+  await tap('Close');
+  expect(screen.queryByLabelText('XRay_0007.png')).toBeNull();
+  expect(mockFiles.exists).toBe(false);
 });
 
 test('without a connection a tap can be repeated on the card, and the typed text stays', async () => {

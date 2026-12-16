@@ -6,6 +6,7 @@ The agent (agent/agent_service.py) is called unchanged. This module adds what th
     switches to another family member;
   - booking (chat_booking) and the patient's appointments (chat_appointments) are done here with cards,
     without the agent;
+  - health records, discharge summaries and X-rays (chat_records) too;
   - paying and editing people are not possible in the chat. The agent's payments are simulated and would
     be stored as SUCCESS although nobody paid;
   - booking ids typed by the user must belong to the account (the agent does not check this).
@@ -21,7 +22,7 @@ from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple
 import utils.cache_service as cache_service
 from mobile_api.errors import CHAT_FAILED, FORBIDDEN_PATIENT, MobileError
 from mobile_api.services import (
-    chat_appointments, chat_booking, chat_files, chat_routing, chat_texts, db, patient_scope, repo,
+    chat_appointments, chat_booking, chat_files, chat_records, chat_routing, chat_texts, db, patient_scope, repo,
 )
 from mobile_api.services.chat_flow import Answer, Turn
 from utils.phone_utils import to_meta_digits
@@ -283,6 +284,9 @@ def _convert(result: Dict[str, Any], state: Dict[str, Any], turn: Turn, question
         else None)
     if mode:  # the agent did not understand the question in the same way as chat_appointments
         return chat_appointments.start(turn, mode)
+    section = chat_records.offers_records(ids)
+    if section:
+        return chat_records.show(turn, section, question)
     paying = (any(i.startswith("btn_pay_") and i != "btn_pay_bill" for i in ids)
               or state.get("conversation_state") in PAYMENT_STATES)
     if paying or intent in BOOKING_INTENTS:
@@ -415,7 +419,9 @@ def _turn(phone: str, patient: Dict[str, Any], account_ids, text: Optional[str],
     answer = None
     if not emergency and (button or not _is_medical_advice(text, language)):
         handoff = _handoff_for(button, text)
-        booking = _appointments(turn, button, text, references, handoff) or _booking(turn, button, text, handoff)
+        booking = (_appointments(turn, button, text, references, handoff)
+                   or (chat_records.message(turn, button, text) if not handoff else None)
+                   or _booking(turn, button, text, handoff))
         if booking and booking[1] is chat_booking.EMERGENCY:
             emergency = True
         elif booking:
@@ -425,7 +431,7 @@ def _turn(phone: str, patient: Dict[str, Any], account_ids, text: Optional[str],
 
     if answer is None and not with_agent:
         if not emergency:
-            raise MobileError(409, CHAT_FAILED, "For this family member the chat can only book and change appointments, because "
+            raise MobileError(409, CHAT_FAILED, "For this family member the chat can only show records and book or change appointments, because "
                                                 "they are registered with a different phone number.")
         answer = Answer(f"{_languages().translate_response('EMERGENCY_GUIDANCE', language)}\n\n108 / 112",
                         "EMERGENCY_GUIDANCE")

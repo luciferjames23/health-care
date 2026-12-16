@@ -362,6 +362,7 @@ class FileCardOut(_CardOut):
     url: str  # like AttachmentOut.url
     expires_at: Optional[str] = None
     date: Optional[str] = None
+    note: Optional[str] = None
 
 
 class RecordItemOut(BaseModel):

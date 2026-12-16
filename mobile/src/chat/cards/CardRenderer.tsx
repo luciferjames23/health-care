@@ -10,6 +10,7 @@ import type {
   ChatCard,
   ConfirmBookingCard,
   DoctorListCard,
+  FileCard,
   RecordSummaryCard,
   SlotPickerCard,
 } from '../../api/types';
@@ -54,7 +55,7 @@ export function CardRenderer({ card, disabled, onTap }: CardRendererProps) {
     case 'appointment_actions':
       return <AppointmentActions card={card} {...shared} />;
     case 'file':
-      return <FileButton file={{ type: card.media_type, url: card.url, name: card.name }} />;
+      return <FileDetails card={card} />;
     case 'record_summary':
       return <RecordSummary card={card} />;
     default:
@@ -222,6 +223,16 @@ function AppointmentActions({ card, disabled, choose }: CardProps<AppointmentAct
   );
 }
 
+function FileDetails({ card }: { card: FileCard }) {
+  return (
+    <View style={styles.card}>
+      {!!card.date && <Text style={styles.label}>{formatDate(card.date, true)}</Text>}
+      {!!card.note && <Text style={styles.note}>{card.note}</Text>}
+      <FileButton file={{ type: card.media_type, url: card.url, name: card.name }} />
+    </View>
+  );
+}
+
 function RecordSummary({ card }: { card: RecordSummaryCard }) {
   return (
     <View style={styles.card}>
@@ -233,7 +244,7 @@ function RecordSummary({ card }: { card: RecordSummaryCard }) {
           </Text>
           {!!(item.value || item.date) && (
             <Text selectable style={styles.label}>
-              {joined(item.value, item.date)}
+              {joined(item.value, item.date && formatDate(item.date, true))}
             </Text>
           )}
         </View>
