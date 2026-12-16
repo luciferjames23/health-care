@@ -25,6 +25,7 @@ export default function TabsLayout() {
           name="appointments"
           options={{ title: 'My Appointments', tabBarIcon: tabIcon('calendar-outline'), headerShown: false }}
         />
+        <Tabs.Screen name="chat" options={{ title: 'Chat', tabBarIcon: tabIcon('chatbubble-ellipses-outline') }} />
       </Tabs>
     </PatientProvider>
   );

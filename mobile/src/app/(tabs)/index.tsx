@@ -7,6 +7,7 @@ import type { HospitalConfig } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { colors } from '../../components/ui';
 import { DEV_BUILD } from '../../config';
+import { formatTime } from '../../formatDate';
 import { usePatients } from '../../patients/PatientContext';
 
 // A reload often takes about 100 ms, too short to notice, so the spinner stays at least this long.
@@ -141,10 +142,6 @@ function Patients() {
       )}
     </>
   );
-}
-
-function formatTime(time: Date): string {
-  return [time.getHours(), time.getMinutes()].map((part) => String(part).padStart(2, '0')).join(':');
 }
 
 // Every text has its own color: Android's default one turns white when the phone is in dark mode.

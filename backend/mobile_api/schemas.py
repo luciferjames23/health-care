@@ -1,9 +1,9 @@
 """Pydantic models for the mobile API (docs/MOBILE_BUILD_PLAN.md)."""
 import re
 from datetime import date
-from typing import Annotated, List, Literal, Optional
+from typing import Annotated, List, Literal, Optional, Union
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, model_validator
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 
 class ErrorOut(BaseModel):
@@ -216,16 +216,39 @@ class AppointmentOut(BaseModel):
 
 # ─── Chat (contract #20-21) ──────────────────────────────────────────────────
 
+class ChatTapPayloadIn(BaseModel):
+    """What was chosen on a card. Each action uses only some of these."""
+    model_config = ConfigDict(extra="forbid")
+
+    department_id: Optional[Id] = None
+    doctor_id: Optional[Id] = None
+    date: Optional[IsoDate] = None
+    time: Optional[HourMinute] = None
+    booking_id: Optional[str] = Field(None, min_length=1, max_length=50)
+    reason: Optional[FreeText] = None
+
+
+class ChatTapIn(BaseModel):
+    """A tap on a card. `flow_id` and `version` are those of the card, so an old card can be recognised."""
+    type: str = Field(..., pattern=r"^[a-z_]{1,40}$")
+    flow_id: Optional[Id] = None
+    version: Optional[Id] = None
+    payload: ChatTapPayloadIn = Field(default_factory=ChatTapPayloadIn)
+
+
 class ChatMessageIn(BaseModel):
     patient_id: Id
     text: Optional[Annotated[str, Field(max_length=1000), AfterValidator(_clean_text)]] = None
     quick_reply_id: Optional[str] = Field(None, pattern=r"^[A-Za-z0-9_:.\-]{1,200}$")
+    action: Optional[ChatTapIn] = None
     language: Literal["en", "ta", "hi", "te", "ml", "kn", "ur"] = "en"
 
     @model_validator(mode="after")
     def _has_content(self):
-        if not self.text and not self.quick_reply_id:
-            raise ValueError("text or quick_reply_id is required")
+        if self.action and (self.text or self.quick_reply_id):
+            raise ValueError("action cannot be combined with text or quick_reply_id")
+        if not self.action and not self.text and not self.quick_reply_id:
+            raise ValueError("text, quick_reply_id or action is required")
         return self
 
 
@@ -235,15 +258,131 @@ class QuickReplyOut(BaseModel):
 
 
 class AttachmentOut(BaseModel):
-    type: str
-    url: str
+    type: str  # media type
+    url: str  # relative to the API base URL; needs the access token and expires after 15 minutes
     name: str
 
 
+class ChatActionOut(BaseModel):
+    """A button that opens a screen of the app."""
+    type: Literal["open_booking", "open_reschedule"]
+    title: str
+    doctor_id: Optional[int] = None
+    booking_id: Optional[str] = None
+
+
+class _CardOut(BaseModel):
+    """`flow_id` and `version` are sent back with a tap on the card."""
+    flow_id: Optional[int] = None
+    version: Optional[int] = None
+
+
+class CardButtonOut(BaseModel):
+    """A button on a card. `type` is the action that a tap sends."""
+    type: str
+    title: str
+
+
+class CardDoctorOut(BaseModel):
+    id: int
+    name: str
+    specialization: Optional[str] = None
+    qualification: Optional[str] = None
+    experience_years: Optional[int] = None
+    consultation_fee: Optional[float] = None
+    next_date: Optional[str] = None
+
+
+class DoctorListCardOut(_CardOut):
+    type: Literal["doctor_list"]
+    department_id: Optional[int] = None
+    department: Optional[str] = None
+    doctors: List[CardDoctorOut]
+
+
+class SlotPickerCardOut(_CardOut):
+    type: Literal["slot_picker"]
+    mode: Literal["book", "reschedule"]
+    doctor_id: int
+    doctor_name: str
+    booking_id: Optional[str] = None
+    dates: List[str]
+    selected_date: Optional[str] = None
+    slots: List[str] = []
+
+
+class ConfirmBookingCardOut(_CardOut):
+    type: Literal["confirm_booking"]
+    mode: Literal["book", "reschedule"]
+    patient_name: str
+    doctor_name: str
+    department: Optional[str] = None
+    date: str
+    time: str
+    old_date: Optional[str] = None
+    old_time: Optional[str] = None
+    reason: Optional[str] = None
+    consultation_fee: Optional[float] = None
+    buttons: List[CardButtonOut]
+
+
+class CardAppointmentOut(BaseModel):
+    booking_id: str
+    doctor_name: Optional[str] = None
+    department: Optional[str] = None
+    date: Optional[str] = None
+    time: Optional[str] = None
+    status: Optional[str] = None
+
+
+class AppointmentListCardOut(_CardOut):
+    type: Literal["appointment_list"]
+    appointments: List[CardAppointmentOut]
+
+
+class AppointmentActionsCardOut(_CardOut):
+    type: Literal["appointment_actions"]
+    appointment: CardAppointmentOut
+    buttons: List[CardButtonOut]
+
+
+class FileCardOut(_CardOut):
+    type: Literal["file"]
+    kind: str
+    name: str
+    media_type: str
+    url: str  # like AttachmentOut.url
+    expires_at: Optional[str] = None
+    date: Optional[str] = None
+
+
+class RecordItemOut(BaseModel):
+    label: str
+    value: Optional[str] = None
+    date: Optional[str] = None
+
+
+class RecordSummaryCardOut(_CardOut):
+    type: Literal["record_summary"]
+    section: str
+    title: str
+    items: List[RecordItemOut]
+    note: Optional[str] = None
+
+
+ChatCardOut = Annotated[
+    Union[DoctorListCardOut, SlotPickerCardOut, ConfirmBookingCardOut, AppointmentListCardOut,
+          AppointmentActionsCardOut, FileCardOut, RecordSummaryCardOut],
+    Field(discriminator="type"),
+]
+
+
 class ChatReplyBodyOut(BaseModel):
-    text: str
+    text: str  # plain text, without formatting marks
     quick_replies: List[QuickReplyOut]
+    cards: List[ChatCardOut] = []
     attachments: List[AttachmentOut]
+    action: Optional[ChatActionOut] = None  # left out when there is none
 
 
 class ChatReplyOut(BaseModel):

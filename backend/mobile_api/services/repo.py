@@ -332,12 +332,13 @@ def doctor_booked(cur, doctor_id: int, first, last) -> Dict[Any, set]:
 # and not by conversations.patient_id, which the agent may rewrite.
 
 def chat_active(cur, code_prefix: str) -> Optional[Dict[str, Any]]:
+    """Also an ESCALATED one: the user keeps chatting while staff look at the request."""
     cur.execute(
         """
         SELECT id, conversation_code,
                COALESCE(last_message_at, created_at) < CURRENT_TIMESTAMP - INTERVAL '24 hours' AS idle
         FROM conversations
-        WHERE channel = 'MOBILE_APP' AND conversation_status = 'ACTIVE'
+        WHERE channel = 'MOBILE_APP' AND conversation_status IN ('ACTIVE', 'ESCALATED')
           AND LEFT(conversation_code, %s) = %s
         ORDER BY id DESC LIMIT 1
         """,
@@ -347,8 +348,9 @@ def chat_active(cur, code_prefix: str) -> Optional[Dict[str, Any]]:
 
 
 def chat_close(cur, conversation_id: int) -> None:
+    """An ESCALATED one keeps its status for staff."""
     cur.execute("UPDATE conversations SET conversation_status = 'COMPLETED', ended_at = CURRENT_TIMESTAMP "
-                "WHERE id = %s", (conversation_id,))
+                "WHERE id = %s AND conversation_status = 'ACTIVE'", (conversation_id,))
 
 
 def chat_create(cur, code: str, patient_id: int, phone: str, language: str) -> int:
@@ -422,6 +424,16 @@ def appointment_owners(cur, references: List[str]) -> set:
         (references, references),
     )
     return {r[0] for r in cur.fetchall()}
+
+
+def appointment_booking_ids(cur, references: List[str]) -> List[str]:
+    """Booking ids of the same appointments as appointment_owners."""
+    cur.execute(
+        "SELECT DISTINCT booking_id FROM appointments WHERE booking_id IS NOT NULL "
+        "AND (UPPER(REPLACE(booking_id, '-', '')) = ANY(%s) OR id::text = ANY(%s))",
+        (references, references),
+    )
+    return [r[0] for r in cur.fetchall()]
 
 
 # ─── mobile_device_tokens ────────────────────────────────────────────────────

@@ -90,7 +90,7 @@ interface ChipProps {
   onPress: () => void;
 }
 
-function Chip({ label, chosen, disabled = false, onPress }: ChipProps) {
+export function Chip({ label, chosen, disabled = false, onPress }: ChipProps) {
   return (
     <Pressable
       accessibilityRole="button"

@@ -256,11 +256,12 @@ class FakeDB:
     # ── chat ──
     def chat_active(self, cur, code_prefix):
         rows = [c for c in self.conversations
-                if c["conversation_code"].startswith(code_prefix) and c["status"] == "ACTIVE"]
+                if c["conversation_code"].startswith(code_prefix) and c["status"] in ("ACTIVE", "ESCALATED")]
         return dict(rows[-1]) if rows else None
 
     def chat_close(self, cur, conversation_id):
-        self._conversation(conversation_id)["status"] = "COMPLETED"
+        if self._conversation(conversation_id)["status"] == "ACTIVE":
+            self._conversation(conversation_id)["status"] = "COMPLETED"
 
     def chat_create(self, cur, code, patient_id, phone, language):
         cid = len(self.conversations) + 1
@@ -303,6 +304,10 @@ class FakeDB:
     def appointment_owners(self, cur, references):
         return {a["patient_id"] for a in self.appointments
                 if a["booking_id"].replace("-", "").upper() in references or str(a["id"]) in references}
+
+    def appointment_booking_ids(self, cur, references):
+        return [a["booking_id"] for a in self.appointments
+                if a["booking_id"].replace("-", "").upper() in references or str(a["id"]) in references]
 
     def _doctor_rows(self):
         depts = {d["id"]: d for d in self.departments}
@@ -473,7 +478,7 @@ REPO_FUNCTIONS = [
     "departments_active", "doctors_active", "doctor_get", "doctor_shifts", "doctor_booked",
     "appointments_list", "appointment_get", "idempotency_get", "idempotency_put",
     "chat_active", "chat_close", "chat_create", "chat_last_message_id", "chat_messages_after", "chat_hide",
-    "chat_add", "chat_history", "appointment_owners", "device_upsert", "device_revoke",
+    "chat_add", "chat_history", "appointment_owners", "appointment_booking_ids", "device_upsert", "device_revoke",
 ]
 
 

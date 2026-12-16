@@ -1,0 +1,233 @@
+import { useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+
+import type {
+  AppointmentActionsCard,
+  AppointmentListCard,
+  CardAppointment,
+  CardTap,
+  ChatCard,
+  ConfirmBookingCard,
+  DoctorListCard,
+  RecordSummaryCard,
+  SlotPickerCard,
+} from '../../api/types';
+import { StatusBadge } from '../../appointments/StatusBadge';
+import { Chip } from '../../components/SlotPicker';
+import { ActionButton, colors, Detail, ReasonInput, Row } from '../../components/ui';
+import { formatDate } from '../../formatDate';
+import { FileButton } from '../FileButton';
+
+/** Sends an action from this card. `title` is shown as the user's message. */
+type Choose = (type: string, title: string, payload?: CardTap['payload']) => void;
+
+interface CardProps<T> {
+  card: T;
+  disabled: boolean;
+  choose: Choose;
+}
+
+interface CardRendererProps {
+  card: ChatCard;
+  /** The card stays visible, but nothing can be chosen. Files can still be opened. */
+  disabled: boolean;
+  onTap: (tap: CardTap, title: string) => void;
+}
+
+export function CardRenderer({ card, disabled, onTap }: CardRendererProps) {
+  const choose: Choose = (type, title, payload) =>
+    onTap({ type, flow_id: card.flow_id, version: card.version, payload }, title);
+  const shared = { disabled, choose };
+
+  switch (card.type) {
+    case 'doctor_list':
+      return <DoctorList card={card} {...shared} />;
+    case 'slot_picker':
+      return <Slots card={card} {...shared} />;
+    case 'confirm_booking':
+      return <ConfirmBooking card={card} {...shared} />;
+    case 'appointment_list':
+      return <AppointmentList card={card} {...shared} />;
+    case 'appointment_actions':
+      return <AppointmentActions card={card} {...shared} />;
+    case 'file':
+      return <FileButton file={{ type: card.media_type, url: card.url, name: card.name }} />;
+    case 'record_summary':
+      return <RecordSummary card={card} />;
+    default:
+      return null; // a newer server can send types that this version of the app does not know
+  }
+}
+
+const joined = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' · ');
+const when = (date?: string, time?: string) => joined(date && formatDate(date, true), time);
+
+function DoctorList({ card, disabled, choose }: CardProps<DoctorListCard>) {
+  return (
+    <View style={styles.list}>
+      {!!card.department && <Text style={styles.title}>{card.department}</Text>}
+      {card.doctors.map((doctor) => (
+        <Row
+          key={doctor.id}
+          title={doctor.name}
+          subtitle={[
+            joined(doctor.specialization, doctor.qualification),
+            joined(
+              doctor.experience_years != null && `${doctor.experience_years} years`,
+              doctor.consultation_fee != null && `₹${doctor.consultation_fee}`,
+            ),
+            doctor.next_date && `Next free: ${formatDate(doctor.next_date)}`,
+          ]
+            .filter(Boolean)
+            .join('\n')}
+          disabled={disabled}
+          onPress={() => choose('select_doctor', doctor.name, { doctor_id: doctor.id })}
+        />
+      ))}
+    </View>
+  );
+}
+
+function Slots({ card, disabled, choose }: CardProps<SlotPickerCard>) {
+  const date = card.selected_date;
+  return (
+    <View style={styles.card}>
+      <Text style={styles.title}>{card.doctor_name}</Text>
+      <Text style={styles.label}>Choose a date</Text>
+      <View style={styles.chips}>
+        {card.dates.map((day) => (
+          <Chip
+            key={day}
+            label={formatDate(day)}
+            chosen={day === date}
+            disabled={disabled}
+            onPress={() => choose('select_date', formatDate(day), { date: day })}
+          />
+        ))}
+      </View>
+      {date && (
+        <>
+          <Text style={styles.label}>Choose a time</Text>
+          <View style={styles.chips}>
+            {card.slots.map((time) => (
+              <Chip
+                key={time}
+                label={time}
+                chosen={false}
+                disabled={disabled}
+                onPress={() => choose('select_slot', joined(formatDate(date), time), { date, time })}
+              />
+            ))}
+          </View>
+        </>
+      )}
+    </View>
+  );
+}
+
+function ConfirmBooking({ card, disabled, choose }: CardProps<ConfirmBookingCard>) {
+  const [reason, setReason] = useState(card.reason ?? '');
+  return (
+    <View style={styles.card}>
+      <Detail label="Patient" value={card.patient_name} />
+      <Detail label="Doctor" value={[card.doctor_name, card.department].filter(Boolean).join(', ')} />
+      {!!card.old_date && <Detail label="Current time" value={when(card.old_date, card.old_time)} />}
+      <Detail label={card.old_date ? 'New time' : 'Date and time'} value={when(card.date, card.time)} />
+      {card.consultation_fee != null && <Detail label="Consultation fee" value={`₹${card.consultation_fee}`} />}
+      <ReasonInput
+        label={card.mode === 'book' ? 'Reason for the visit' : 'Reason for the change'}
+        value={reason}
+        onChangeText={setReason}
+        editable={!disabled}
+      />
+      <Buttons buttons={card.buttons} disabled={disabled} onPress={(type, title) =>
+        choose(type, title, { reason: reason.trim() || undefined })} />
+    </View>
+  );
+}
+
+function AppointmentList({ card, disabled, choose }: CardProps<AppointmentListCard>) {
+  return (
+    <View style={styles.list}>
+      {card.appointments.map((item) => {
+        const doctor = item.doctor_name ?? item.booking_id;
+        return (
+          <Row
+            key={item.booking_id}
+            title={joined(doctor, when(item.date, item.time))}
+            subtitle={joined(item.department, item.booking_id)}
+            disabled={disabled}
+            onPress={() => choose('select_appointment', joined(doctor, when(item.date, item.time)), { booking_id: item.booking_id })}
+          />
+        );
+      })}
+    </View>
+  );
+}
+
+function AppointmentActions({ card, disabled, choose }: CardProps<AppointmentActionsCard>) {
+  const item: CardAppointment = card.appointment;
+  return (
+    <View style={styles.card}>
+      <StatusBadge status={item.status} />
+      <Detail label="Doctor" value={[item.doctor_name, item.department].filter(Boolean).join(', ')} />
+      <Detail label="Date and time" value={when(item.date, item.time)} />
+      <Detail label="Booking number" value={item.booking_id} />
+      <Buttons
+        buttons={card.buttons}
+        disabled={disabled}
+        onPress={(type, title) => choose(type, title, { booking_id: item.booking_id })}
+      />
+    </View>
+  );
+}
+
+function RecordSummary({ card }: { card: RecordSummaryCard }) {
+  return (
+    <View style={styles.card}>
+      <Text style={styles.title}>{card.title}</Text>
+      {card.items.map((item, index) => (
+        <View key={index}>
+          <Text selectable style={styles.item}>
+            {item.label}
+          </Text>
+          {!!(item.value || item.date) && (
+            <Text selectable style={styles.label}>
+              {joined(item.value, item.date)}
+            </Text>
+          )}
+        </View>
+      ))}
+      {!!card.note && <Text style={styles.label}>{card.note}</Text>}
+    </View>
+  );
+}
+
+interface ButtonsProps {
+  buttons: ConfirmBookingCard['buttons'];
+  disabled: boolean;
+  onPress: (type: string, title: string) => void;
+}
+
+/** The first button is the main one. */
+function Buttons({ buttons, disabled, onPress }: ButtonsProps) {
+  return buttons.map(({ type, title }, index) => (
+    <ActionButton key={type} title={title} secondary={index > 0} disabled={disabled} onPress={() => onPress(type, title)} />
+  ));
+}
+
+const styles = StyleSheet.create({
+  list: { gap: 8 },
+  card: {
+    gap: 10,
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+  },
+  title: { color: colors.text, fontSize: 16, fontWeight: '700' },
+  label: { color: colors.muted },
+  item: { color: colors.text, fontSize: 15, fontWeight: '600' },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+});

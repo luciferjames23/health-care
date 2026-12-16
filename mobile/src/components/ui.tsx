@@ -46,14 +46,23 @@ export function ActionButton({
   );
 }
 
+interface RowProps {
+  title: string;
+  subtitle?: string;
+  onPress: () => void;
+  disabled?: boolean;
+}
+
 /** A tappable card in a list. */
-export function Row({ title, subtitle, onPress }: { title: string; subtitle?: string; onPress: () => void }) {
+export function Row({ title, subtitle, onPress, disabled = false }: RowProps) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={title}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.row, pressed && styles.dimmed]}
+      style={({ pressed }) => [styles.row, (pressed || disabled) && styles.dimmed]}
     >
       <View style={styles.rowText}>
         <Text style={styles.rowTitle}>{title}</Text>

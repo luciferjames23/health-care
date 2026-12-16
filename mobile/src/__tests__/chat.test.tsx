@@ -1,0 +1,459 @@
+import { act, fireEvent, screen } from '@testing-library/react-native';
+import { AxiosError, type AxiosAdapter, type AxiosResponse } from 'axios';
+import { router } from 'expo-router';
+import { renderRouter } from 'expo-router/testing-library';
+
+import { api } from '../api/client';
+import { deleteChatFiles } from '../chat/openFile';
+import { getChatLanguage, saveChatLanguage } from '../storage/chatLanguage';
+import { clearSelectedPatientId } from '../storage/selectedPatient';
+import { saveTokens } from '../storage/tokens';
+import { routes } from '../testUtils/routes';
+
+jest.mock('../config', () => ({ API_BASE_URL: 'https://api.test' }));
+jest.mock('@expo/vector-icons/Ionicons', () => 'Icon');
+jest.mock('expo-crypto', () => ({ randomUUID: () => 'uuid-12345' }));
+jest.mock('expo-secure-store', () => {
+  const store = new Map<string, string>();
+  return {
+    getItemAsync: async (key: string) => store.get(key) ?? null,
+    setItemAsync: async (key: string, value: string) => void store.set(key, value),
+    deleteItemAsync: async (key: string) => void store.delete(key),
+  };
+});
+
+const mockFiles = { written: [] as unknown[], previewed: [] as unknown[], deleted: 0, exists: false };
+jest.mock('expo-file-system', () => ({
+  Paths: { cache: 'cache' },
+  Directory: class {
+    get exists() {
+      return mockFiles.exists;
+    }
+    create() {
+      mockFiles.exists = true;
+    }
+    delete() {
+      mockFiles.exists = false;
+      mockFiles.deleted += 1;
+    }
+  },
+  File: class {
+    static async preview(file: { name: string }, options: unknown) {
+      mockFiles.previewed.push([file.name, options]);
+    }
+    name: string;
+    constructor(...parts: string[]) {
+      this.name = parts[1];
+    }
+    write(content: Uint8Array) {
+      mockFiles.written.push([this.name, content.length]);
+    }
+  },
+}));
+
+type Request = Parameters<AxiosAdapter>[0];
+type Answer = (config: Request) => Promise<AxiosResponse>;
+
+function reply(config: Request, status: number, data: unknown): AxiosResponse {
+  const response = { config, status, data, statusText: '', headers: {} } as AxiosResponse;
+  if (status >= 400) throw new AxiosError('failed', undefined, config, null, response);
+  return response;
+}
+const fail =
+  (status: number, error_code: string, message = 'server text'): Answer =>
+  async (config) =>
+    reply(config, status, { error_code, message });
+const offline: Answer = async (config) => {
+  throw new AxiosError('failed', AxiosError.ERR_NETWORK, config);
+};
+const answer =
+  (text: string, quick_replies: { id: string; title: string }[] = [], more: object = {}): Answer =>
+  async (config) =>
+    reply(config, 200, { reply: { text, quick_replies, attachments: [], ...more }, intent: 'GREETING' });
+
+const PATIENTS = [
+  { id: 1, name: 'Owner', relationship: 'SELF', is_self: true },
+  { id: 2, name: 'Child', relationship: 'SON', is_self: false },
+];
+const CHIPS = [
+  { id: 'btn_a', title: 'Timings' },
+  { id: 'btn_b', title: 'Location' },
+];
+const HISTORY: Record<string, unknown[]> = {
+  '1': [
+    { id: 1, role: 'user', text: 'Old question', created_at: '2026-12-15T09:05:00.123456' },
+    { id: 2, role: 'assistant', text: 'Old answer', created_at: '2026-12-15T09:06:00.123456' },
+  ],
+  '2': [{ id: 3, role: 'assistant', text: 'Answer for child', created_at: null }],
+};
+
+/** Answers to the next messages, in order. */
+let answers: Answer[];
+let historyAnswers: Answer[];
+let sent: unknown[];
+let histories: string[];
+let fileAnswers: Answer[];
+
+const server: Answer = async (config) => {
+  const url = config.url ?? '';
+  if (url === '/patients') return reply(config, 200, { primary_patient_id: 1, patients: PATIENTS });
+  if (url === '/chat/messages') {
+    sent.push(JSON.parse(config.data));
+    return (answers.shift() ?? answer('Default answer'))(config);
+  }
+  if (url === '/chat/files/link') return (fileAnswers.shift() ?? offline)(config);
+  if (url === '/doctors/7') return reply(config, 200, { id: 7, name: 'Dr. Test', department: 'Cardiology', department_id: 3 });
+  if (url === '/departments') return reply(config, 200, [{ id: 3, name: 'Cardiology' }]);
+  const patient = /^\/chat\/history\?patient_id=(\d+)&limit=50$/.exec(url)?.[1];
+  if (patient) {
+    histories.push(patient);
+    return (historyAnswers.shift() ?? (async (c: Request) => reply(c, 200, HISTORY[patient])))(config);
+  }
+  return reply(config, 404, { error_code: 'NOT_FOUND', message: url });
+};
+
+// renderRouter switches Jest to fake timers.
+const settle = () => act(async () => void (await jest.advanceTimersByTimeAsync(1000)));
+async function press(element: Parameters<typeof fireEvent.press>[0]) {
+  await fireEvent.press(element);
+  await settle();
+}
+const button = (name: string) => screen.getByRole('button', { name });
+const tap = (name: string) => press(button(name));
+const input = () => screen.getByLabelText('Message');
+const type = (text: string) => fireEvent.changeText(input(), text);
+async function send(text: string) {
+  await type(text);
+  await tap('Send');
+}
+async function switchTo(name: string) {
+  await press(screen.getAllByRole('button', { name: 'Change patient' })[0]);
+  await press(screen.getByRole('radio', { name }));
+}
+/** An answer that waits until `finish` is called. */
+function delayed(result: Answer) {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const waiting: Answer = async (config) => {
+    await gate;
+    return result(config);
+  };
+  const finish = async () => {
+    release();
+    await settle();
+  };
+  return { waiting, finish };
+}
+
+async function open() {
+  await renderRouter(routes, { initialUrl: '/chat' });
+  await settle();
+}
+
+beforeEach(async () => {
+  answers = [];
+  historyAnswers = [];
+  sent = [];
+  histories = [];
+  fileAnswers = [];
+  Object.assign(mockFiles, { written: [], previewed: [], deleted: 0, exists: false });
+  api.defaults.adapter = server;
+  await clearSelectedPatientId();
+  await saveChatLanguage('en');
+  await saveTokens({ access_token: 'test', refresh_token: 'test' });
+});
+
+test('loads the history, oldest first, with times', async () => {
+  await open();
+  expect(histories).toEqual(['1']);
+  expect(screen.getAllByText(/^Old/).map((node) => node.props.children)).toEqual(['Old question', 'Old answer']);
+  expect(screen.getByText('09:05')).toBeTruthy();
+  expect(screen.getByText('09:06')).toBeTruthy();
+});
+
+test('a history that fails to load can be loaded again', async () => {
+  historyAnswers = [offline];
+  await open();
+  expect(screen.getByText('No connection, try again')).toBeTruthy();
+  await tap('Try again');
+  expect(screen.getByText('Old answer')).toBeTruthy();
+  expect(screen.queryByText('No connection, try again')).toBeNull();
+});
+
+test('sends text once, shows it as pending with "typing...", then the reply', async () => {
+  const { waiting, finish } = delayed(answer('Hello there'));
+  answers = [waiting];
+  await open();
+  await type('  Hi  ');
+  const sendButton = button('Send');
+  await act(async () => {
+    // Two taps before the screen can update.
+    void fireEvent.press(sendButton);
+    void fireEvent.press(sendButton);
+  });
+  await settle();
+
+  expect(screen.getByText('Hi')).toBeTruthy();
+  expect(screen.getByText('Sending...')).toBeTruthy();
+  expect(screen.getByText('typing...')).toBeTruthy();
+  expect(button('Send')).toBeDisabled();
+  expect(input().props.value).toBe('');
+
+  await finish();
+  expect(screen.getByText('Hello there')).toBeTruthy();
+  expect(screen.queryByText('typing...')).toBeNull();
+  expect(screen.queryByText('Sending...')).toBeNull();
+  expect(button('Send')).toBeEnabled();
+  expect(sent).toEqual([{ patient_id: 1, text: 'Hi', language: 'en' }]);
+});
+
+test('a quick reply sends its id, shows its title, and the chips disappear', async () => {
+  answers = [answer('Choose one', CHIPS), answer('Open 9 to 5')];
+  await open();
+  await send('Hi');
+  expect(button('Location')).toBeTruthy();
+  await tap('Timings');
+
+  expect(sent[1]).toEqual({ patient_id: 1, quick_reply_id: 'btn_a', language: 'en' });
+  expect(screen.getByText('Timings')).toBeTruthy();
+  expect(screen.getByText('Open 9 to 5')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Timings' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Location' })).toBeNull();
+});
+
+test('CHAT_FAILED keeps the message with a Retry that sends it again', async () => {
+  answers = [fail(502, 'CHAT_FAILED'), answer('Now it works')];
+  await open();
+  await send('Hi');
+  expect(screen.getByText('The assistant is unavailable, try again')).toBeTruthy();
+  await tap('Retry');
+
+  expect(sent).toEqual([sent[0], sent[0]]);
+  expect(screen.getAllByText('Hi')).toHaveLength(1);
+  expect(screen.getByText('Now it works')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+});
+
+test('Retry of a failed quick reply sends its id again', async () => {
+  answers = [answer('Choose one', CHIPS), fail(502, 'CHAT_FAILED')];
+  await open();
+  await send('Hi');
+  await tap('Timings');
+  await tap('Retry');
+  expect(sent[2]).toEqual({ patient_id: 1, quick_reply_id: 'btn_a', language: 'en' });
+});
+
+test('CHAT_FAILED with 409 shows the reason from the server', async () => {
+  answers = [fail(409, 'CHAT_FAILED', 'Please wait for the previous answer.')];
+  await open();
+  await send('Hi');
+  expect(screen.getByText('Please wait for the previous answer.')).toBeTruthy();
+});
+
+test('without a connection the typed text goes back to the box', async () => {
+  answers = [offline];
+  await open();
+  await send('Hi');
+  expect(screen.getByText('No connection, try again')).toBeTruthy();
+  expect(input().props.value).toBe('Hi');
+  expect(screen.queryByText('Hi')).toBeNull();
+  await tap('Send');
+  expect(screen.getByText('Default answer')).toBeTruthy();
+  expect(screen.queryByText('No connection, try again')).toBeNull();
+});
+
+test('without a connection, text typed meanwhile is not overwritten', async () => {
+  const { waiting, finish } = delayed(offline);
+  answers = [waiting];
+  await open();
+  await send('First');
+  await type('Second');
+  await finish();
+  expect(input().props.value).toBe('Second');
+  expect(screen.getByText('First')).toBeTruthy();
+  expect(button('Retry')).toBeEnabled();
+});
+
+test('without a connection the quick replies come back', async () => {
+  answers = [answer('Choose one', CHIPS), offline];
+  await open();
+  await send('Hi');
+  await tap('Timings');
+  expect(screen.getByText('No connection, try again')).toBeTruthy();
+  expect(button('Timings')).toBeTruthy();
+});
+
+test('RATE_LIMITED shows the wait', async () => {
+  answers = [fail(429, 'RATE_LIMITED', 'Please wait 24 seconds'), fail(429, 'RATE_LIMITED')];
+  await open();
+  await send('Hi');
+  expect(screen.getByText('Please wait 24 seconds, then try again.')).toBeTruthy();
+  await tap('Retry');
+  expect(screen.getByText('Too many messages. Please wait a few minutes, then try again.')).toBeTruthy();
+});
+
+test('the chosen language is stored and sent', async () => {
+  await open();
+  await tap('Chat language: English');
+  await press(screen.getByRole('radio', { name: 'தமிழ்' }));
+  await send('Hi');
+  expect(sent).toEqual([{ patient_id: 1, text: 'Hi', language: 'ta' }]);
+  expect(await getChatLanguage()).toBe('ta');
+});
+
+test('the stored language is used after a restart', async () => {
+  await saveChatLanguage('hi');
+  await open();
+  await send('Hi');
+  expect(sent).toEqual([{ patient_id: 1, text: 'Hi', language: 'hi' }]);
+});
+
+test('switching patient shows only their history, also when an answer arrives late', async () => {
+  const { waiting, finish } = delayed(answer('Late answer for owner', CHIPS));
+  answers = [waiting];
+  await open();
+  await send('Question of owner');
+  await type('Unsent draft');
+  await switchTo('Child');
+  await finish();
+
+  expect(histories).toEqual(['1', '2']);
+  expect(screen.getByText('Answer for child')).toBeTruthy();
+  for (const text of ['Old answer', 'Question of owner', 'Late answer for owner', 'Timings']) {
+    expect(screen.queryByText(text)).toBeNull();
+  }
+  expect(input().props.value).toBe('');
+
+  await send('Question of child');
+  expect(sent[1]).toEqual({ patient_id: 2, text: 'Question of child', language: 'en' });
+
+  await switchTo('Owner');
+  expect(histories).toEqual(['1', '2', '1']);
+  expect(screen.getByText('Old answer')).toBeTruthy();
+  expect(screen.queryByText('Question of child')).toBeNull();
+});
+
+test('the booking button opens the chosen doctor, with the Book tab below it', async () => {
+  answers = [answer('Dr. Test', [], { action: { type: 'open_booking', title: 'Choose date and time', doctor_id: 7 } })];
+  await open();
+  await send('Test');
+  await tap('Choose date and time');
+  expect(screen).toHavePathname('/book/doctor/7');
+  await act(async () => router.back());
+  await settle();
+  expect(screen).toHavePathname('/book');
+});
+
+test('the booking button without a doctor opens the Book tab', async () => {
+  answers = [answer('Book', [], { action: { type: 'open_booking', title: 'Open Book' } })];
+  await open();
+  await send('book appointment');
+  await tap('Open Book');
+  expect(screen).toHavePathname('/book');
+});
+
+test('the reschedule button opens the appointment, and goes away with the next message', async () => {
+  const action = { type: 'open_reschedule', title: 'Reschedule', booking_id: 'APT1' };
+  answers = [answer('One', [], { action }), answer('Two'), answer('Three', [], { action })];
+  await open();
+  await send('a');
+  await send('b');
+  expect(screen.queryByRole('button', { name: 'Reschedule' })).toBeNull();
+  await send('c');
+  await tap('Reschedule');
+  expect(screen).toHavePathname('/appointments/reschedule/APT1');
+  await act(async () => router.back());
+  await settle();
+  expect(screen).toHavePathname('/appointments');
+});
+
+const FILE = { type: 'application/pdf', name: 'Summary.pdf', url: '/chat/files/link' };
+
+test('a file is downloaded with the session and shown, and can be deleted', async () => {
+  answers = [answer('Here', [], { attachments: [FILE] })];
+  fileAnswers = [
+    async (config) => {
+      expect(config.headers.get('Authorization')).toBe('Bearer test');
+      return reply(config, 200, new ArrayBuffer(3));
+    },
+  ];
+  await open();
+  await send('my file');
+  await tap('Open Summary.pdf');
+  expect(mockFiles.written).toEqual([['Summary.pdf', 3]]);
+  expect(mockFiles.previewed).toEqual([['Summary.pdf', { mimeType: 'application/pdf', title: 'Summary.pdf' }]]);
+  deleteChatFiles();
+  expect(mockFiles.exists).toBe(false);
+});
+
+test('an expired file link says so', async () => {
+  answers = [answer('Here', [], { attachments: [FILE] })];
+  fileAnswers = [fail(404, 'NOT_FOUND')];
+  await open();
+  await send('my file');
+  await tap('Open Summary.pdf');
+  expect(screen.getByText('This file link has expired. Please ask for the file again.')).toBeTruthy();
+  expect(mockFiles.previewed).toEqual([]);
+});
+
+const FLOW = { flow_id: 5, version: 2 };
+const cards = (...list: object[]): Answer => answer('Choose', [], { cards: list });
+const APPOINTMENT = { booking_id: 'APT1', doctor_name: 'Dr. Test', date: '2026-12-18', time: '09:00', status: 'CONFIRMED' };
+const action = (type: string, payload: object) => ({ patient_id: 1, language: 'en', action: { type, ...FLOW, payload } });
+
+test.each([
+  ['doctor', { type: 'doctor_list', doctors: [{ id: 7, name: 'Dr. Test', next_date: '2026-12-18' }] }, 'Dr. Test', action('select_doctor', { doctor_id: 7 })],
+  ['date', { type: 'slot_picker', mode: 'book', doctor_id: 7, doctor_name: 'Dr. Test', dates: ['2026-12-18'], slots: [] }, 'Fri 18 Dec', action('select_date', { date: '2026-12-18' })],
+  ['time', { type: 'slot_picker', mode: 'book', doctor_id: 7, doctor_name: 'Dr. Test', dates: ['2026-12-18'], selected_date: '2026-12-18', slots: ['09:00'] }, '09:00', action('select_slot', { date: '2026-12-18', time: '09:00' })],
+  ['appointment', { type: 'appointment_list', appointments: [APPOINTMENT] }, 'Dr. Test · Fri 18 Dec 2026 · 09:00', action('select_appointment', { booking_id: 'APT1' })],
+  ['appointment button', { type: 'appointment_actions', appointment: APPOINTMENT, buttons: [{ type: 'cancel', title: 'Cancel it' }] }, 'Cancel it', action('cancel', { booking_id: 'APT1' })],
+])('a tap on a card sends the chosen %s as an action', async (_name, card, label, expected) => {
+  answers = [cards({ ...FLOW, ...card })];
+  await open();
+  await send('a');
+  await tap(label);
+  expect(sent[1]).toEqual(expected);
+  // The card stays, but only the newest one can be used.
+  expect(button(label)).toBeDisabled();
+});
+
+test('the confirm card shows the details and sends the reason', async () => {
+  const buttons = [{ type: 'confirm', title: 'Confirm' }, { type: 'change_slot', title: 'Change time' }];
+  answers = [
+    cards({ ...FLOW, type: 'confirm_booking', mode: 'book', patient_name: 'Owner', doctor_name: 'Dr. Test', date: '2026-12-18', time: '09:00', buttons }),
+  ];
+  await open();
+  await send('a');
+  expect(screen.getByText('Fri 18 Dec 2026 · 09:00')).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText('Reason for the visit'), ' Fever ');
+  await tap('Confirm');
+  expect(sent[1]).toEqual(action('confirm', { reason: 'Fever' }));
+});
+
+test('file and record cards are shown, unknown cards are left out', async () => {
+  answers = [
+    cards(
+      { type: 'file', kind: 'discharge', name: 'Summary.pdf', media_type: 'application/pdf', url: '/chat/files/link' },
+      { type: 'record_summary', section: 'diagnoses', title: 'Diagnoses', items: [{ label: 'Item A', value: 'Primary' }] },
+      { type: 'from_the_future' },
+    ),
+  ];
+  fileAnswers = [async (config) => reply(config, 200, new ArrayBuffer(3))];
+  await open();
+  await send('a');
+  expect(screen.getByText('Item A')).toBeTruthy();
+  await tap('Open Summary.pdf');
+  expect(mockFiles.written).toEqual([['Summary.pdf', 3]]);
+});
+
+test('without a connection a tap can be repeated on the card, and the typed text stays', async () => {
+  answers = [cards({ ...FLOW, type: 'doctor_list', doctors: [{ id: 7, name: 'Dr. Test' }] }), offline];
+  await open();
+  await send('a');
+  await type('My draft');
+  await tap('Dr. Test');
+  expect(button('Dr. Test')).toBeEnabled();
+  expect(input().props.value).toBe('My draft');
+  await tap('Dr. Test');
+  expect(sent[2]).toEqual(sent[1]);
+});

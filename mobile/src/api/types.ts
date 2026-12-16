@@ -136,13 +136,129 @@ export interface AppointmentReschedule {
 // Chat
 export type ChatLanguage = 'en' | 'ta' | 'hi' | 'te' | 'ml' | 'kn' | 'ur';
 
-/** Needs text or quick_reply_id. */
+/** Needs text, quick_reply_id or action. An action is sent on its own. */
 export interface ChatMessageRequest {
   patient_id: number;
   text?: string | null;
   quick_reply_id?: string | null;
+  action?: CardTap;
   language?: ChatLanguage;
 }
+
+/** A tap on a card. flow_id and version are those of the card. */
+export interface CardTap {
+  type: string;
+  flow_id?: number;
+  version?: number;
+  payload?: {
+    department_id?: number;
+    doctor_id?: number;
+    date?: string;
+    time?: string;
+    booking_id?: string;
+    reason?: string;
+  };
+}
+
+interface CardBase {
+  flow_id?: number;
+  version?: number;
+}
+
+/** `type` is the action that a tap on the button sends. */
+export interface CardButton {
+  type: string;
+  title: string;
+}
+
+export interface DoctorListCard extends CardBase {
+  type: 'doctor_list';
+  department_id?: number;
+  department?: string;
+  doctors: {
+    id: number;
+    name: string;
+    specialization?: string;
+    qualification?: string;
+    experience_years?: number;
+    consultation_fee?: number;
+    next_date?: string;
+  }[];
+}
+
+export interface SlotPickerCard extends CardBase {
+  type: 'slot_picker';
+  mode: 'book' | 'reschedule';
+  doctor_id: number;
+  doctor_name: string;
+  booking_id?: string;
+  dates: string[];
+  selected_date?: string;
+  slots: string[];
+}
+
+export interface ConfirmBookingCard extends CardBase {
+  type: 'confirm_booking';
+  mode: 'book' | 'reschedule';
+  patient_name: string;
+  doctor_name: string;
+  department?: string;
+  date: string;
+  time: string;
+  old_date?: string;
+  old_time?: string;
+  reason?: string;
+  consultation_fee?: number;
+  buttons: CardButton[];
+}
+
+export interface CardAppointment {
+  booking_id: string;
+  doctor_name?: string;
+  department?: string;
+  date?: string;
+  time?: string;
+  status?: string;
+}
+
+export interface AppointmentListCard extends CardBase {
+  type: 'appointment_list';
+  appointments: CardAppointment[];
+}
+
+export interface AppointmentActionsCard extends CardBase {
+  type: 'appointment_actions';
+  appointment: CardAppointment;
+  buttons: CardButton[];
+}
+
+export interface FileCard extends CardBase {
+  type: 'file';
+  kind: string;
+  name: string;
+  media_type: string;
+  /** Like ChatAttachment.url. */
+  url: string;
+  expires_at?: string;
+  date?: string;
+}
+
+export interface RecordSummaryCard extends CardBase {
+  type: 'record_summary';
+  section: string;
+  title: string;
+  items: { label: string; value?: string; date?: string }[];
+  note?: string;
+}
+
+export type ChatCard =
+  | DoctorListCard
+  | SlotPickerCard
+  | ConfirmBookingCard
+  | AppointmentListCard
+  | AppointmentActionsCard
+  | FileCard
+  | RecordSummaryCard;
 
 export interface QuickReply {
   id: string;
@@ -150,16 +266,28 @@ export interface QuickReply {
 }
 
 export interface ChatAttachment {
+  /** Media type, e.g. application/pdf. */
   type: string;
+  /** Relative to the API base URL. Valid for 15 minutes. */
   url: string;
   name: string;
+}
+
+/** A button that opens a screen of the app. */
+export interface ChatAction {
+  type: 'open_booking' | 'open_reschedule';
+  title: string;
+  doctor_id?: number;
+  booking_id?: string;
 }
 
 export interface ChatReply {
   reply: {
     text: string;
     quick_replies: QuickReply[];
+    cards?: ChatCard[];
     attachments: ChatAttachment[];
+    action?: ChatAction;
   };
   intent: string;
 }

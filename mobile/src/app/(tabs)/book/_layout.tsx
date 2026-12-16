@@ -3,6 +3,9 @@ import { Stack } from 'expo-router';
 import { PatientSwitcher } from '../../../components/PatientSwitcher';
 import { colors } from '../../../components/ui';
 
+// So that a screen opened from another tab has the first screen below it.
+export const unstable_settings = { anchor: 'index' };
+
 export default function BookLayout() {
   return (
     <Stack

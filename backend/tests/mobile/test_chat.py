@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from mobile_api.services import chat_adapter, token_service
+from mobile_api.services import chat_adapter, chat_files, chat_texts, token_service
 
 PHONE, STRANGER = "+919810009201", "+919810009999"
 BASE = "/api/mobile/v1/chat"
@@ -70,6 +70,12 @@ def agent(fake_db, states, monkeypatch):
     fake_db.add_patient(2, PHONE, first_name="Kavya", is_dependent=True, guardian_patient_id=1)
     fake_db.add_patient(3, "+919800000003", first_name="Arun", is_dependent=True, guardian_patient_id=1)
     fake_db.add_patient(50, STRANGER, first_name="Stranger")
+    fake_db.add_department(1, "General Medicine")
+    fake_db.add_department(2, "Cardiology")
+    fake_db.add_doctor(10, "Dr. Asha Rao", 1)
+    fake_db.add_doctor(11, "Dr. K Moorthy", 1)
+    fake_db.add_doctor(12, "Dr. Sanjay Rao", 2)
+    fake_db.add_doctor(13, "Dr. Gone Away", 2, status="INACTIVE")
     fake = FakeAgent(fake_db, states)
     monkeypatch.setattr(chat_adapter, "_agent", lambda: fake)
     return fake
@@ -82,6 +88,7 @@ def chat(client, agent):
     def send(text=None, **body):
         return client.post(f"{BASE}/messages", headers=headers,
                            json={"patient_id": 1, **({"text": text} if text is not None else {}), **body})
+    send.headers = headers
     send.history = lambda **params: client.get(f"{BASE}/history", headers=headers, params={"patient_id": 1, **params})
     return send
 
@@ -108,7 +115,7 @@ def test_message_reaches_the_agent_and_is_converted(chat, agent, fake_db):
                                               {"id": "btn_visiting_hours", "title": "Visiting hours"}]}]
     r = chat("visiting hours", language="ta")
     assert r.status_code == 200, r.text
-    assert r.json() == {"reply": {"text": "Choose one", "attachments": [],
+    assert r.json() == {"reply": {"text": "Choose one", "attachments": [], "cards": [],
                                   "quick_replies": [{"id": "btn_map", "title": "Map"},
                                                     {"id": "btn_visiting_hours", "title": "Visiting hours"}]},
                         "intent": "HOSPITAL_INFORMATION"}
@@ -160,7 +167,10 @@ def test_family_member_with_another_phone_is_refused(chat, agent):
 
 
 @pytest.mark.parametrize("body", [{}, {"text": "  "}, {"text": "x" * 1001}, {"text": "hi", "language": "fr"},
-                                  {"quick_reply_id": "a b"}])
+                                  {"quick_reply_id": "a b"}, {"action": {"type": "Select"}},
+                                  {"text": "hi", "action": {"type": "select_doctor"}},
+                                  {"action": {"type": "select_doctor", "payload": {"doctor_id": 0}}},
+                                  {"action": {"type": "select_doctor", "payload": {"patient_id": 50}}}])
 def test_bad_input(chat, agent, body):
     assert_error(chat(**body), 422, "VALIDATION_ERROR")
     assert agent.calls == []
@@ -247,7 +257,8 @@ def test_symptom_advice_is_kept_with_a_pointer_to_the_booking_screen(chat, agent
                       "interactive_buttons": [{"id": "btn_doc_10", "title": "Dr. Asha"}]}]
     body = chat("I have fever since 2 days").json()
     assert body["reply"]["text"].startswith("Please see General Medicine.\n\nTo book an appointment")
-    assert body["reply"]["quick_replies"] == []
+    assert body["reply"]["quick_replies"] == [{"id": "btn_doc_10", "title": "Dr. Asha"}]
+    assert body["reply"]["action"] == {"type": "open_booking", "title": "Open Book"}
 
 
 def test_answer_about_another_family_member_is_dropped(chat, agent, states):
@@ -314,7 +325,7 @@ def test_own_booking_and_dates_are_allowed(chat, agent, fake_db):
     assert chat("reschedule APT11111 to 2026-12-29").status_code == 200
     assert chat("cancel APT00000").status_code == 200
     assert chat("my appointments in 2026").status_code == 200
-    assert len(agent.calls) == 3
+    assert len(agent.calls) == 2  # rescheduling goes to the app's screen
 
 
 # ── errors, files, history ──
@@ -333,7 +344,7 @@ def test_files_are_not_attached(chat, agent):
                       "media_document": {"path": "C:/secret/summary.pdf", "filename": "summary.pdf"}}]
     r = chat("DS-12")
     assert r.json()["reply"]["attachments"] == []
-    assert chat_adapter.FILES_NOTE in r.json()["reply"]["text"] and "C:/secret" not in r.text
+    assert chat_texts.FILES in r.json()["reply"]["text"] and "C:/secret" not in r.text
 
 
 def test_history_order_limit_and_scope(chat, fake_db):
@@ -350,3 +361,303 @@ def test_whatsapp_does_not_pick_up_app_conversations():
     source = (Path(__file__).parents[2] / "api" / "whatsapp_routes.py").read_text(encoding="utf-8")
     body = source.split("def get_or_create_whatsapp_session")[1].split("\ndef ")[0]
     assert "COALESCE(channel, '') <> 'MOBILE_APP'" in body
+
+
+# ── choosing a doctor ──
+
+DOCTORS = {"response": "For *fever*, see *General Medicine*.\nWhich doctor would you like to consult?",
+           "intent": "BOOK_APPOINTMENT", "interactive_buttons": [{"id": "btn_doc_10", "title": "Dr. Asha Rao"}]}
+
+
+def action(response):
+    return response.json()["reply"].get("action")
+
+
+@pytest.mark.parametrize("body", [{"text": "Moorthy"}, {"text": "dr moorthy please"}, {"text": "K. Moorthy"},
+                                  {"quick_reply_id": "btn_doc_11"}])
+def test_doctor_chosen_after_symptoms_opens_the_booking_screen(chat, agent, body):
+    agent.answers = [DOCTORS]
+    chat("I have fever")
+    r = chat(**body)
+    assert action(r) == {"type": "open_booking", "title": "Choose date and time", "doctor_id": 11}
+    assert "Dr. K Moorthy" in r.json()["reply"]["text"]
+    assert len(agent.calls) == 1
+
+
+def test_another_doctor_can_be_chosen_afterwards(chat, agent):
+    agent.answers = [DOCTORS]
+    chat("I have fever")
+    chat("Moorthy")
+    assert action(chat("Asha"))["doctor_id"] == 10
+
+
+def test_doctor_name_after_the_booking_handover(chat, agent):
+    chat("book appointment")
+    assert action(chat("Moorthy"))["doctor_id"] == 11
+    assert agent.calls == []
+
+
+def test_two_doctors_with_the_same_name(chat, agent):
+    chat("book appointment")
+    r = chat("Rao")
+    assert action(r) is None
+    assert [q["id"] for q in r.json()["reply"]["quick_replies"]] == ["btn_doc_10", "btn_doc_12"]
+    assert action(chat(quick_reply_id="btn_doc_12"))["doctor_id"] == 12
+    assert seen(chat)[-2] == ("user", "Dr. Sanjay Rao")
+
+
+def test_booking_text_with_a_doctor(chat, agent):
+    assert action(chat("book dr moorthy tomorrow 10am"))["doctor_id"] == 11
+    assert action(chat("book for my son"))  == {"type": "open_booking", "title": "Open Book"}
+
+
+@pytest.mark.parametrize("text", ["Dr. Moorthy timings", "not Moorthy", "yes", "Gone", "hospital timings"])
+def test_other_answers_go_to_the_agent_with_its_state(chat, agent, text):
+    agent.answers = [DOCTORS]
+    agent.on_call = lambda state: state.update(conversation_state="DOCTOR_SELECTION_REQUIRED")
+    chat("I have fever")
+    chat(text)
+    assert agent.calls[1]["text"] == text
+    assert agent.calls[1]["state"]["conversation_state"] == "DOCTOR_SELECTION_REQUIRED"
+
+
+def test_a_bare_name_is_a_doctor_only_after_the_question(chat, agent):
+    chat("Moorthy")
+    assert len(agent.calls) == 1
+    agent.answers = [DOCTORS]
+    chat("I have fever")
+    chat("hospital timings")
+    chat("Moorthy")
+    assert len(agent.calls) == 4
+
+
+def test_a_booking_waiting_for_confirmation_is_forgotten(chat, agent, states):
+    agent.answers = [DOCTORS]
+    agent.on_call = lambda state: state.update(confirmation_pending=True)
+    chat("I have fever")
+    assert "confirmation_pending" not in states.saved[agent.calls[0]["code"]]
+
+
+def test_inactive_doctor(chat, agent):
+    assert action(chat(quick_reply_id="btn_doc_13")) == {"type": "open_booking", "title": "Open Book"}
+
+
+# ── rescheduling ──
+
+@pytest.mark.parametrize("body", [{"text": "reschedule APT-11111"}, {"quick_reply_id": "btn_reschedule_existing_77"}])
+def test_reschedule_opens_the_screen(chat, agent, fake_db, body):
+    fake_db.book(10, date(2099, 12, 22), "09:00", patient_id=1, booking_id="APT11111")["id"] = 77
+    assert action(chat(**body)) == {"type": "open_reschedule", "title": "Reschedule", "booking_id": "APT11111"}
+    assert agent.calls == []
+
+
+def test_cancelled_appointment_cannot_be_rescheduled(chat, agent, fake_db):
+    fake_db.book(10, date(2099, 12, 22), "09:00", patient_id=1, booking_id="APT11111", status="CANCELLED")
+    r = chat("reschedule APT11111")
+    assert action(r) is None and "can no longer" in r.json()["reply"]["text"]
+
+
+def test_reschedule_without_an_appointment_lists_them(chat, agent):
+    chat("reschedule my appointment")
+    assert agent.calls[0]["button"] == "btn_reschedule_appt"
+
+
+# ── escalation, formatting, languages ──
+
+def test_conversation_continues_after_escalation(chat, agent, fake_db):
+    agent.answers = [{"response": "Staff will call", "intent": "HUMAN_ESCALATION"}]
+    chat("talk to staff")
+    fake_db.conversations[0]["status"] = "ESCALATED"
+    chat("thanks")
+    assert agent.calls[0]["code"] == agent.calls[1]["code"] and len(fake_db.conversations) == 1
+
+
+def test_whatsapp_formatting_is_removed_from_answers_only(chat, agent, fake_db):
+    agent.answers = [{"response": "*Bill* (`P1`) _due_ 2 * 3 for this WhatsApp number", "intent": "BILLING"}]
+    assert chat("is *this* ok").json()["reply"]["text"] == "Bill (P1) due 2 * 3 for this phone number"
+    assert seen(chat) == [("user", "is *this* ok"), ("assistant", "Bill (P1) due 2 * 3 for this phone number")]
+    assert "*Bill*" in str(fake_db.messages)  # staff see what the agent wrote
+
+
+def test_chips(chat, agent):
+    agent.answers = [{"response": "Menu", "intent": "GREETING", "interactive_buttons": [
+        {"id": "btn_hosp_info", "title": "Main Menu"}, {"id": "btn_talk_ai", "title": "Talk to AI"},
+        {"id": "btn_voice_feedback", "title": "Voice Feedback"}, {"id": "btn_my_appts", "title": "My Appointments"}]}]
+    replies = chat("hi", language="ta").json()["reply"]["quick_replies"]
+    assert [q["id"] for q in replies] == ["btn_main_menu", "btn_my_appts"]
+    assert not any(q["title"].isascii() for q in replies)
+
+
+def test_fixed_texts_are_translated_and_saved_as_seen(chat, agent):
+    agent.answers = [{"response": "🏥 *Find a Doctor*\n\nPlease select a department:\nDate: 1 Jan", "intent": "FIND_DOCTOR"}]
+    text = chat("find", language="hi").json()["reply"]["text"]
+    assert "कृपया एक विभाग चुनें:" in text and "तारीख: 1 Jan" in text
+    assert seen(chat)[-1] == ("assistant", text)
+
+
+def test_emergency_keeps_the_english_text_and_numbers(chat, agent):
+    agent.answers = [EMERGENCY]
+    text = chat("I can't breathe", language="ta").json()["reply"]["text"]
+    assert text.endswith(EMERGENCY["response"]) and len(text) > len(EMERGENCY["response"]) + 20
+
+
+@pytest.mark.parametrize("language", chat_texts._CODES)
+def test_every_app_text_is_complete_in_every_language(language):
+    for english in chat_texts._APP:
+        text = chat_texts.app_text(english, language, name="NAME")
+        assert text != english and ("NAME" in text) == ("{name}" in english)
+
+
+# ── files ──
+
+class FakeFiles:
+    def __init__(self, folder):
+        self.folder, self.approved, self.asked = folder, True, []
+
+    def get_xray_image_bytes(self, scan_id, patient_id):
+        self.asked.append((scan_id, patient_id))
+        return b"png" if patient_id == 1 else None
+
+    def get_discharge_summary_details(self, summary_id, patient_id):
+        self.asked.append((summary_id, patient_id))
+        return {"is_approved": self.approved} if patient_id == 1 else None
+
+    def generate_discharge_summary_pdf(self, summary_id, patient_id):
+        (self.folder / "x.pdf").write_bytes(b"pdf")
+        return str(self.folder / "x.pdf")
+
+
+@pytest.fixture
+def files(tmp_path, monkeypatch):
+    fake = FakeFiles(tmp_path)
+    monkeypatch.setattr(chat_files, "_patient_files", lambda: fake)
+    return fake
+
+
+def ask_file(chat, agent, field, path):
+    agent.answers = [{"response": "Here", "intent": "PATIENT_DOCUMENTS", field: {"path": path}}]
+    return chat("my file").json()["reply"]["attachments"]
+
+
+@pytest.mark.parametrize("field,path,media_type,content", [
+    ("media_document", "C:\\scratch\\discharge_summary_DS-0007.pdf", "application/pdf", b"pdf"),
+    ("media_image", "/srv/scratch/xray_scan_7.png", "image/png", b"png"),
+])
+def test_file_link(chat, agent, client, files, field, path, media_type, content):
+    [attachment] = ask_file(chat, agent, field, path)
+    assert attachment["type"] == media_type and "scratch" not in str(attachment)
+    url = "/api/mobile/v1" + attachment["url"]
+    r = client.get(url, headers=chat.headers)
+    assert (r.status_code, r.content, r.headers["content-type"]) == (200, content, media_type)
+    assert r.headers["cache-control"] == "no-store" and files.asked == [(7, 1)]
+
+    assert_error(client.get(url), 401, "UNAUTHORIZED")
+    other = {"Authorization": f"Bearer {token_service.make_access_token(STRANGER, 50)}"}
+    assert_error(client.get(url, headers=other), 404, "NOT_FOUND")
+    assert_error(client.get(url[:-1] + ("0" if url[-1] != "0" else "1"), headers=chat.headers), 404, "NOT_FOUND")
+
+
+def test_file_link_expires(chat, agent, client, files, monkeypatch):
+    [attachment] = ask_file(chat, agent, "media_image", "xray_scan_7.png")
+    later = chat_files.time.time() + chat_files.LINK_SECONDS + 1
+    token = attachment["url"].rsplit("/", 1)[1]
+    monkeypatch.setattr(chat_files, "time", type("Clock", (), {"time": staticmethod(lambda: later)}))
+    with pytest.raises(chat_files.MobileError):
+        chat_files.read(PHONE, token)
+    assert files.asked == []
+
+
+def test_unapproved_summary_is_not_served(chat, agent, client, files):
+    [attachment] = ask_file(chat, agent, "media_document", "discharge_summary_DS-0007.pdf")
+    files.approved = False
+    assert_error(client.get("/api/mobile/v1" + attachment["url"], headers=chat.headers), 404, "NOT_FOUND")
+
+
+def test_file_link_is_not_a_login_token(chat, agent):
+    from api.auth_helper import decode_token
+    [attachment] = ask_file(chat, agent, "media_image", "xray_scan_7.png")
+    assert decode_token(attachment["url"].rsplit("/", 1)[1]) is None
+
+
+# ── cards ──
+
+CARDS = [
+    {"type": "doctor_list", "flow_id": 5, "version": 1, "department_id": 2, "department": "Cardiology",
+     "doctors": [{"id": 12, "name": "Dr. Sanjay Rao", "consultation_fee": 500.0, "next_date": "2026-12-18"}]},
+    {"type": "slot_picker", "flow_id": 5, "version": 2, "mode": "book", "doctor_id": 12,
+     "doctor_name": "Dr. Sanjay Rao", "dates": ["2026-12-18"], "selected_date": "2026-12-18", "slots": ["09:00"]},
+    {"type": "confirm_booking", "flow_id": 5, "version": 3, "mode": "book", "patient_name": "Ravi",
+     "doctor_name": "Dr. Sanjay Rao", "date": "2026-12-18", "time": "09:00",
+     "buttons": [{"type": "confirm", "title": "Confirm"}]},
+    {"type": "appointment_list", "appointments": [{"booking_id": "APT1", "status": "CONFIRMED"}]},
+    {"type": "appointment_actions", "appointment": {"booking_id": "APT1"},
+     "buttons": [{"type": "cancel", "title": "Cancel"}]},
+    {"type": "file", "kind": "xray", "name": "XRay.png", "media_type": "image/png", "url": "/chat/files/x"},
+    {"type": "record_summary", "section": "diagnoses", "title": "Diagnoses", "items": [{"label": "Fever"}]},
+]
+
+
+@pytest.fixture
+def card_handler(monkeypatch):
+    taps = []
+
+    def handler(tap):
+        taps.append(tap)
+        return "Dr. Sanjay Rao", chat_adapter._Answer("*Pick* a date", "BOOK_APPOINTMENT", cards=CARDS)
+    monkeypatch.setitem(chat_adapter.TAP_HANDLERS, "select_doctor", handler)
+    return taps
+
+
+SELECT = {"type": "select_doctor", "flow_id": 5, "version": 1, "payload": {"doctor_id": 12}}
+
+
+def test_tap_on_a_card_is_answered_without_the_agent(chat, agent, card_handler):
+    r = chat(action=SELECT, language="ta")
+    assert r.status_code == 200, r.text
+    assert (r.json()["reply"]["text"], r.json()["reply"]["cards"]) == ("Pick a date", CARDS)
+    [tap] = card_handler
+    assert (tap.phone, tap.patient["id"], tap.language) == (PHONE, 1, "TAMIL")
+    assert (tap.flow_id, tap.version, tap.payload.doctor_id) == (5, 1, 12)
+    assert agent.calls == []
+    assert seen(chat) == [("user", "Dr. Sanjay Rao"), ("assistant", "Pick a date")]
+
+
+def test_tap_works_for_a_family_member_with_another_phone(chat, card_handler):
+    assert chat(action=SELECT, patient_id=3).status_code == 200
+    assert card_handler[0].patient["id"] == 3
+
+
+@pytest.mark.parametrize("patient_id", [50, 999])
+def test_tap_for_another_patient_is_refused(chat, card_handler, fake_db, patient_id):
+    assert_error(chat(action=SELECT, patient_id=patient_id), 403, "FORBIDDEN_PATIENT")
+    assert card_handler == [] and fake_db.conversations == []
+
+
+def test_tap_needs_a_login(client, agent):
+    assert_error(client.post(f"{BASE}/messages", json={"patient_id": 1, "action": SELECT}), 401, "UNAUTHORIZED")
+
+
+def test_unknown_tap_says_the_card_is_outdated(chat, agent):
+    r = chat(action={"type": "not_known"}).json()
+    assert r["intent"] == "CARD_OUTDATED" and "no longer available" in r["reply"]["text"]
+    assert r["reply"]["cards"] == [] and agent.calls == []
+
+
+def test_failing_tap_does_not_leak_details(chat, monkeypatch, caplog):
+    def broken(tap):
+        raise RuntimeError("secret detail")
+    monkeypatch.setitem(chat_adapter.TAP_HANDLERS, "select_doctor", broken)
+    r = chat(action=SELECT)
+    assert_error(r, 502, "CHAT_FAILED")
+    assert "secret" not in r.text
+    assert "RuntimeError" in caplog.text and "secret" not in caplog.text
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("## Timings\n**OPD**: *9* to _5_", "Timings\nOPD: 9 to 5"),
+    ("* One\n- Two", "• One\n• Two"),
+    ("See [map](https://example.com/a_b)", "See map: https://example.com/a_b"),
+    ("2 * 3 * 4, TEST_BK_1, 9 - 5, #12", "2 * 3 * 4, TEST_BK_1, 9 - 5, #12"),
+])
+def test_replies_are_plain_text(text, expected):
+    assert chat_texts.plain(text) == expected
