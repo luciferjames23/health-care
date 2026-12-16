@@ -49,6 +49,17 @@
         }
       ]
     ],
-    "scheme": "hospitalmobile"
+    "scheme": "hospitalmobile",
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "4b2c9bbb-49b6-4973-a3ab-f3334c3824b4"
+      }
+    },
+    "owner": "arokiyam"
   }
 }
