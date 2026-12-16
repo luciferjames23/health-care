@@ -3,6 +3,7 @@
 Kept in one module so tests can replace it with an in-memory fake (tests/mobile/fakes.py).
 Times are passed in from Python (timezone-aware UTC) so checks never mix DB and app clocks.
 """
+import json
 from datetime import timedelta
 from typing import Any, Dict, List, Optional
 
@@ -325,6 +326,52 @@ def doctor_booked(cur, doctor_id: int, first, last) -> Dict[Any, set]:
     for day, time in cur.fetchall():
         booked.setdefault(day, set()).add(time.strftime("%H:%M"))
     return booked
+
+
+# ─── chat: departments for symptoms, and the step a conversation is at ───────
+
+def departments_bookable(cur) -> List[Dict[str, Any]]:
+    """ACTIVE departments with an ACTIVE doctor who has working hours."""
+    cur.execute(
+        """
+        SELECT dept.id, dept.department_name AS name FROM departments dept
+        WHERE dept.status = 'ACTIVE' AND dept.department_name NOT LIKE %s AND EXISTS (
+            SELECT 1 FROM doctors d JOIN doctor_schedules s ON s.doctor_id = d.id
+            WHERE d.department_id = dept.id AND d.status = 'ACTIVE' AND UPPER(s.status) = 'ACTIVE'
+              AND (s.effective_to IS NULL OR s.effective_to >= CURRENT_DATE))
+        ORDER BY dept.department_name
+        """,
+        ("DummyDept%",),
+    )
+    return [_row(cur, r) for r in cur.fetchall()]
+
+
+def symptom_terms(cur) -> List[Dict[str, Any]]:
+    cur.execute(
+        "SELECT m.term, m.priority, m.is_emergency, m.department_id, d.department_name AS department "
+        "FROM symptom_department_map m LEFT JOIN departments d ON d.id = m.department_id WHERE m.active")
+    return [_row(cur, r) for r in cur.fetchall()]
+
+
+def flow_get(cur, conversation_id: int, now) -> Optional[Dict[str, Any]]:
+    cur.execute("SELECT id, flow, step, data, version FROM mobile_chat_flows "
+                "WHERE conversation_id = %s AND expires_at > %s", (conversation_id, now))
+    return _row(cur, cur.fetchone())
+
+
+def flow_save(cur, conversation_id: int, flow: str, step: str, data: Dict[str, Any], now, expires_at) -> Dict[str, Any]:
+    cur.execute(
+        """
+        INSERT INTO mobile_chat_flows (conversation_id, flow, step, data, updated_at, expires_at)
+        VALUES (%s, %s, %s, %s::jsonb, %s, %s)
+        ON CONFLICT (conversation_id) DO UPDATE
+        SET flow = EXCLUDED.flow, step = EXCLUDED.step, data = EXCLUDED.data,
+            version = mobile_chat_flows.version + 1, updated_at = EXCLUDED.updated_at, expires_at = EXCLUDED.expires_at
+        RETURNING id, flow, step, data, version
+        """,
+        (conversation_id, flow, step, json.dumps(data), now, expires_at),
+    )
+    return _row(cur, cur.fetchone())
 
 
 # ─── chat: conversations and messages ────────────────────────────────────────

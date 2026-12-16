@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from mobile_api.services import chat_adapter, chat_files, chat_texts, token_service
+from mobile_api.services import chat_adapter, chat_booking, chat_files, chat_routing, chat_texts, token_service
+from mobile_api.services.chat_flow import Answer
 
 PHONE, STRANGER = "+919810009201", "+919810009999"
 BASE = "/api/mobile/v1/chat"
@@ -64,6 +65,16 @@ def states(monkeypatch):
     return fake
 
 
+def seeded_terms(departments):
+    """The words of migration 057, for the departments that exist."""
+    sql = (Path(__file__).parents[2] / "migrations" / "057_symptom_department_map.sql").read_text(encoding="utf-8")
+    rows = re.findall(r"\((NULL|'[^']+'), '(\w\w)', '([^']+)', (\d+)\)", sql)
+    assert len(rows) > 300
+    return [{"term": term, "priority": int(priority), "is_emergency": name == "NULL", "department": name.strip("'"),
+             "department_id": departments.get(name.strip("'"))}
+            for name, _, term, priority in rows if name == "NULL" or name.strip("'") in departments]
+
+
 @pytest.fixture
 def agent(fake_db, states, monkeypatch):
     fake_db.add_patient(1, PHONE, first_name="Ravi")
@@ -76,6 +87,17 @@ def agent(fake_db, states, monkeypatch):
     fake_db.add_doctor(11, "Dr. K Moorthy", 1)
     fake_db.add_doctor(12, "Dr. Sanjay Rao", 2)
     fake_db.add_doctor(13, "Dr. Gone Away", 2, status="INACTIVE")
+    fake_db.add_department(3, "Pediatrics")
+    fake_db.add_doctor(14, "Dr. Small", 3)
+    fake_db.add_department(4, "Neurology")
+    fake_db.add_department(5, "Oncology", status="Active")  # not bookable, like on the server
+    fake_db.add_doctor(15, "Dr. Onco", 5)
+    for doctor_id in range(10, 16):
+        for day in ("MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"):
+            fake_db.add_shift(doctor_id, day, "00:00", "23:30")
+    fake_db.terms = seeded_terms({d["name"]: d["id"] for d in fake_db.departments})
+    chat_booking.doctor_service.cache_service.invalidate_cache("mobile_dates_")
+    monkeypatch.setattr(chat_routing, "_call_llm", lambda *a: None)
     fake = FakeAgent(fake_db, states)
     monkeypatch.setattr(chat_adapter, "_agent", lambda: fake)
     return fake
@@ -237,7 +259,7 @@ def test_payment_request_from_the_agent_is_replaced_and_forgotten(chat, agent, s
     agent.on_call = lambda state: state.update(payment_id=9, confirmation_pending=True,
                                                conversation_state="PAYMENT_METHOD_REQUIRED")
     body = chat("dr asha tomorrow 10am").json()
-    assert body["intent"] == "BOOK_APPOINTMENT" and body["reply"]["quick_replies"] == []
+    assert body["intent"] == "BOOK_APPOINTMENT" and "btn_pay" not in str(body)
     assert "Pay ₹650" not in str(body)
     state = states.saved[agent.calls[0]["code"]]
     assert "payment_id" not in state and "confirmation_pending" not in state
@@ -252,13 +274,13 @@ def test_reschedule_that_needs_a_payment_is_replaced(chat, agent):
     assert body["intent"] == "BILLING_AND_PAYMENTS" and "₹200" not in body["reply"]["text"]
 
 
-def test_symptom_advice_is_kept_with_a_pointer_to_the_booking_screen(chat, agent):
+def test_doctors_offered_by_the_agent_become_a_card(chat, agent):
     agent.answers = [{"response": "Please see General Medicine.", "intent": "BOOK_APPOINTMENT",
                       "interactive_buttons": [{"id": "btn_doc_10", "title": "Dr. Asha"}]}]
-    body = chat("I have fever since 2 days").json()
-    assert body["reply"]["text"].startswith("Please see General Medicine.\n\nTo book an appointment")
-    assert body["reply"]["quick_replies"] == [{"id": "btn_doc_10", "title": "Dr. Asha"}]
-    assert body["reply"]["action"] == {"type": "open_booking", "title": "Open Book"}
+    body = chat("something odd since 2 days").json()
+    assert body["reply"]["text"] == "Please see General Medicine." and body["reply"]["quick_replies"] == []
+    [card] = body["reply"]["cards"]
+    assert (card["type"], [d["id"] for d in card["doctors"]]) == ("doctor_list", [10])
 
 
 def test_answer_about_another_family_member_is_dropped(chat, agent, states):
@@ -373,6 +395,18 @@ def action(response):
     return response.json()["reply"].get("action")
 
 
+def cards(response):
+    return response.json()["reply"]["cards"]
+
+
+def doctor_ids(response):
+    return [d["id"] for card in cards(response) for d in card["doctors"]]
+
+
+def departments(response):
+    return [q["title"] for q in response.json()["reply"]["quick_replies"] if q["id"].startswith("btn_dept_")]
+
+
 @pytest.mark.parametrize("body", [{"text": "Moorthy"}, {"text": "dr moorthy please"}, {"text": "K. Moorthy"},
                                   {"quick_reply_id": "btn_doc_11"}])
 def test_doctor_chosen_after_symptoms_opens_the_booking_screen(chat, agent, body):
@@ -381,7 +415,7 @@ def test_doctor_chosen_after_symptoms_opens_the_booking_screen(chat, agent, body
     r = chat(**body)
     assert action(r) == {"type": "open_booking", "title": "Choose date and time", "doctor_id": 11}
     assert "Dr. K Moorthy" in r.json()["reply"]["text"]
-    assert len(agent.calls) == 1
+    assert agent.calls == []
 
 
 def test_another_doctor_can_be_chosen_afterwards(chat, agent):
@@ -397,25 +431,32 @@ def test_doctor_name_after_the_booking_handover(chat, agent):
     assert agent.calls == []
 
 
+def select(response, doctor_id):
+    card = cards(response)[0]
+    return {"type": "select_doctor", "flow_id": card["flow_id"], "version": card["version"],
+            "payload": {"doctor_id": doctor_id}}
+
+
 def test_two_doctors_with_the_same_name(chat, agent):
     chat("book appointment")
     r = chat("Rao")
     assert action(r) is None
-    assert [q["id"] for q in r.json()["reply"]["quick_replies"]] == ["btn_doc_10", "btn_doc_12"]
-    assert action(chat(quick_reply_id="btn_doc_12"))["doctor_id"] == 12
+    assert doctor_ids(r) == [10, 12]
+    assert action(chat(action=select(r, 12)))["doctor_id"] == 12
     assert seen(chat)[-2] == ("user", "Dr. Sanjay Rao")
 
 
 def test_booking_text_with_a_doctor(chat, agent):
     assert action(chat("book dr moorthy tomorrow 10am"))["doctor_id"] == 11
-    assert action(chat("book for my son"))  == {"type": "open_booking", "title": "Open Book"}
+    assert departments(chat("book for my son")) == ["Cardiology", "General Medicine", "Pediatrics"]
 
 
 @pytest.mark.parametrize("text", ["Dr. Moorthy timings", "not Moorthy", "yes", "Gone", "hospital timings"])
 def test_other_answers_go_to_the_agent_with_its_state(chat, agent, text):
     agent.answers = [DOCTORS]
+    agent.answers = [{"response": "Hello", "intent": "GREETING"}]
     agent.on_call = lambda state: state.update(conversation_state="DOCTOR_SELECTION_REQUIRED")
-    chat("I have fever")
+    chat("something odd")
     chat(text)
     assert agent.calls[1]["text"] == text
     assert agent.calls[1]["state"]["conversation_state"] == "DOCTOR_SELECTION_REQUIRED"
@@ -424,22 +465,22 @@ def test_other_answers_go_to_the_agent_with_its_state(chat, agent, text):
 def test_a_bare_name_is_a_doctor_only_after_the_question(chat, agent):
     chat("Moorthy")
     assert len(agent.calls) == 1
-    agent.answers = [DOCTORS]
     chat("I have fever")
-    chat("hospital timings")
-    chat("Moorthy")
-    assert len(agent.calls) == 4
+    chat("hospital timings")  # a question in between does not end the booking
+    assert action(chat("Moorthy"))["doctor_id"] == 11
+    assert len(agent.calls) == 2
 
 
 def test_a_booking_waiting_for_confirmation_is_forgotten(chat, agent, states):
     agent.answers = [DOCTORS]
     agent.on_call = lambda state: state.update(confirmation_pending=True)
-    chat("I have fever")
+    chat("something odd")
     assert "confirmation_pending" not in states.saved[agent.calls[0]["code"]]
 
 
 def test_inactive_doctor(chat, agent):
-    assert action(chat(quick_reply_id="btn_doc_13")) == {"type": "open_booking", "title": "Open Book"}
+    r = chat(quick_reply_id="btn_doc_13")
+    assert action(r) is None and "General Medicine" in departments(r)
 
 
 # ── rescheduling ──
@@ -601,9 +642,9 @@ CARDS = [
 def card_handler(monkeypatch):
     taps = []
 
-    def handler(tap):
-        taps.append(tap)
-        return "Dr. Sanjay Rao", chat_adapter._Answer("*Pick* a date", "BOOK_APPOINTMENT", cards=CARDS)
+    def handler(turn, action):
+        taps.append((turn, action))
+        return "Dr. Sanjay Rao", Answer("*Pick* a date", "BOOK_APPOINTMENT", cards=CARDS)
     monkeypatch.setitem(chat_adapter.TAP_HANDLERS, "select_doctor", handler)
     return taps
 
@@ -615,8 +656,8 @@ def test_tap_on_a_card_is_answered_without_the_agent(chat, agent, card_handler):
     r = chat(action=SELECT, language="ta")
     assert r.status_code == 200, r.text
     assert (r.json()["reply"]["text"], r.json()["reply"]["cards"]) == ("Pick a date", CARDS)
-    [tap] = card_handler
-    assert (tap.phone, tap.patient["id"], tap.language) == (PHONE, 1, "TAMIL")
+    [(turn, tap)] = card_handler
+    assert (turn.phone, turn.patient["id"], turn.language) == (PHONE, 1, "TAMIL")
     assert (tap.flow_id, tap.version, tap.payload.doctor_id) == (5, 1, 12)
     assert agent.calls == []
     assert seen(chat) == [("user", "Dr. Sanjay Rao"), ("assistant", "Pick a date")]
@@ -624,7 +665,7 @@ def test_tap_on_a_card_is_answered_without_the_agent(chat, agent, card_handler):
 
 def test_tap_works_for_a_family_member_with_another_phone(chat, card_handler):
     assert chat(action=SELECT, patient_id=3).status_code == 200
-    assert card_handler[0].patient["id"] == 3
+    assert card_handler[0][0].patient["id"] == 3
 
 
 @pytest.mark.parametrize("patient_id", [50, 999])
@@ -644,7 +685,7 @@ def test_unknown_tap_says_the_card_is_outdated(chat, agent):
 
 
 def test_failing_tap_does_not_leak_details(chat, monkeypatch, caplog):
-    def broken(tap):
+    def broken(turn, action):
         raise RuntimeError("secret detail")
     monkeypatch.setitem(chat_adapter.TAP_HANDLERS, "select_doctor", broken)
     r = chat(action=SELECT)
@@ -661,3 +702,139 @@ def test_failing_tap_does_not_leak_details(chat, monkeypatch, caplog):
 ])
 def test_replies_are_plain_text(text, expected):
     assert chat_texts.plain(text) == expected
+
+
+# ── from a symptom to a department and its doctors ──
+
+@pytest.mark.parametrize("text,language,expected", [
+    ("I have fever since 2 days", "en", "General Medicine"), ("diabetes", "en", "General Medicine"),
+    ("my head hurts", "en", "General Medicine"), ("chest pain", "en", "Cardiology"),
+    ("pain in my chest, book appointment", "en", "Cardiology"), ("cardiology", "en", "Cardiology"),
+    ("which doctor is available in cardiology", "en", "Cardiology"), ("child fever", "en", "Pediatrics"),
+    ("காய்ச்சலுக்கு மருத்துவர்", "ta", "General Medicine"), ("मुझे बुखार है", "hi", "General Medicine"),
+    ("గుండె సమస్య", "te", "Cardiology"), ("പനി", "ml", "General Medicine"), ("ಜ್ವರ", "kn", "General Medicine"),
+    ("مجھے بخار ہے", "ur", "General Medicine"),
+])
+def test_symptom_shows_the_doctors_of_the_department(chat, agent, text, language, expected):
+    r = chat(text, language=language)
+    assert r.status_code == 200, r.text
+    [card] = cards(r)
+    assert (card["type"], card["department"], agent.calls) == ("doctor_list", expected, [])
+    assert card["doctors"][0]["next_date"] and expected in r.json()["reply"]["text"]
+
+
+def test_doctor_card_tap_continues_and_an_old_card_shows_the_doctors_again(chat, agent, fake_db):
+    old = chat("fever")
+    new = chat("fever")
+    r = chat(action=select(old, 11))
+    assert action(r) is None and doctor_ids(r) == [10, 11]
+    assert chat(action=select(new, 11)).json()["reply"]["cards"]  # also old by now
+    r = chat(action=select(chat("fever"), 11))
+    assert action(r)["doctor_id"] == 11
+    assert seen(chat)[-2] == ("user", "Dr. K Moorthy")
+    assert fake_db.flows[1]["data"] == {"reason": "fever", "doctor_id": 11, "department_id": 1}
+
+
+def test_a_doctor_that_is_not_on_the_card_is_refused(chat, agent):
+    r = chat("fever")
+    assert action(chat(action=select(r, 12))) is None
+
+
+def test_expired_flow(chat, agent, fake_db):
+    r = chat("fever")
+    fake_db.flows[1]["expires_at"] -= chat_adapter.chat_booking.chat_flow.KEEP_FOR
+    assert chat(action=select(r, 11)).json()["intent"] == "CARD_OUTDATED"
+
+
+def test_department_button(chat, agent):
+    assert departments(chat("book appointment")) == ["Cardiology", "General Medicine", "Pediatrics"]
+    r = chat(quick_reply_id="btn_dept_2")
+    assert doctor_ids(r) == [12] and seen(chat)[-2] == ("user", "Cardiology")
+    assert departments(chat(quick_reply_id="btn_dept_5"))  # not bookable
+
+
+def test_doctors_without_a_free_time_are_left_out(chat, agent, fake_db):
+    fake_db.shifts = [s for s in fake_db.shifts if s["doctor_id"] != 10]
+    assert doctor_ids(chat("fever")) == [11]
+
+
+@pytest.mark.parametrize("text,name", [("numbness in my hand", "Neurology"), ("cancer", "Oncology")])
+def test_department_that_cannot_be_booked(chat, agent, text, name):
+    r = chat(text)
+    assert name in r.json()["reply"]["text"] and cards(r) == []
+    assert departments(r) == ["Cardiology", "General Medicine", "Pediatrics"]
+
+
+def test_a_child_with_fever_sees_pediatrics(chat, agent, fake_db):
+    fake_db.patients[1]["date_of_birth"] = date(2020, 1, 1)
+    assert cards(chat("fever", patient_id=2))[0]["department"] == "Pediatrics"
+    assert cards(chat("chest pain", patient_id=2))[0]["department"] == "Cardiology"
+
+
+@pytest.mark.parametrize("text,language", [("snake bite", "en"), ("I want to die", "en"), ("stroke", "en"),
+                                           ("took poison tablets", "en"), ("பாம்பு கடி", "ta"), ("दिल का दौरा", "hi")])
+def test_emergency_words_also_during_a_booking(chat, agent, text, language):
+    chat("fever")
+    agent.answers = [{"response": "Hello", "intent": "GREETING"}, EMERGENCY]
+    body = chat(text, language=language).json()
+    assert EMERGENCY["response"] in body["reply"]["text"] and body["reply"]["cards"] == []
+
+
+@pytest.mark.parametrize("text", ["my chest x-ray report", "cardiology timings", "what is the fee for a skin doctor",
+                                  "show my fever prescription", "thanks", "does 10 am fit you"])
+def test_other_topics_go_to_the_agent(chat, agent, text):
+    chat(text)
+    assert len(agent.calls) == 1
+
+
+# ── the language model, only when no word matches ──
+
+class Model:
+    def __init__(self):
+        self.asked, self.answer = [], '{"department": "Cardiology"}'
+
+    def __call__(self, prompt, system_prompt):
+        self.asked.append(prompt)
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+@pytest.fixture
+def llm(agent, monkeypatch):
+    fake = Model()
+    monkeypatch.setattr(chat_routing, "_call_llm", fake)
+    return fake
+
+
+def test_model_chooses_only_when_no_word_matches(chat, agent, llm):
+    chat("fever")
+    assert llm.asked == []
+    assert cards(chat("I have a fluttering feeling"))[0]["department"] == "Cardiology"
+    assert len(llm.asked) == 1 and "Ravi" not in llm.asked[0] and PHONE not in llm.asked[0]
+
+
+@pytest.mark.parametrize("answer", ['{"department": "Surgery"}', '{"department": "NONE"}', "not json", "[]", None,
+                                    '{"department": ["x"]}', RuntimeError("down")])
+def test_model_without_a_usable_answer_shows_the_departments(chat, agent, llm, answer):
+    llm.answer = answer
+    chat("book appointment")
+    r = chat("I feel strange")
+    assert departments(r) and "not sure" in r.json()["reply"]["text"]
+
+
+def test_model_can_report_an_emergency(chat, agent, llm):
+    llm.answer = '{"department": "EMERGENCY"}'
+    agent.answers = [{"response": "Hello", "intent": "GREETING"}, EMERGENCY]
+    assert chat("I have swallowed a battery").json()["reply"]["text"] == EMERGENCY["response"]
+
+
+# ── a family member with another phone number: without the agent ──
+
+def test_family_member_with_another_phone_can_book(chat, agent):
+    r = chat("chest pain", patient_id=3)
+    assert doctor_ids(r) == [12]
+    assert action(chat(action=select(r, 12), patient_id=3))["doctor_id"] == 12
+    body = chat("snake bite", patient_id=3).json()
+    assert body["intent"] == "EMERGENCY_GUIDANCE" and "108" in body["reply"]["text"]
+    assert agent.calls == []

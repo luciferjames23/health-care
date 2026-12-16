@@ -4,6 +4,7 @@ FakeDB mirrors every repo function with plain Python data, and fake_transaction 
 mobile_api.services.db.transaction: commit on success or MobileError, roll back otherwise.
 """
 import copy
+import json
 import re
 from contextlib import contextmanager
 from datetime import date, datetime, time, timedelta, timezone
@@ -45,6 +46,8 @@ class FakeDB:
         self.devices = {}
         self.conversations = []
         self.messages = []
+        self.flows = {}
+        self.terms = []
         self.notifications = []
         self.audit = []
         self.billing = []
@@ -318,6 +321,28 @@ class FakeDB:
     def departments_active(self, cur):
         return [{"id": d["id"], "name": d["name"]} for d in self.departments if d["status"] == "ACTIVE"]
 
+    def departments_bookable(self, cur):
+        working = {s["doctor_id"] for s in self.shifts if s["status"] == "ACTIVE"}
+        ids = {d["department_id"] for d in self.doctors if d["status"] == "ACTIVE" and d["id"] in working}
+        return sorted((d for d in self.departments_active(cur) if d["id"] in ids), key=lambda d: d["name"])
+
+    def symptom_terms(self, cur):
+        return [dict(t) for t in self.terms]
+
+    def flow_get(self, cur, conversation_id, now):
+        row = self.flows.get(conversation_id)
+        return self._flow(row) if row and row["expires_at"] > now else None
+
+    @staticmethod
+    def _flow(row):
+        return {k: copy.deepcopy(row[k]) for k in ("id", "flow", "step", "data", "version")}
+
+    def flow_save(self, cur, conversation_id, flow, step, data, now, expires_at):
+        version = self.flows[conversation_id]["version"] + 1 if conversation_id in self.flows else 1
+        self.flows[conversation_id] = {"id": 100 + conversation_id, "flow": flow, "step": step, "version": version,
+                                       "data": json.loads(json.dumps(data)), "expires_at": expires_at}
+        return self._flow(self.flows[conversation_id])
+
     def doctors_active(self, cur, department_id, q):
         return [d for d in self._doctor_rows()
                 if d["status"] == d["department_status"] == "ACTIVE"
@@ -478,6 +503,7 @@ REPO_FUNCTIONS = [
     "departments_active", "doctors_active", "doctor_get", "doctor_shifts", "doctor_booked",
     "appointments_list", "appointment_get", "idempotency_get", "idempotency_put",
     "chat_active", "chat_close", "chat_create", "chat_last_message_id", "chat_messages_after", "chat_hide",
+    "departments_bookable", "symptom_terms", "flow_get", "flow_save",
     "chat_add", "chat_history", "appointment_owners", "appointment_booking_ids", "device_upsert", "device_revoke",
 ]
 

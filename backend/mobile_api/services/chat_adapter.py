@@ -4,9 +4,10 @@ The agent (agent/agent_service.py) is called unchanged. This module adds what th
   - one conversation per (account phone, patient), channel MOBILE_APP, closed after 24 h idle;
   - the patient chosen in the app is pinned before every turn, so the agent never asks for or
     switches to another family member;
-  - booking, rescheduling, paying and editing people are handed over to the app's own screens. The
-    agent's payments are simulated and would be stored as SUCCESS although nobody paid. An `action`
-    in the reply is the button that opens the screen, with the doctor or appointment already chosen;
+  - finding a department and doctor is done here with cards (chat_booking), without the agent;
+  - rescheduling, paying and editing people are handed over to the app's own screens. The agent's
+    payments are simulated and would be stored as SUCCESS although nobody paid. An `action` in the
+    reply is the button that opens the screen, with the doctor or appointment already chosen;
   - booking ids typed by the user must belong to the account (the agent does not check this).
 """
 import logging
@@ -19,7 +20,10 @@ from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple
 
 import utils.cache_service as cache_service
 from mobile_api.errors import CHAT_FAILED, FORBIDDEN_PATIENT, MobileError
-from mobile_api.services import booking_service, chat_files, chat_texts, db, doctor_service, patient_scope, repo
+from mobile_api.services import (
+    booking_service, chat_booking, chat_files, chat_routing, chat_texts, db, patient_scope, repo,
+)
+from mobile_api.services.chat_flow import Answer, Turn
 from utils.phone_utils import to_meta_digits
 
 logger = logging.getLogger("mobile_api")
@@ -31,9 +35,6 @@ TURN_WAIT_SECONDS = 30
 FAILED_MESSAGE = ("Sorry, the assistant is not available right now. Please try again. "
                   "In an emergency, call 108 or 112.")
 
-# In the agent's state: the last answer was about choosing a doctor, so a bare name is the choice.
-DOCTOR_ASKED = "mobile_doctor_asked"
-
 EMERGENCY_INTENTS = {"EMERGENCY", "EMERGENCY_GUIDANCE"}
 BOOKING_INTENTS = {"BOOK_APPOINTMENT", "DEPENDENT_PATIENT", "APPOINTMENT_CONFIRMATION"}
 PEOPLE_INTENTS = {"PATIENT_IDENTIFICATION", "REGISTER_PATIENT", "PATIENT_REGISTRATION"}
@@ -41,7 +42,6 @@ PAYMENT_STATES = {"PAYMENT_METHOD_REQUIRED", "MOCK_PAYMENT_PROMPT"}
 
 # kind -> (intent returned to the app, message)
 HANDOFF = {
-    "book": ("BOOK_APPOINTMENT", chat_texts.BOOK),
     "pay": ("BILLING_AND_PAYMENTS", chat_texts.PAY),
     "people": ("PATIENT_PROFILE", chat_texts.PEOPLE),
 }
@@ -68,11 +68,6 @@ _PEOPLE_TEXT = re.compile(
 
 _RESCHEDULE_TEXT = re.compile(r"\b(re-?schedul\w*|postpone)\b", re.I)
 
-# Words that can stand next to a doctor's name without changing what the message means.
-_NAME_FILLERS = set("a an the i we my to for with is it ok okay yes please want would like need see meet consult "
-                    "choose select book appointment doctor docter dr mr mrs ms".split())
-_TITLES = {"dr", "mr", "mrs", "ms", "prof"}
-
 _BOOKING_REF = re.compile(r"\b(?:APT[\s-]*\d+|BK\d+|TEST_BK_\w+)\b", re.I)
 _BARE_NUMBER = re.compile(r"(?<![\w/-])\d{4,8}(?![\w/-])")
 
@@ -96,7 +91,7 @@ def _languages():
 
 def _is_emergency(text: str) -> bool:
     import agent.intent_detector as intent_detector
-    return intent_detector.detect_intent(text, "GREETING") in EMERGENCY_INTENTS
+    return intent_detector.detect_intent(text, "GREETING") in EMERGENCY_INTENTS or chat_routing.names_emergency(text)
 
 
 def _is_medical_advice(text: str, language: str) -> bool:
@@ -202,78 +197,23 @@ def _check_references(references: List[str], account_ids) -> None:
         raise MobileError(403, FORBIDDEN_PATIENT, "You cannot access this appointment")
 
 
-# ─── Choosing a doctor or an appointment, which the app's screens continue ───
+# ─── Booking and rescheduling ────────────────────────────────────────────────
 
-class _Answer(NamedTuple):
-    text: str
-    intent: str
-    quick_replies: List[Dict[str, str]] = []
-    action: Optional[Dict[str, Any]] = None
-    attachments: List[Dict[str, str]] = []
-    reset: bool = False
-    cards: List[Dict[str, Any]] = []
-
-
-def _name_words(name: str) -> set:
-    return set(re.findall(r"\w+", name.lower())) - _TITLES
-
-
-def _named_doctors(text: str, department_id: Any, bare: bool) -> List[Dict[str, Any]]:
-    """Doctors named in the text. `bare`: the text must be nothing but a name ("Moorthy", "Dr. Moorthy
-    please"); "Dr. Moorthy timings" is a question for the agent."""
-    words = set(re.findall(r"\w+", text.lower())) - _NAME_FILLERS
-    if not words:
-        return []
-    found = []
-    for doctor in doctor_service.list_doctors():
-        name = _name_words(doctor["name"])
-        # Initials alone do not name anyone.
-        if any(len(word) > 2 for word in words & name) and (words <= name or not bare):
-            found.append(doctor)
-    in_department = [d for d in found if d["department_id"] == department_id]
-    return found if len(found) < 2 else in_department or found
-
-
-def _open_book(language: str, doctor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    if doctor is None:
-        return {"type": "open_booking", "title": chat_texts.app_text(chat_texts.OPEN_BOOK, language)}
-    return {"type": "open_booking", "title": chat_texts.app_text(chat_texts.OPEN_DOCTOR, language),
-            "doctor_id": doctor["id"]}
-
-
-def _doctor_chips(doctors: List[Dict[str, Any]]) -> List[Dict[str, str]]:
-    return [{"id": f"btn_doc_{d['id']}", "title": d["name"]} for d in doctors]
-
-
-def _doctor_answer(doctors: List[Dict[str, Any]], language: str) -> _Answer:
-    intent = HANDOFF["book"][0]
-    if len(doctors) > 1:
-        return _Answer(chat_texts.app_text(chat_texts.WHICH_DOCTOR, language), intent, _doctor_chips(doctors))
-    text = chat_texts.app_text(chat_texts.DOCTOR_CHOSEN, language, name=doctors[0]["name"])
-    return _Answer(text, intent, action=_open_book(language, doctors[0]))
-
-
-def _chosen_doctor(button: Optional[str], text: str, state: Dict[str, Any], handoff: Optional[str],
-                   language: str) -> Optional[_Answer]:
-    tapped = re.fullmatch(r"btn_doc_(\d{1,9})", button or "", re.I)
+def _booking(turn: Turn, button: Optional[str], text: str, handoff: Optional[str]) -> Optional[Tuple[str, Answer]]:
+    """(what the user chose or wrote, answer) for a department, doctor or symptom."""
+    tapped = re.fullmatch(r"btn_(doc|dept)_(\d{1,9})", button or "", re.I)
     if tapped:
-        try:
-            return _doctor_answer([doctor_service.get_doctor(int(tapped.group(1)))], language)
-        except MobileError:  # no longer active
-            return _Answer(chat_texts.app_text(chat_texts.BOOK, language), HANDOFF["book"][0],
-                           action=_open_book(language))
-    titled = re.search(r"\b(dr|doctor)\b", text, re.I)
-    if button or handoff not in (None, "book") or not (titled or state.get(DOCTOR_ASKED)):
+        choose = chat_booking.tapped_doctor if tapped.group(1).lower() == "doc" else chat_booking.tapped_department
+        return choose(turn, int(tapped.group(2)))
+    if button or handoff not in (None, "book"):
         return None
-    department_id = state.get("selected_department_id") or (state.get("entities") or {}).get("department_id")
-    # "Book Dr. Moorthy tomorrow" has more words than the name, but can only mean the booking screen.
-    bare = not (handoff == "book" and titled)
-    doctors = _named_doctors(text, department_id, bare)
-    return _doctor_answer(doctors, language) if doctors else None
+    answer = (chat_booking.typed_doctor(turn, text, handoff == "book")
+              or chat_booking.route(turn, text, _normalized(text), handoff == "book"))
+    return (text, answer) if answer else None
 
 
 def _reschedule(phone: str, button: Optional[str], references: List[str], text: str,
-                language: str) -> Optional[_Answer]:
+                language: str) -> Optional[Answer]:
     """For a tapped or typed appointment: the app's screen knows the free times and the rules."""
     if button:
         if not button.lower().startswith("btn_reschedule_existing_"):
@@ -286,9 +226,9 @@ def _reschedule(phone: str, button: Optional[str], references: List[str], text: 
         return None
     booking_id = booking_ids[0]
     if not booking_service.get_appointment(phone, booking_id)["can_reschedule"]:
-        return _Answer(chat_texts.app_text(chat_texts.CANNOT_RESCHEDULE, language, name=booking_id),
+        return Answer(chat_texts.app_text(chat_texts.CANNOT_RESCHEDULE, language, name=booking_id),
                        "RESCHEDULE_APPOINTMENT")
-    return _Answer(chat_texts.app_text(chat_texts.RESCHEDULE, language, name=booking_id), "RESCHEDULE_APPOINTMENT",
+    return Answer(chat_texts.app_text(chat_texts.RESCHEDULE, language, name=booking_id), "RESCHEDULE_APPOINTMENT",
                    action={"type": "open_reschedule", "booking_id": booking_id,
                            "title": chat_texts.app_text(chat_texts.OPEN_RESCHEDULE, language)})
 
@@ -314,15 +254,15 @@ def _quick_replies(buttons: Any, language: str) -> List[Dict[str, str]]:
     return replies
 
 
-def _handoff_answer(kind: str, language: str, advice: str = "") -> _Answer:
+def _handoff_answer(kind: str, turn: Turn) -> Answer:
+    if kind == "book":
+        return chat_booking.ask_department(turn)
     intent, message = HANDOFF[kind]
-    text = chat_texts.app_text(message, language)
-    return _Answer(f"{advice}\n\n{text}" if advice else text, intent, reset=True,
-                   action=_open_book(language) if kind == "book" else None)
+    return Answer(chat_texts.app_text(message, turn.language), intent, reset=True)
 
 
-def _convert(result: Dict[str, Any], state: Dict[str, Any], patient: Dict[str, Any], phone: str,
-             language: str) -> _Answer:
+def _convert(result: Dict[str, Any], state: Dict[str, Any], turn: Turn) -> Answer:
+    phone, patient, language = turn.phone, turn.patient, turn.language
     text = result["response"]
     intent = str(result.get("intent") or "UNKNOWN")
     buttons = result.get("interactive_buttons")
@@ -330,13 +270,13 @@ def _convert(result: Dict[str, Any], state: Dict[str, Any], patient: Dict[str, A
         # The agent's text stays complete: it has the phone numbers. Often it is only in English.
         if language != "ENGLISH" and not re.search(r"[^\W\d_a-zA-Z]", text):
             text = f"{_languages().translate_response('EMERGENCY_GUIDANCE', language)}\n\n{text}"
-        return _Answer(text, intent, _quick_replies(buttons, language))
+        return Answer(text, intent, _quick_replies(buttons, language))
 
     if state.get("selected_patient_id") not in (None, patient["id"]):
         # The agent switches patient when a message contains another family member's first name,
         # even in "Dr. Ravi timings". This answer is then about the wrong person.
         name = patient.get("first_name") or "the selected patient"
-        return _Answer(f"This chat is about {name}. To ask about another family member, please choose them in the "
+        return Answer(f"This chat is about {name}. To ask about another family member, please choose them in the "
                        f"app. If you did not mean a family member, please ask again without the name.",
                        HANDOFF["people"][0], reset=True)
 
@@ -345,24 +285,22 @@ def _convert(result: Dict[str, Any], state: Dict[str, Any], patient: Dict[str, A
               or state.get("conversation_state") in PAYMENT_STATES)
     if paying or intent in BOOKING_INTENTS:
         if paying:  # never show a payment request
-            return _handoff_answer("book" if intent in BOOKING_INTENTS else "pay", language)
-        doctors = [q for q in _quick_replies(buttons, language) if q["id"].startswith("btn_doc_")]
-        if doctors and not state.get("confirmation_pending"):
-            # Not reset: the next message can be the name of one of these doctors.
-            return _Answer(f"{text}\n\n{chat_texts.app_text(chat_texts.CHOOSE_DOCTOR, language)}", intent, doctors,
-                           action=_open_book(language))
+            return _handoff_answer("book" if intent in BOOKING_INTENTS else "pay", turn)
         # Keep useful advice, e.g. which department to see.
-        return _handoff_answer("book", language, advice=text)
+        doctor_ids = [int(m.group(1)) for m in (re.fullmatch(r"btn_doc_(\d{1,9})", i) for i in ids) if m]
+        if doctor_ids:
+            return chat_booking.agent_doctors(turn, doctor_ids, text)
+        return chat_booking.ask_department(turn, text)
     if (intent in PEOPLE_INTENTS or state.get("profile_update_field")
             or any(i.startswith("btn_select_pat") for i in ids)):
-        return _handoff_answer("people", language)
+        return _handoff_answer("people", turn)
     text = chat_texts.translate(text, language)
     files = chat_files.attachments(phone, patient["id"], result)
     if files:
         text = f"{text}\n\n{chat_texts.app_text(chat_texts.FILE_READY, language)}"
     elif result.get("media_document") or result.get("media_image"):
         text = f"{text}\n\n{chat_texts.app_text(chat_texts.FILES, language)}"
-    return _Answer(text, intent, _quick_replies(buttons, language), attachments=files)
+    return Answer(text, intent, _quick_replies(buttons, language), attachments=files)
 
 
 def _record_turn(conversation_id: int, after_id: int, patient_text: str, reply: str, language: str,
@@ -383,7 +321,7 @@ def _record_turn(conversation_id: int, after_id: int, patient_text: str, reply: 
             repo.chat_add(cur, conversation_id, "AI_AGENT", reply, language, intent)
 
 
-def _reply(answer: _Answer) -> Dict[str, Any]:
+def _reply(answer: Answer) -> Dict[str, Any]:
     return {"reply": {"text": chat_texts.plain(answer.text), "quick_replies": answer.quick_replies,
                       "cards": answer.cards, "attachments": answer.attachments, "action": answer.action},
             "intent": answer.intent}
@@ -391,31 +329,17 @@ def _reply(answer: _Answer) -> Dict[str, Any]:
 
 # ─── Taps on cards ───────────────────────────────────────────────────────────
 
-class Tap(NamedTuple):
-    """A tap on a card. The patient belongs to the account; ids in the payload are not checked yet."""
-    phone: str
-    patient: Dict[str, Any]
-    conversation_id: int
-    language: str
-    flow_id: Optional[int]
-    version: Optional[int]
-    payload: Any  # schemas.ChatTapPayloadIn
-
-
-# action type -> function returning (what the user chose, as shown in the chat; the answer)
-TAP_HANDLERS: Dict[str, Callable[[Tap], Tuple[str, _Answer]]] = {}
-
-
-def _outdated(tap: Tap) -> Tuple[str, _Answer]:
-    return "Selected an option", _Answer(chat_texts.app_text(chat_texts.CARD_OUTDATED, tap.language), "CARD_OUTDATED")
+# action type -> function(turn, action) returning (what the user chose, as shown in the chat; the answer)
+TAP_HANDLERS: Dict[str, Callable[[Turn, Any], Tuple[str, Answer]]] = {**chat_booking.TAP_HANDLERS}
 
 
 def _tap_turn(phone: str, patient: Dict[str, Any], action: Any, language: str) -> Dict[str, Any]:
     conversation_id, _ = _open_conversation(phone, patient["id"], language)
     with db.transaction() as cur:
         after_id = repo.chat_last_message_id(cur, conversation_id)
-    chosen, answer = TAP_HANDLERS.get(action.type, _outdated)(
-        Tap(phone, patient, conversation_id, language, action.flow_id, action.version, action.payload))
+    turn = Turn(phone, patient, conversation_id, language)
+    handler = TAP_HANDLERS.get(action.type)
+    chosen, answer = handler(turn, action) if handler else ("Selected an option", chat_booking.resume(turn))
     _record_turn(conversation_id, after_id, chosen, answer.text, language, answer.intent)
     return _reply(answer)
 
@@ -437,10 +361,6 @@ def tap_card(phone: str, patient_id: int, action: Any, language: str) -> Dict[st
 def send_message(phone: str, patient_id: int, text: Optional[str], quick_reply_id: Optional[str],
                  language: str) -> Dict[str, Any]:
     patient, account_ids = _patient(phone, patient_id)
-    if not patient["direct_match"]:
-        # The agent finds patients by phone number, so it would answer with the guardian's record.
-        raise MobileError(409, CHAT_FAILED, "Chat is not available for this family member, because they are "
-                                            "registered with a different phone number.")
     return _one_turn(phone, patient_id,
                      lambda: _turn(phone, patient, account_ids, text, quick_reply_id, LANGUAGES[language]))
 
@@ -468,9 +388,12 @@ def _turn(phone: str, patient: Dict[str, Any], account_ids, text: Optional[str],
     if not button and text and re.match(r"\s*(btn_|PATIENT_PROFILE_SELECT:)", text, re.I):
         button = text.strip()  # the agent treats such text as a button tap
     conversation_id, code = _open_conversation(phone, patient_id, language)
+    turn = Turn(phone, patient, conversation_id, language)
+    # The agent finds patients by phone number, so for a family member with another number it would
+    # answer with the guardian's record. Those can only use what works without the agent.
+    with_agent = patient["direct_match"]
     states = _states()
-    state = states.get_conversation_state(code)
-    doctor_asked = state.pop(DOCTOR_ASKED, False)
+    state = states.get_conversation_state(code) if with_agent else {}
     if not text or text.strip() == button:
         offered = {q["id"]: q["title"] for q in _quick_replies(state.get("interactive_buttons"), language)}
         text = offered.get(button, "Selected an option")
@@ -480,20 +403,32 @@ def _turn(phone: str, patient: Dict[str, Any], account_ids, text: Optional[str],
     references = _references(text, button, awaiting)
     _check_references(references + ([remembered] if remembered else []), account_ids)
 
+    with db.transaction() as cur:
+        after_id = repo.chat_last_message_id(cur, conversation_id)
+
     emergency = not button and _is_emergency(text)
     answer = None
     if not emergency and (button or not _is_medical_advice(text, language)):
         handoff = _handoff_for(button, text)
-        answer = (_chosen_doctor(button, text, {**state, DOCTOR_ASKED: doctor_asked}, handoff, language)
-                  or (_handoff_answer(handoff, language) if handoff else None)
-                  or _reschedule(phone, button, references, text, language))
-        if not answer and not button and not references and _RESCHEDULE_TEXT.search(text) \
-                and not re.search(r"\bcancel", text, re.I):
-            button = "btn_reschedule_appt"  # lists the appointments to choose from
+        booking = _booking(turn, button, text, handoff)
+        if booking and booking[1] is chat_booking.EMERGENCY:
+            emergency = True
+        elif booking:
+            text, answer = booking
+        elif handoff:
+            answer = _handoff_answer(handoff, turn)
+        else:
+            answer = _reschedule(phone, button, references, text, language)
+            if not answer and not button and not references and _RESCHEDULE_TEXT.search(text) \
+                    and not re.search(r"\bcancel", text, re.I):
+                button = "btn_reschedule_appt"  # lists the appointments to choose from
 
-    with db.transaction() as cur:
-        after_id = repo.chat_last_message_id(cur, conversation_id)
-
+    if answer is None and not with_agent:
+        if not emergency:
+            raise MobileError(409, CHAT_FAILED, "For this family member the chat can only book appointments, because "
+                                                "they are registered with a different phone number.")
+        answer = Answer(f"{_languages().translate_response('EMERGENCY_GUIDANCE', language)}\n\n108 / 112",
+                        "EMERGENCY_GUIDANCE")
     if answer is None:
         states.save_conversation_state(code, _pin(state, patient_id, language))
 
@@ -510,17 +445,10 @@ def _turn(phone: str, patient: Dict[str, Any], account_ids, text: Optional[str],
             # e.g. "severe chest pain, book appointment" opens the booking menu in the agent.
             result = ask("btn_emergency")
         state = states.get_conversation_state(code)
-        answer = _convert(result, state, patient, phone, language)
+        answer = _convert(result, state, turn)
 
-    if answer.reset:
-        state = _default_state(code, patient_id, language)
-    asks_doctor = (answer.intent == HANDOFF["book"][0]
-                   or any(q["id"].startswith("btn_doc_") for q in answer.quick_replies))
-    if answer.reset or asks_doctor or doctor_asked:
-        if asks_doctor:
-            state[DOCTOR_ASKED] = True
-            state["interactive_buttons"] = answer.quick_replies
-        states.save_conversation_state(code, _pin(state, patient_id, language))
+    if answer.reset and with_agent:
+        states.save_conversation_state(code, _default_state(code, patient_id, language))
     _record_turn(conversation_id, after_id, text, answer.text, language, answer.intent)
     if answer.intent in ("CANCEL_APPOINTMENT", "RESCHEDULE_APPOINTMENT"):
         cache_service.invalidate_cache("mobile_dates_")
