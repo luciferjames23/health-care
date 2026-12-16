@@ -4,6 +4,7 @@ import { Fragment, useEffect, useRef, useState, type ComponentRef } from 'react'
 import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { ChatAction, ChatLanguage } from '../../api/types';
+import { useAppointmentChanges } from '../../appointments/ChangesContext';
 import { CardRenderer } from '../../chat/cards/CardRenderer';
 import { LanguageSelector } from '../../chat/LanguageSelector';
 import { MessageBubble } from '../../chat/MessageBubble';
@@ -54,6 +55,13 @@ function Conversation({ patientId, language }: { patientId: number; language: Ch
   const { messages, quickReplies, action, loading, sending } = chat;
   const openScreen = useOpenScreen();
   const busy = loading || sending;
+
+  // So that My Appointments loads again.
+  const { changed } = useAppointmentChanges();
+  const booked = messages.filter(({ cards }) => cards?.some(({ type }) => type === 'booking_confirmed')).length;
+  useEffect(() => {
+    if (booked) changed();
+  }, [booked, changed]);
 
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const showNewest = () => scroll.current?.scrollToEnd({ animated: false });
@@ -134,17 +142,11 @@ function Conversation({ patientId, language }: { patientId: number; language: Ch
 
 function useOpenScreen() {
   const router = useRouter();
-  return ({ type, doctor_id, booking_id }: ChatAction) => {
+  return ({ booking_id }: ChatAction) => {
     // With the anchor, Back leads to the first screen of that tab.
-    const options = { withAnchor: true };
-    if (type === 'open_reschedule') {
-      if (booking_id) router.push({ pathname: '/appointments/reschedule/[id]', params: { id: booking_id } }, options);
-      else router.navigate('/appointments');
-    } else if (doctor_id) {
-      router.push({ pathname: '/book/doctor/[id]', params: { id: String(doctor_id) } }, options);
-    } else {
-      router.navigate('/book');
-    }
+    if (booking_id) {
+      router.push({ pathname: '/appointments/reschedule/[id]', params: { id: booking_id } }, { withAnchor: true });
+    } else router.navigate('/appointments');
   };
 }
 

@@ -4,6 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import type {
   AppointmentActionsCard,
   AppointmentListCard,
+  BookingConfirmedCard,
   CardAppointment,
   CardTap,
   ChatCard,
@@ -46,6 +47,8 @@ export function CardRenderer({ card, disabled, onTap }: CardRendererProps) {
       return <Slots card={card} {...shared} />;
     case 'confirm_booking':
       return <ConfirmBooking card={card} {...shared} />;
+    case 'booking_confirmed':
+      return <BookingConfirmed card={card} />;
     case 'appointment_list':
       return <AppointmentList card={card} {...shared} />;
     case 'appointment_actions':
@@ -125,23 +128,59 @@ function Slots({ card, disabled, choose }: CardProps<SlotPickerCard>) {
   );
 }
 
+/** The details of a booking, the same before and after confirming. */
+function BookingDetails({ card }: { card: ConfirmBookingCard | BookingConfirmedCard }) {
+  return (
+    <>
+      <Detail
+        label="Patient"
+        value={card.patient_relationship ? `${card.patient_name} (${card.patient_relationship})` : card.patient_name}
+      />
+      <Detail label="Doctor" value={card.doctor_name} />
+      {!!card.department && <Detail label="Department" value={card.department} />}
+    </>
+  );
+}
+
+function BookingNotes({ card }: { card: ConfirmBookingCard | BookingConfirmedCard }) {
+  return (
+    <>
+      {!!card.reason && <Text style={styles.note}>Reason: {card.reason}</Text>}
+      {!!card.insurance && <Text style={styles.note}>Insurance: {card.insurance}</Text>}
+    </>
+  );
+}
+
 function ConfirmBooking({ card, disabled, choose }: CardProps<ConfirmBookingCard>) {
-  const [reason, setReason] = useState(card.reason ?? '');
+  const [reason, setReason] = useState('');
+  const rescheduling = card.mode === 'reschedule';
   return (
     <View style={styles.card}>
-      <Detail label="Patient" value={card.patient_name} />
-      <Detail label="Doctor" value={[card.doctor_name, card.department].filter(Boolean).join(', ')} />
+      <BookingDetails card={card} />
       {!!card.old_date && <Detail label="Current time" value={when(card.old_date, card.old_time)} />}
       <Detail label={card.old_date ? 'New time' : 'Date and time'} value={when(card.date, card.time)} />
       {card.consultation_fee != null && <Detail label="Consultation fee" value={`₹${card.consultation_fee}`} />}
-      <ReasonInput
-        label={card.mode === 'book' ? 'Reason for the visit' : 'Reason for the change'}
-        value={reason}
-        onChangeText={setReason}
-        editable={!disabled}
+      <BookingNotes card={card} />
+      {rescheduling && (
+        <ReasonInput label="Reason for the change" value={reason} onChangeText={setReason} editable={!disabled} />
+      )}
+      <Buttons
+        buttons={card.buttons}
+        disabled={disabled}
+        onPress={(type, title) => choose(type, title, rescheduling ? { reason: reason.trim() || undefined } : undefined)}
       />
-      <Buttons buttons={card.buttons} disabled={disabled} onPress={(type, title) =>
-        choose(type, title, { reason: reason.trim() || undefined })} />
+    </View>
+  );
+}
+
+function BookingConfirmed({ card }: { card: BookingConfirmedCard }) {
+  return (
+    <View style={styles.card}>
+      <StatusBadge status="CONFIRMED" />
+      <Detail label="Booking number" value={card.booking_id} />
+      <BookingDetails card={card} />
+      <Detail label="Date and time" value={when(card.date, card.time)} />
+      <BookingNotes card={card} />
     </View>
   );
 }
@@ -228,6 +267,7 @@ const styles = StyleSheet.create({
   },
   title: { color: colors.text, fontSize: 16, fontWeight: '700' },
   label: { color: colors.muted },
+  note: { color: colors.text, fontSize: 16 },
   item: { color: colors.text, fontSize: 15, fontWeight: '600' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 });

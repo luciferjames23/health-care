@@ -265,9 +265,8 @@ class AttachmentOut(BaseModel):
 
 class ChatActionOut(BaseModel):
     """A button that opens a screen of the app."""
-    type: Literal["open_booking", "open_reschedule"]
+    type: Literal["open_reschedule"]
     title: str
-    doctor_id: Optional[int] = None
     booking_id: Optional[str] = None
 
 
@@ -315,6 +314,7 @@ class ConfirmBookingCardOut(_CardOut):
     type: Literal["confirm_booking"]
     mode: Literal["book", "reschedule"]
     patient_name: str
+    patient_relationship: Optional[str] = None
     doctor_name: str
     department: Optional[str] = None
     date: str
@@ -322,8 +322,22 @@ class ConfirmBookingCardOut(_CardOut):
     old_date: Optional[str] = None
     old_time: Optional[str] = None
     reason: Optional[str] = None
+    insurance: Optional[str] = None
     consultation_fee: Optional[float] = None
     buttons: List[CardButtonOut]
+
+
+class BookingConfirmedCardOut(_CardOut):
+    type: Literal["booking_confirmed"]
+    booking_id: str
+    patient_name: str
+    patient_relationship: Optional[str] = None
+    doctor_name: str
+    department: Optional[str] = None
+    date: str
+    time: str
+    reason: Optional[str] = None
+    insurance: Optional[str] = None
 
 
 class CardAppointmentOut(BaseModel):
@@ -371,8 +385,8 @@ class RecordSummaryCardOut(_CardOut):
 
 
 ChatCardOut = Annotated[
-    Union[DoctorListCardOut, SlotPickerCardOut, ConfirmBookingCardOut, AppointmentListCardOut,
-          AppointmentActionsCardOut, FileCardOut, RecordSummaryCardOut],
+    Union[DoctorListCardOut, SlotPickerCardOut, ConfirmBookingCardOut, BookingConfirmedCardOut,
+          AppointmentListCardOut, AppointmentActionsCardOut, FileCardOut, RecordSummaryCardOut],
     Field(discriminator="type"),
 ]
 

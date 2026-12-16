@@ -30,6 +30,10 @@ _COMPLAINT = re.compile(
 
 # In these scripts a word can have endings ("காய்ச்சலுக்கு"), so only its start is compared.
 _ENDINGS = re.compile(r"[\u0B80-\u0BFF\u0C00-\u0D7F]")
+# Words in the table that name a department or a kind of doctor or patient, not a problem.
+_NOT_SYMPTOM = re.compile(
+    r".*(ology|ologist|ician|specialist|doctor|physician|obstetrics|orthop\w*|pa?ediatrics?)|child|baby|infant|toddler"
+    r"|newborn|kid|children|cardiac|heart|skin|dental")
 _LETTER = r"[\u0600-\u06FF\u0900-\u0D7F]"
 
 
@@ -37,6 +41,7 @@ class Match(NamedTuple):
     emergency: bool = False
     department_id: Optional[int] = None
     department: Optional[str] = None
+    symptom: bool = False  # the message has a symptom or disease, not only the name of a department
 
 
 def _words(text: str) -> Set[str]:
@@ -52,6 +57,11 @@ def _contains(text: str, words: Set[str], term: str) -> bool:
     if term.isascii():
         wanted = _words(term)
         return bool(wanted) and wanted <= words
+    return has_word(text, term)
+
+
+def has_word(text: str, term: str) -> bool:
+    """For a term in an Indian script or Urdu."""
     if _ENDINGS.search(term):
         term, end = re.sub("[\u0BCD\u0C4D\u0CCD\u0D4D]$", "", term), ""  # the final mark changes before an ending
     else:
@@ -74,9 +84,10 @@ def find(texts: Iterable[str]) -> Optional[Match]:
     terms = sorted((t for t in terms if not t["is_emergency"]), key=lambda t: (
         t["priority"], -len(t["term"].split()), -len(t["term"])))
     prepared = [(text, _words(text)) for text in texts]
-    for term in terms:
-        if any(_contains(text, words, term["term"]) for text, words in prepared):
-            return Match(department_id=term["department_id"], department=term["department"])
+    found = [t for t in terms if any(_contains(text, words, t["term"]) for text, words in prepared)]
+    if found:
+        return Match(department_id=found[0]["department_id"], department=found[0]["department"],
+                     symptom=any(not _NOT_SYMPTOM.fullmatch(t["term"]) for t in found))
     for department in departments:
         if any(_words(department["name"]) <= words for _, words in prepared):
             return Match(department_id=department["id"], department=department["name"])
@@ -132,4 +143,6 @@ def ask_model(text: str, departments: List[Dict[str, Any]]) -> Optional[Match]:
         return None
     if chosen == "EMERGENCY":
         return Match(emergency=True)
-    return Match(department_id=names[chosen], department=chosen) if isinstance(chosen, str) and chosen in names else None
+    if not isinstance(chosen, str) or chosen not in names:
+        return None
+    return Match(department_id=names[chosen], department=chosen, symptom=True)

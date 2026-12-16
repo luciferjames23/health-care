@@ -131,9 +131,19 @@ def list_appointments(phone: str, patient_id: Optional[int], scope: str) -> List
         return [_to_out(r, now) for r in repo.appointments_list(cur, ids, scope, now, MAX_LISTED)]
 
 
+def _save_insurance(booking_id: str, insurance: str) -> None:
+    """The appointment is booked already, so a failure here must not look like a failed booking."""
+    try:
+        with db.transaction() as cur:
+            repo.appointment_set_insurance(cur, booking_id, insurance)
+    except Exception as error:
+        logger.error("Insurance answer not saved: %s", type(error).__name__)
+
+
 def book(phone: str, patient_id: int, doctor_id: int, day: date, at: str, reason: Optional[str],
-         idempotency_key: str) -> Tuple[Dict[str, Any], bool]:
-    """Returns (appointment, created). Repeating a request with the same key returns the first booking."""
+         idempotency_key: str, insurance: Optional[str] = None) -> Tuple[Dict[str, Any], bool]:
+    """Returns (appointment, created). Repeating a request with the same key returns the first booking.
+    `insurance`: INSURED, SELF_PAY or NOT_SURE; only the chat asks for it."""
     patient_scope.assert_patient_access(phone, patient_id)
     request_hash = hashlib.sha256(
         json.dumps([patient_id, doctor_id, day.isoformat(), at, reason]).encode()).hexdigest()
@@ -162,6 +172,8 @@ def book(phone: str, patient_id: int, doctor_id: int, day: date, at: str, reason
             created = True
     if created:
         doctor_service.forget_available_dates(doctor_id)
+    if insurance:  # also on a repeat: the first attempt can have stopped before this
+        _save_insurance(booking_id, insurance)
     return get_appointment(phone, booking_id), created
 
 

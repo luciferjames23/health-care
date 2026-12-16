@@ -2,6 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Tabs } from 'expo-router';
 import type { ComponentProps } from 'react';
 
+import { AppointmentChangesProvider } from '../../appointments/ChangesContext';
 import { PatientSwitcher } from '../../components/PatientSwitcher';
 import { PatientProvider } from '../../patients/PatientContext';
 
@@ -14,19 +15,22 @@ function tabIcon(name: ComponentProps<typeof Ionicons>['name']) {
 export default function TabsLayout() {
   return (
     <PatientProvider>
-      <Tabs screenOptions={{ headerRight: () => <PatientSwitcher /> }}>
-        <Tabs.Screen name="index" options={{ title: 'Home', tabBarIcon: tabIcon('home-outline') }} />
-        {/* This one and the next have their own header, with a back button. */}
-        <Tabs.Screen
-          name="book"
-          options={{ title: 'Book', tabBarIcon: tabIcon('add-circle-outline'), headerShown: false }}
-        />
-        <Tabs.Screen
-          name="appointments"
-          options={{ title: 'My Appointments', tabBarIcon: tabIcon('calendar-outline'), headerShown: false }}
-        />
-        <Tabs.Screen name="chat" options={{ title: 'Chat', tabBarIcon: tabIcon('chatbubble-ellipses-outline') }} />
-      </Tabs>
+      {/* Above the tabs, because the chat changes appointments too. */}
+      <AppointmentChangesProvider>
+        <Tabs screenOptions={{ headerRight: () => <PatientSwitcher /> }}>
+          <Tabs.Screen name="index" options={{ title: 'Home', tabBarIcon: tabIcon('home-outline') }} />
+          {/* This one and the next have their own header, with a back button. */}
+          <Tabs.Screen
+            name="book"
+            options={{ title: 'Book', tabBarIcon: tabIcon('add-circle-outline'), headerShown: false }}
+          />
+          <Tabs.Screen
+            name="appointments"
+            options={{ title: 'My Appointments', tabBarIcon: tabIcon('calendar-outline'), headerShown: false }}
+          />
+          <Tabs.Screen name="chat" options={{ title: 'Chat', tabBarIcon: tabIcon('chatbubble-ellipses-outline') }} />
+        </Tabs>
+      </AppointmentChangesProvider>
     </PatientProvider>
   );
 }

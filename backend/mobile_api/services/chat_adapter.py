@@ -4,7 +4,7 @@ The agent (agent/agent_service.py) is called unchanged. This module adds what th
   - one conversation per (account phone, patient), channel MOBILE_APP, closed after 24 h idle;
   - the patient chosen in the app is pinned before every turn, so the agent never asks for or
     switches to another family member;
-  - finding a department and doctor is done here with cards (chat_booking), without the agent;
+  - booking is done here with cards (chat_booking), without the agent;
   - rescheduling, paying and editing people are handed over to the app's own screens. The agent's
     payments are simulated and would be stored as SUCCESS although nobody paid. An `action` in the
     reply is the button that opens the screen, with the doctor or appointment already chosen;
@@ -60,7 +60,7 @@ _PAY_TEXT = re.compile(
     r"^\s*((make|confirm)\s+payment|pay(ment)?(\s+(now|fee|fees|rs|my|the|bill|billing|at|by|with|via|₹|\d).*)?"
     r"|g(oogle)?\s*pay(ment)?|phone\s*pe|paytm|upi|net\s*banking)\s*[.!]?\s*$", re.I)
 _BOOK_TEXT = re.compile(
-    r"\b(book|schedule|fix|reserve)\b.*\b(appointments?|appt|consultation|slot|doctor|dr|visit|for my)\b"
+    r"\b(book|schedule|fix|reserve)\b.*\b(appointments?|appt|consultation|slot|doctor|dr|visit|for (?:my|our|an?|someone))\b"
     r"|\b(make|take|need|want)\s+(an?\s+)?(appointment|appt)\b|^\s*(book|booking|appointment)\s*$", re.I)
 _PEOPLE_TEXT = re.compile(
     r"\b(switch|change|select)\s+(the\s+)?(patient|profile)\b|\bregister\b.*\bpatient\b|^\s*new patient\s*$"
@@ -200,15 +200,16 @@ def _check_references(references: List[str], account_ids) -> None:
 # ─── Booking and rescheduling ────────────────────────────────────────────────
 
 def _booking(turn: Turn, button: Optional[str], text: str, handoff: Optional[str]) -> Optional[Tuple[str, Answer]]:
-    """(what the user chose or wrote, answer) for a department, doctor or symptom."""
+    """(what the user chose or wrote, answer) for everything that belongs to booking an appointment."""
+    if button and button.startswith("bk_"):
+        return chat_booking.tapped_chip(turn, button)
     tapped = re.fullmatch(r"btn_(doc|dept)_(\d{1,9})", button or "", re.I)
     if tapped:
         choose = chat_booking.tapped_doctor if tapped.group(1).lower() == "doc" else chat_booking.tapped_department
         return choose(turn, int(tapped.group(2)))
     if button or handoff not in (None, "book"):
         return None
-    answer = (chat_booking.typed_doctor(turn, text, handoff == "book")
-              or chat_booking.route(turn, text, _normalized(text), handoff == "book"))
+    answer = chat_booking.typed(turn, text, _normalized(text), handoff == "book")
     return (text, answer) if answer else None
 
 
@@ -256,12 +257,12 @@ def _quick_replies(buttons: Any, language: str) -> List[Dict[str, str]]:
 
 def _handoff_answer(kind: str, turn: Turn) -> Answer:
     if kind == "book":
-        return chat_booking.ask_department(turn)
+        return chat_booking.start(turn)
     intent, message = HANDOFF[kind]
     return Answer(chat_texts.app_text(message, turn.language), intent, reset=True)
 
 
-def _convert(result: Dict[str, Any], state: Dict[str, Any], turn: Turn) -> Answer:
+def _convert(result: Dict[str, Any], state: Dict[str, Any], turn: Turn, question: str) -> Answer:
     phone, patient, language = turn.phone, turn.patient, turn.language
     text = result["response"]
     intent = str(result.get("intent") or "UNKNOWN")
@@ -286,11 +287,11 @@ def _convert(result: Dict[str, Any], state: Dict[str, Any], turn: Turn) -> Answe
     if paying or intent in BOOKING_INTENTS:
         if paying:  # never show a payment request
             return _handoff_answer("book" if intent in BOOKING_INTENTS else "pay", turn)
-        # Keep useful advice, e.g. which department to see.
         doctor_ids = [int(m.group(1)) for m in (re.fullmatch(r"btn_doc_(\d{1,9})", i) for i in ids) if m]
         if doctor_ids:
-            return chat_booking.agent_doctors(turn, doctor_ids, text)
-        return chat_booking.ask_department(turn, text)
+            return chat_booking.agent_doctors(turn, doctor_ids, text, question)
+        # Without the agent's text: it can ask for something the patient has already told.
+        return chat_booking.start(turn)
     if (intent in PEOPLE_INTENTS or state.get("profile_update_field")
             or any(i.startswith("btn_select_pat") for i in ids)):
         return _handoff_answer("people", turn)
@@ -445,7 +446,7 @@ def _turn(phone: str, patient: Dict[str, Any], account_ids, text: Optional[str],
             # e.g. "severe chest pain, book appointment" opens the booking menu in the agent.
             result = ask("btn_emergency")
         state = states.get_conversation_state(code)
-        answer = _convert(result, state, turn)
+        answer = _convert(result, state, turn, text)
 
     if answer.reset and with_agent:
         states.save_conversation_state(code, _default_state(code, patient_id, language))

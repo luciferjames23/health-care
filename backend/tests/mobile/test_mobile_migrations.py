@@ -1,4 +1,4 @@
-"""Static checks for the mobile migrations 050-057 (no database needed).
+"""Static checks for the mobile migrations 050-058 (no database needed).
 
 The SQL itself was verified against a throwaway PostgreSQL 17 instance: tables with
 migration-style CHECKs get widened under the same name, tables without CHECKs are left
@@ -22,6 +22,7 @@ FILES = {
     "055": "055_appointments_double_booking_index.sql",
     "056": "056_mobile_chat_flows.sql",
     "057": "057_symptom_department_map.sql",
+    "058": "058_appointments_insurance_status.sql",
 }
 
 
@@ -42,7 +43,7 @@ def columns(sql, table):
 
 def test_files_exist_and_sort_after_existing_migrations():
     sql_files = sorted(f for f in os.listdir(MIGRATIONS_DIR) if f.endswith(".sql"))
-    assert sql_files[-8:] == list(FILES.values())
+    assert sql_files[-9:] == list(FILES.values())
 
 
 @pytest.mark.parametrize("key", ["050", "051", "052", "054", "055", "056", "057"])

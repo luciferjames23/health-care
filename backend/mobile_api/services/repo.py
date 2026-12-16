@@ -236,6 +236,22 @@ def appointment_get(cur, booking_id: str) -> Optional[Dict[str, Any]]:
     return _row(cur, cur.fetchone())
 
 
+def appointment_set_insurance(cur, booking_id: str, status: str) -> None:
+    cur.execute("UPDATE appointments SET insurance_status = %s WHERE booking_id = %s", (status, booking_id))
+
+
+def insurance_valid(cur, patient_id: int, today) -> Optional[str]:
+    """The insurer of a policy that covers today. `status` stays 'Active' after the end date, so both count."""
+    cur.execute(
+        "SELECT COALESCE(NULLIF(insurance_provider, ''), 'Insurance') FROM patient_insurance "
+        "WHERE patient_id = %s AND UPPER(status) = 'ACTIVE' AND (coverage_start_date IS NULL OR coverage_start_date <= %s) "
+        "AND (coverage_end_date IS NULL OR coverage_end_date >= %s) ORDER BY insurance_id DESC LIMIT 1",
+        (patient_id, today, today),
+    )
+    row = cur.fetchone()
+    return row[0] if row else None
+
+
 # ─── mobile_idempotency_keys ─────────────────────────────────────────────────
 
 def idempotency_get(cur, phone: str, key: str, since) -> Optional[Dict[str, Any]]:

@@ -333,25 +333,6 @@ test('switching patient shows only their history, also when an answer arrives la
   expect(screen.queryByText('Question of child')).toBeNull();
 });
 
-test('the booking button opens the chosen doctor, with the Book tab below it', async () => {
-  answers = [answer('Dr. Test', [], { action: { type: 'open_booking', title: 'Choose date and time', doctor_id: 7 } })];
-  await open();
-  await send('Test');
-  await tap('Choose date and time');
-  expect(screen).toHavePathname('/book/doctor/7');
-  await act(async () => router.back());
-  await settle();
-  expect(screen).toHavePathname('/book');
-});
-
-test('the booking button without a doctor opens the Book tab', async () => {
-  answers = [answer('Book', [], { action: { type: 'open_booking', title: 'Open Book' } })];
-  await open();
-  await send('book appointment');
-  await tap('Open Book');
-  expect(screen).toHavePathname('/book');
-});
-
 test('the reschedule button opens the appointment, and goes away with the next message', async () => {
   const action = { type: 'open_reschedule', title: 'Reschedule', booking_id: 'APT1' };
   answers = [answer('One', [], { action }), answer('Two'), answer('Three', [], { action })];
@@ -417,17 +398,53 @@ test.each([
   expect(button(label)).toBeDisabled();
 });
 
-test('the confirm card shows the details and sends the reason', async () => {
-  const buttons = [{ type: 'confirm', title: 'Confirm' }, { type: 'change_slot', title: 'Change time' }];
+const BOOKING = {
+  patient_name: 'Child',
+  patient_relationship: 'Son',
+  doctor_name: 'Dr. Test',
+  department: 'Cardiology',
+  date: '2026-12-18',
+  time: '09:00',
+  reason: 'Fever',
+  insurance: 'Self-pay',
+};
+
+test('the confirm card shows reason and insurance without asking again, then the booking is shown', async () => {
+  const buttons = [{ type: 'confirm', title: 'Confirm' }, { type: 'change', title: 'Change' }];
   answers = [
-    cards({ ...FLOW, type: 'confirm_booking', mode: 'book', patient_name: 'Owner', doctor_name: 'Dr. Test', date: '2026-12-18', time: '09:00', buttons }),
+    cards({ ...FLOW, type: 'confirm_booking', mode: 'book', ...BOOKING, buttons }),
+    answer('Booked', [{ id: 'btn_my_appts', title: 'My appointments' }], {
+      cards: [{ type: 'booking_confirmed', booking_id: 'APT123', ...BOOKING }],
+    }),
   ];
   await open();
   await send('a');
-  expect(screen.getByText('Fri 18 Dec 2026 · 09:00')).toBeTruthy();
-  await fireEvent.changeText(screen.getByLabelText('Reason for the visit'), ' Fever ');
+  for (const text of ['Child (Son)', 'Cardiology', 'Fri 18 Dec 2026 · 09:00', 'Reason: Fever', 'Insurance: Self-pay']) {
+    expect(screen.getByText(text)).toBeTruthy();
+  }
+  expect(screen.queryByLabelText(/^Reason for/)).toBeNull();
   await tap('Confirm');
-  expect(sent[1]).toEqual(action('confirm', { reason: 'Fever' }));
+  expect(sent[1]).toEqual({ patient_id: 1, language: 'en', action: { type: 'confirm', ...FLOW } });
+  expect(screen.getByText('APT123')).toBeTruthy();
+  expect(button('My appointments')).toBeEnabled();
+  expect(screen).toHavePathname('/chat');
+});
+
+test('My Appointments loads again after a booking in the chat', async () => {
+  let lists = 0;
+  api.defaults.adapter = async (config) => {
+    if (!config.url?.startsWith('/appointments')) return server(config);
+    lists += 1;
+    return reply(config, 200, []);
+  };
+  answers = [cards({ type: 'booking_confirmed', booking_id: 'APT123', ...BOOKING })];
+  await renderRouter(routes, { initialUrl: '/appointments' });
+  await settle();
+  const before = lists;
+  await act(async () => router.navigate('/chat'));
+  await settle();
+  await send('a');
+  expect(lists).toBeGreaterThan(before);
 });
 
 test('file and record cards are shown, unknown cards are left out', async () => {

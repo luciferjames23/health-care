@@ -201,15 +201,31 @@ export interface ConfirmBookingCard extends CardBase {
   type: 'confirm_booking';
   mode: 'book' | 'reschedule';
   patient_name: string;
+  /** "Self", "Son" and so on, in the chat's language. */
+  patient_relationship?: string;
   doctor_name: string;
   department?: string;
   date: string;
   time: string;
+  insurance?: string;
   old_date?: string;
   old_time?: string;
   reason?: string;
   consultation_fee?: number;
   buttons: CardButton[];
+}
+
+export interface BookingConfirmedCard extends CardBase {
+  type: 'booking_confirmed';
+  booking_id: string;
+  patient_name: string;
+  patient_relationship?: string;
+  doctor_name: string;
+  department?: string;
+  date: string;
+  time: string;
+  reason?: string;
+  insurance?: string;
 }
 
 export interface CardAppointment {
@@ -255,6 +271,7 @@ export type ChatCard =
   | DoctorListCard
   | SlotPickerCard
   | ConfirmBookingCard
+  | BookingConfirmedCard
   | AppointmentListCard
   | AppointmentActionsCard
   | FileCard
@@ -275,9 +292,8 @@ export interface ChatAttachment {
 
 /** A button that opens a screen of the app. */
 export interface ChatAction {
-  type: 'open_booking' | 'open_reschedule';
+  type: 'open_reschedule';
   title: string;
-  doctor_id?: number;
   booking_id?: string;
 }
 

@@ -48,6 +48,7 @@ class FakeDB:
         self.messages = []
         self.flows = {}
         self.terms = []
+        self.policies = []  # (patient id, insurer, valid until)
         self.notifications = []
         self.audit = []
         self.billing = []
@@ -235,6 +236,12 @@ class FakeDB:
 
     def appointment_get(self, cur, booking_id):
         return next((self._appointment_row(a) for a in self.appointments if a["booking_id"] == booking_id), None)
+
+    def appointment_set_insurance(self, cur, booking_id, status):
+        self.appointment(booking_id)["insurance_status"] = status
+
+    def insurance_valid(self, cur, patient_id, today):
+        return next((insurer for pid, insurer, until in self.policies if pid == patient_id and until >= today), None)
 
     def idempotency_get(self, cur, phone, key, since):
         row = self.idempotency.get((phone, key))
@@ -501,7 +508,7 @@ REPO_FUNCTIONS = [
     "refresh_revoke", "refresh_revoke_all", "patients_for_phone",
     "patient_update", "patient_find_identical", "dependent_insert",
     "departments_active", "doctors_active", "doctor_get", "doctor_shifts", "doctor_booked",
-    "appointments_list", "appointment_get", "idempotency_get", "idempotency_put",
+    "appointment_set_insurance", "insurance_valid", "appointments_list", "appointment_get", "idempotency_get", "idempotency_put",
     "chat_active", "chat_close", "chat_create", "chat_last_message_id", "chat_messages_after", "chat_hide",
     "departments_bookable", "symptom_terms", "flow_get", "flow_save",
     "chat_add", "chat_history", "appointment_owners", "appointment_booking_ids", "device_upsert", "device_revoke",

@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from fakes import connect_appointment_service
 from mobile_api.services import chat_adapter, chat_booking, chat_files, chat_routing, chat_texts, token_service
 from mobile_api.services.chat_flow import Answer
 
@@ -395,6 +396,16 @@ def action(response):
     return response.json()["reply"].get("action")
 
 
+def titles(response):
+    return [q["title"] for q in response.json()["reply"]["quick_replies"]]
+
+
+def picker(response):
+    [card] = cards(response)
+    assert card["type"] == "slot_picker", card
+    return card
+
+
 def cards(response):
     return response.json()["reply"]["cards"]
 
@@ -409,25 +420,27 @@ def departments(response):
 
 @pytest.mark.parametrize("body", [{"text": "Moorthy"}, {"text": "dr moorthy please"}, {"text": "K. Moorthy"},
                                   {"quick_reply_id": "btn_doc_11"}])
-def test_doctor_chosen_after_symptoms_opens_the_booking_screen(chat, agent, body):
+def test_doctor_chosen_after_symptoms_shows_the_free_dates(chat, agent, body):
     agent.answers = [DOCTORS]
     chat("I have fever")
     r = chat(**body)
-    assert action(r) == {"type": "open_booking", "title": "Choose date and time", "doctor_id": 11}
+    assert picker(r)["doctor_id"] == 11
     assert "Dr. K Moorthy" in r.json()["reply"]["text"]
     assert agent.calls == []
+    assert action(r) is None and "Book tab" not in r.text
 
 
 def test_another_doctor_can_be_chosen_afterwards(chat, agent):
     agent.answers = [DOCTORS]
     chat("I have fever")
     chat("Moorthy")
-    assert action(chat("Asha"))["doctor_id"] == 10
+    assert picker(chat("Asha"))["doctor_id"] == 10
 
 
-def test_doctor_name_after_the_booking_handover(chat, agent):
+def test_doctor_name_after_the_booking_handover(chat, agent, fake_db):
     chat("book appointment")
-    assert action(chat("Moorthy"))["doctor_id"] == 11
+    assert "Fever" in titles(chat("Moorthy"))  # no reason was given yet, so it is asked
+    assert fake_db.flows[1]["data"]["doctor_id"] == 11
     assert agent.calls == []
 
 
@@ -442,13 +455,14 @@ def test_two_doctors_with_the_same_name(chat, agent):
     r = chat("Rao")
     assert action(r) is None
     assert doctor_ids(r) == [10, 12]
-    assert action(chat(action=select(r, 12)))["doctor_id"] == 12
+    assert "Fever" in titles(chat(action=select(r, 12)))
     assert seen(chat)[-2] == ("user", "Dr. Sanjay Rao")
 
 
-def test_booking_text_with_a_doctor(chat, agent):
-    assert action(chat("book dr moorthy tomorrow 10am"))["doctor_id"] == 11
-    assert departments(chat("book for my son")) == ["Cardiology", "General Medicine", "Pediatrics"]
+def test_booking_text_with_a_doctor(chat, agent, service):
+    assert "Fever" in titles(chat("book dr moorthy tomorrow 10am"))
+    r = chat(quick_reply_id="bk_reason_3")  # date and time are known, so insurance is next
+    assert titles(r) == ["Insured", "Self-pay", "Not sure"]
 
 
 @pytest.mark.parametrize("text", ["Dr. Moorthy timings", "not Moorthy", "yes", "Gone", "hospital timings"])
@@ -467,7 +481,7 @@ def test_a_bare_name_is_a_doctor_only_after_the_question(chat, agent):
     assert len(agent.calls) == 1
     chat("I have fever")
     chat("hospital timings")  # a question in between does not end the booking
-    assert action(chat("Moorthy"))["doctor_id"] == 11
+    assert picker(chat("Moorthy"))["doctor_id"] == 11
     assert len(agent.calls) == 2
 
 
@@ -727,17 +741,18 @@ def test_doctor_card_tap_continues_and_an_old_card_shows_the_doctors_again(chat,
     old = chat("fever")
     new = chat("fever")
     r = chat(action=select(old, 11))
-    assert action(r) is None and doctor_ids(r) == [10, 11]
-    assert chat(action=select(new, 11)).json()["reply"]["cards"]  # also old by now
+    assert doctor_ids(r) == [10, 11]
+    assert doctor_ids(chat(action=select(new, 11)))  # also old by now
     r = chat(action=select(chat("fever"), 11))
-    assert action(r)["doctor_id"] == 11
+    assert picker(r)["doctor_id"] == 11
     assert seen(chat)[-2] == ("user", "Dr. K Moorthy")
-    assert fake_db.flows[1]["data"] == {"reason": "fever", "doctor_id": 11, "department_id": 1}
+    data = fake_db.flows[1]["data"]
+    assert (data["visit_reason"], data["doctor_id"], data["department_id"]) == ("Fever", 11, 1)
 
 
 def test_a_doctor_that_is_not_on_the_card_is_refused(chat, agent):
     r = chat("fever")
-    assert action(chat(action=select(r, 12))) is None
+    assert doctor_ids(chat(action=select(r, 12))) == [10, 11]
 
 
 def test_expired_flow(chat, agent, fake_db):
@@ -834,7 +849,292 @@ def test_model_can_report_an_emergency(chat, agent, llm):
 def test_family_member_with_another_phone_can_book(chat, agent):
     r = chat("chest pain", patient_id=3)
     assert doctor_ids(r) == [12]
-    assert action(chat(action=select(r, 12), patient_id=3))["doctor_id"] == 12
+    assert picker(chat(action=select(r, 12), patient_id=3))["doctor_id"] == 12
     body = chat("snake bite", patient_id=3).json()
     assert body["intent"] == "EMERGENCY_GUIDANCE" and "108" in body["reply"]["text"]
     assert agent.calls == []
+
+
+# ── the whole booking inside the chat ──
+
+@pytest.fixture
+def service(agent, fake_db, monkeypatch):
+    """The real appointment_service, on the fake database."""
+    connect_appointment_service(monkeypatch, fake_db)
+
+
+def tap(response, kind, **payload):
+    card = cards(response)[0]
+    return {"type": kind, "flow_id": card["flow_id"], "version": card["version"], "payload": payload}
+
+
+def choose_slot(chat, response, position=2, at="10:00", **body):
+    """Chooses a later day, so that the time is never in the past."""
+    day = picker(response)["dates"][position]
+    response = chat(action=tap(response, "select_date", date=day), **body)
+    assert picker(response)["selected_date"] == day and at in picker(response)["slots"]
+    return day, chat(action=tap(response, "select_slot", date=day, time=at), **body)
+
+
+def to_confirm(chat, text="I have fever", **body):
+    r = chat(text, **body)
+    r = chat(action=select(r, 11), **body)
+    day, r = choose_slot(chat, r, **body)
+    return day, chat(quick_reply_id="bk_ins_SELF_PAY", **body)
+
+
+def test_full_booking_inside_the_chat(chat, agent, fake_db, service):
+    replies = [chat("I have fever")]
+    replies.append(chat(action=select(replies[-1], 11)))
+    day, r = choose_slot(chat, replies[-1])
+    assert titles(r) == ["Insured", "Self-pay", "Not sure"]
+    replies += [r, chat(quick_reply_id="bk_ins_SELF_PAY")]
+    [card] = cards(replies[-1])
+    assert (card["type"], card["patient_name"], card["patient_relationship"]) == ("confirm_booking", "Ravi Patient", "Self")
+    assert (card["doctor_name"], card["department"], card["date"], card["time"], card["reason"], card["insurance"]) == (
+        "Dr. K Moorthy", "General Medicine", day, "10:00", "Fever", "Self-pay")
+    assert [b["title"] for b in card["buttons"]] == ["Confirm", "Change"] and fake_db.appointments == []
+
+    r = chat(action=tap(replies[-1], "confirm"))
+    [booked], [row] = cards(r), fake_db.appointments
+    assert (booked["type"], booked["booking_id"]) == ("booking_confirmed", row["booking_id"])
+    assert r.json()["reply"]["quick_replies"] == [{"id": "btn_my_appts", "title": "My appointments"},
+                                                  {"id": "btn_main_menu", "title": "Main Menu"}]
+    assert (row["patient_id"], row["doctor_id"], row["date"].isoformat(), row["reason"], row["insurance_status"],
+            row["booking_source"]) == (1, 11, day, "Fever", "SELF_PAY", "MOBILE_APP")
+    assert agent.calls == []
+    assert all("Book tab" not in x.text and action(x) is None for x in replies + [r])
+
+
+def test_booking_by_typing(chat, agent, fake_db, service):
+    chat("I have fever since 2 days")
+    assert picker(chat("Moorthy"))
+    assert picker(chat("tomorrow"))["selected_date"]
+    assert titles(chat("11 am")) == ["Insured", "Self-pay", "Not sure"]
+    assert cards(chat("no insurance"))[0]["time"] == "11:00"
+    assert cards(chat("yes"))[0]["type"] == "booking_confirmed"
+    assert fake_db.appointments[0]["reason"] == "Fever since 2 days" and agent.calls == []
+
+
+# ── reason ──
+
+REASON_QUESTION = "reason for the visit"
+
+
+def test_a_given_reason_is_carried_and_not_asked_again(chat, agent, fake_db, service):
+    day, r = to_confirm(chat, "I have diabetes")
+    assert cards(r)[0]["reason"] == "Diabetes"
+    chat("book appointment")
+    chat("Asha")  # another doctor: the reason stays
+    assert fake_db.flows[1]["data"]["visit_reason"] == "Diabetes"
+    assert not any(REASON_QUESTION in text for role, text in seen(chat) if role == "assistant")
+
+
+def test_without_a_reason_it_is_asked_once(chat, agent, fake_db):
+    chat("cardiology")
+    r = chat("Sanjay")
+    assert REASON_QUESTION in r.json()["reply"]["text"]
+    assert titles(r) == ["General checkup", "Follow-up visit", "Fever", "Pain", "Other"]
+    assert "type the reason" in chat(quick_reply_id="bk_reason_other").json()["reply"]["text"]
+    r = chat("my stent was placed last year")
+    assert picker(r) and fake_db.flows[1]["data"]["visit_reason"] == "My stent was placed last year"
+    assert sum(REASON_QUESTION in text for _, text in seen(chat)) == 1
+
+
+def test_reason_chip_is_saved_in_english(chat, agent, fake_db):
+    chat("cardiology", language="ta")
+    chat("Sanjay", language="ta")
+    r = chat(quick_reply_id="bk_reason_1", language="ta")
+    assert picker(r) and fake_db.flows[1]["data"]["visit_reason"] == "General checkup"
+    assert seen(chat)[-2][1] == "பொது பரிசோதனை"
+
+
+# ── insurance ──
+
+INSURANCE_QUESTION = "health insurance for this visit"
+
+
+def test_insurance_is_asked_once_and_saved(chat, agent, fake_db, service):
+    day, r = to_confirm(chat)
+    chat(action=tap(r, "change"))
+    _, r = choose_slot(chat, chat(quick_reply_id="bk_change_time"), position=3, at="11:00")
+    assert cards(r)[0]["insurance"] == "Self-pay"  # not asked for the new time
+    chat(action=tap(r, "confirm"))
+    assert sum(INSURANCE_QUESTION in text for _, text in seen(chat)) == 1
+    assert fake_db.appointments[0]["insurance_status"] == "SELF_PAY"
+
+
+def test_valid_insurance_on_record_is_shown_and_not_asked(chat, agent, fake_db, service):
+    fake_db.policies = [(1, "Star Health", date(2099, 1, 1))]
+    _, r = choose_slot(chat, chat(action=select(chat("fever"), 11)))
+    assert cards(r)[0]["insurance"] == "Insured (Star Health)"
+    chat(action=tap(r, "confirm"))
+    assert fake_db.appointments[0]["insurance_status"] == "INSURED"
+
+
+def test_expired_insurance_is_asked(chat, agent, fake_db, service):
+    fake_db.policies = [(1, "Star Health", date(2020, 1, 1))]
+    _, r = choose_slot(chat, chat(action=select(chat("fever"), 11)))
+    assert INSURANCE_QUESTION in r.json()["reply"]["text"]
+
+
+def test_insurance_that_cannot_be_saved_does_not_undo_the_booking(chat, agent, fake_db, service, monkeypatch):
+    from mobile_api.services import repo
+
+    def fail(*args):
+        raise RuntimeError("no such column")
+    monkeypatch.setattr(repo, "appointment_set_insurance", fail)
+    _, r = to_confirm(chat)
+    assert cards(chat(action=tap(r, "confirm")))[0]["type"] == "booking_confirmed"
+
+
+# ── the time is gone, repeated taps ──
+
+def test_slot_taken_shows_fresh_times(chat, agent, fake_db, service):
+    day, r = to_confirm(chat)
+    fake_db.book(11, date.fromisoformat(day), "10:00", patient_id=50)
+    r = chat(action=tap(r, "confirm"))
+    assert "no longer available" in r.json()["reply"]["text"]
+    card = picker(r)
+    assert card["selected_date"] == day and "10:00" not in card["slots"] and "10:30" in card["slots"]
+    r = chat(action=tap(r, "select_slot", date=day, time="10:30"))
+    assert (cards(r)[0]["reason"], cards(r)[0]["insurance"]) == ("Fever", "Self-pay")  # nothing is asked again
+    assert cards(chat(action=tap(r, "confirm")))[0]["type"] == "booking_confirmed"
+
+
+def test_repeated_confirm_creates_one_booking(chat, agent, fake_db, service):
+    _, r = to_confirm(chat)
+    first, second = chat(action=tap(r, "confirm")), chat(action=tap(r, "confirm"))
+    assert cards(first) == cards(second) and len(fake_db.appointments) == 1
+
+
+def test_same_idempotency_key_creates_one_booking(chat, agent, fake_db, service):
+    _, r = to_confirm(chat)
+    before = copy.deepcopy(fake_db.flows)
+    first = chat(action=tap(r, "confirm"))
+    fake_db.flows = before  # as if the server had stopped right after saving the booking
+    second = chat(action=tap(r, "confirm"))
+    assert cards(first)[0]["booking_id"] == cards(second)[0]["booking_id"]
+    assert len(fake_db.appointments) == len(fake_db.idempotency) == 1
+
+
+# ── emergency in the middle ──
+
+@pytest.mark.parametrize("step", ["doctor", "slot", "insurance", "confirm"])
+def test_emergency_word_in_the_middle_of_a_booking(chat, agent, fake_db, service, step):
+    r = chat("fever")
+    if step != "doctor":
+        r = chat(action=select(r, 11))
+    if step in ("insurance", "confirm"):
+        _, r = choose_slot(chat, r)
+    if step == "confirm":
+        chat(quick_reply_id="bk_ins_NOT_SURE")
+    assert fake_db.flows[1]["step"] == step
+    agent.answers = [{"response": "Hello", "intent": "GREETING"}, EMERGENCY]
+    body = chat("he is unconscious, yes").json()
+    assert body["reply"]["text"] == EMERGENCY["response"] and body["reply"]["cards"] == []
+    assert fake_db.appointments == []
+
+
+@pytest.mark.parametrize("other", [False, True])
+def test_emergency_word_as_the_reason(chat, agent, fake_db, other):
+    chat("cardiology")
+    chat("Sanjay")
+    if other:
+        chat(quick_reply_id="bk_reason_other")
+    agent.answers = [EMERGENCY]
+    assert chat("he is unconscious").json()["reply"]["text"] == EMERGENCY["response"]
+    assert "visit_reason" not in fake_db.flows[1]["data"]
+
+
+@pytest.mark.parametrize("text, reason", [
+    ("I want to book an appointment for knee pain tomorrow", "Knee pain"),
+    ("book Dr. K Moorthy for fever at 10 am", "Fever"),
+    ("I have fever since today", "Fever since today"),
+    ("chest burning", "Chest burning"),
+])
+def test_reason_without_the_request_around_it(text, reason):
+    assert chat_booking._reason(text) == reason
+
+
+# ── for whom ──
+
+@pytest.fixture
+def family(fake_db, agent):
+    fake_db.patients[1]["relationship_to_contact"] = "DAUGHTER"
+    fake_db.patients[2]["relationship_to_contact"] = "SON"
+    return fake_db
+
+
+def test_known_family_member_is_not_asked_for(chat, family, service):
+    _, r = to_confirm(chat, "my daughter has fever")
+    assert (cards(r)[0]["patient_name"], cards(r)[0]["patient_relationship"]) == ("Kavya Patient", "Daughter")
+    chat(action=tap(r, "confirm"))
+    assert family.appointments[0]["patient_id"] == 2
+    assert not any("For whom" in text for _, text in seen(chat))
+
+
+def test_for_whom_is_asked_once(chat, family, service):
+    r = chat("book for a family member, fever")
+    assert "For whom" in r.json()["reply"]["text"]
+    assert titles(r) == ["Ravi Patient (Self)", "Kavya Patient (Daughter)", "Arun Patient (Son)"]
+    r = chat(quick_reply_id="bk_patient_3")
+    assert doctor_ids(r) == [10, 11]
+    r = chat(action=select(r, 11))
+    _, r = choose_slot(chat, r)
+    r = chat(quick_reply_id="bk_ins_INSURED")
+    chat(action=tap(r, "confirm"))
+    assert family.appointments[0]["patient_id"] == 3
+    assert sum("For whom" in text for _, text in seen(chat)) == 1
+
+
+def test_stranger_cannot_be_chosen(chat, family):
+    chat("book for a family member")
+    assert_error(chat(quick_reply_id="bk_patient_50"), 403, "FORBIDDEN_PATIENT")
+
+
+def test_family_member_who_is_not_registered(chat, family):
+    r = chat("book for my mother")
+    assert "not registered" in r.json()["reply"]["text"] and len(titles(r)) == 3
+
+
+def test_insurance_of_one_person_is_not_used_for_another(chat, family, service):
+    family.policies = [(1, "Star Health", date(2099, 1, 1))]
+    r = chat(action=select(chat("fever"), 11))
+    _, r = choose_slot(chat, r)
+    chat(action=tap(r, "change"))
+    chat(quick_reply_id="bk_change_patient")
+    assert INSURANCE_QUESTION in chat(quick_reply_id="bk_patient_2").json()["reply"]["text"]
+
+
+# ── other ──
+
+def test_change_menu_and_stop(chat, agent, fake_db, service):
+    _, r = to_confirm(chat)
+    assert titles(chat("change")) == ["Doctor", "Date and time", "Reason", "Insurance", "Patient"]
+    assert "Other" in titles(chat(quick_reply_id="bk_change_reason"))
+    assert cards(chat("back pain"))[0]["reason"] == "Back pain"
+    assert "Nothing was booked" in chat("cancel").json()["reply"]["text"]
+    assert chat(action=tap(r, "confirm")).json()["intent"] == "CARD_OUTDATED" and fake_db.appointments == []
+
+
+def test_old_confirm_card_does_not_book(chat, agent, fake_db, service):
+    _, old = to_confirm(chat)
+    new = chat("book appointment")
+    r = chat(action=tap(old, "confirm"))
+    assert cards(new)[0]["type"] == cards(r)[0]["type"] == "confirm_booking" and fake_db.appointments == []
+
+
+@pytest.mark.parametrize("text", ["visiting hours", "show my bill", "do you accept insurance"])
+def test_questions_in_between_keep_the_booking(chat, agent, fake_db, service, text):
+    _, r = to_confirm(chat)
+    chat(text)
+    assert len(agent.calls) == 1
+    assert cards(chat(action=tap(r, "confirm")))[0]["type"] == "booking_confirmed"
+
+
+def test_next_booking_starts_empty(chat, agent, fake_db, service):
+    _, r = to_confirm(chat)
+    chat(action=tap(r, "confirm"))
+    assert departments(chat("book appointment"))
+    assert fake_db.flows[1]["data"] == {}

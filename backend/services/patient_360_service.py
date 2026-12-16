@@ -1221,10 +1221,11 @@ def get_patient_insurance_and_claims(patient_id: Any) -> Dict[str, Any]:
     cur = conn.cursor()
     try:
         cur.execute("""
-            SELECT id, policy_number, provider_name, coverage_amount, status, valid_until
+            SELECT insurance_id, policy_number, insurance_provider, coverage_limit,
+                   CASE WHEN coverage_end_date < CURRENT_DATE THEN 'Expired' ELSE status END, coverage_end_date
             FROM patient_insurance
             WHERE patient_id = %s
-            ORDER BY id DESC;
+            ORDER BY insurance_id DESC;
         """, (patient_id,))
         policies = []
         for r in cur.fetchall():
@@ -1238,7 +1239,7 @@ def get_patient_insurance_and_claims(patient_id: Any) -> Dict[str, Any]:
             })
 
         cur.execute("""
-            SELECT claim_id, claim_number, policy_number, claim_amount, approved_amount, claim_status
+            SELECT claim_id, claim_number, policy_number, claimed_amount, approved_amount, claim_status
             FROM insurance_claims
             WHERE patient_id = %s
             ORDER BY claim_id DESC;
