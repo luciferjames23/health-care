@@ -23,7 +23,14 @@ class HospitalConfigOut(BaseModel):
     name: str
     logo_url: Optional[str] = None
     primary_color: str
-    support_phone: Optional[str] = None
+    # The app hides what is null or empty.
+    support_phone: Optional[str] = None  # the front desk
+    emergency_phone: Optional[str] = None
+    address: Optional[str] = None
+    map_url: Optional[str] = None
+    visiting_hours: Optional[str] = None
+    opd_hours: Optional[str] = None
+    facilities: List[str] = []
     languages: List[LanguageOut]
 
 
@@ -219,6 +226,24 @@ def _clean_text(value: str) -> str:
 
 FreeText = Annotated[str, Field(max_length=500), AfterValidator(_clean_text)]
 RequiredText = Annotated[FreeText, AfterValidator(lambda v: v or _raise("must not be empty"))]
+
+
+# ─── Call-back requests (contract #27) ───────────────────────────────────────
+
+CallbackTime = Literal["NOW", "MORNING", "AFTERNOON", "EVENING"]
+
+
+class CallbackCreateIn(BaseModel):
+    patient_id: Id
+    preferred_time: CallbackTime
+    note: Optional[Annotated[str, Field(max_length=200), AfterValidator(_clean_text)]] = None
+
+
+class CallbackOut(BaseModel):
+    id: int
+    patient_id: int
+    preferred_time: CallbackTime
+    status: str
 
 
 class AppointmentCreateIn(BaseModel):
@@ -445,9 +470,30 @@ class RecordSummaryCardOut(_CardOut):
     note: Optional[str] = None
 
 
+class ContactRowOut(BaseModel):
+    label: str
+    value: str
+
+
+class ContactLinkOut(BaseModel):
+    """Done by the app itself: opens the dialler, the map or the Help screen."""
+    kind: Literal["call", "map", "help"]
+    title: str
+    target: Optional[str] = None  # the number or the URL
+
+
+class ContactCardOut(_CardOut):
+    """Hospital information, the front desk, or the emergency number."""
+    type: Literal["contact"]
+    title: str
+    emergency: bool = False
+    rows: List[ContactRowOut] = []
+    links: List[ContactLinkOut] = []
+
+
 ChatCardOut = Annotated[
     Union[DoctorListCardOut, SlotPickerCardOut, ConfirmBookingCardOut, BookingConfirmedCardOut,
-          AppointmentTableCardOut, AppointmentActionsCardOut, FileCardOut, RecordSummaryCardOut],
+          AppointmentTableCardOut, AppointmentActionsCardOut, FileCardOut, RecordSummaryCardOut, ContactCardOut],
     Field(discriminator="type"),
 ]
 

@@ -15,7 +15,14 @@ export interface HospitalConfig {
   name: string;
   logo_url?: string | null;
   primary_color: string;
+  /** The front desk. Like all below, hidden when missing. */
   support_phone?: string | null;
+  emergency_phone?: string | null;
+  address?: string | null;
+  map_url?: string | null;
+  visiting_hours?: string | null;
+  opd_hours?: string | null;
+  facilities?: string[];
   languages: Language[];
 }
 
@@ -149,6 +156,16 @@ export interface AppointmentReschedule {
   time: string;
   doctor_id?: number | null;
   reason: string;
+}
+
+// Help
+export type CallbackTime = 'NOW' | 'MORNING' | 'AFTERNOON' | 'EVENING';
+
+export interface CallbackRequest {
+  patient_id: number;
+  preferred_time: CallbackTime;
+  /** Up to 200 characters. */
+  note?: string;
 }
 
 // Chat
@@ -303,6 +320,16 @@ export interface RecordSummaryCard extends CardBase {
   note?: string;
 }
 
+/** Hospital information, the front desk or the emergency number. The app does the links itself. */
+export interface ContactCard extends CardBase {
+  type: 'contact';
+  title: string;
+  emergency?: boolean;
+  rows: { label: string; value: string }[];
+  /** `target` is the number or the URL. */
+  links: { kind: 'call' | 'map' | 'help'; title: string; target?: string }[];
+}
+
 export type ChatCard =
   | DoctorListCard
   | SlotPickerCard
@@ -311,7 +338,8 @@ export type ChatCard =
   | AppointmentTableCard
   | AppointmentActionsCard
   | FileCard
-  | RecordSummaryCard;
+  | RecordSummaryCard
+  | ContactCard;
 
 export interface QuickReply {
   id: string;

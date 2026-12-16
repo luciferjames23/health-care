@@ -1,12 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Button, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { api } from '../../api/client';
-import { toApiError } from '../../api/errors';
-import type { HospitalConfig } from '../../api/types';
 import { colors } from '../../components/ui';
 import { DEV_BUILD } from '../../config';
 import { formatTime } from '../../formatDate';
+import { EmergencyButton } from '../../hospital/EmergencyButton';
+import { useHospital } from '../../hospital/HospitalContext';
 import { usePatients } from '../../patients/PatientContext';
 
 // A reload often takes about 100 ms, too short to notice, so the spinner stays at least this long.
@@ -15,36 +14,14 @@ const SPINNER_MS = 600;
 export default function HomeScreen() {
   const patients = usePatients();
   const [pulling, setPulling] = useState(false);
-  const [config, setConfig] = useState<HospitalConfig | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(
-    () =>
-      api
-        .get<HospitalConfig>('/hospital/config')
-        .then(({ data }) => {
-          setConfig(data);
-          setError(null);
-        })
-        .catch((e: unknown) => setError(toApiError(e).message)),
-    [],
-  );
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  const retry = () => {
-    setError(null); // shows the spinner again
-    load();
-  };
+  const { config, error, reload } = useHospital();
 
   const pullToRefresh = async () => {
     setPulling(true);
     try {
       await Promise.all([
         patients.reload(),
-        config ? null : load(), // the hospital details failed to load earlier
+        reload(),
         new Promise((resolve) => setTimeout(resolve, SPINNER_MS)),
       ]);
     } finally {
@@ -53,35 +30,41 @@ export default function HomeScreen() {
   };
 
   return (
-    <ScrollView
-      testID="home-scroll"
-      contentContainerStyle={styles.container}
-      refreshControl={<RefreshControl refreshing={pulling} onRefresh={pullToRefresh} />}
-    >
-      {config ? (
-        <>
-          <Text style={[styles.title, { color: config.primary_color }]}>{config.name}</Text>
-          <View style={styles.row}>
-            <View style={[styles.swatch, { backgroundColor: config.primary_color }]} />
-            <Text style={styles.text}>{config.primary_color}</Text>
-          </View>
-          <Text style={styles.heading}>Languages</Text>
-          {config.languages.map((language) => (
-            <Text key={language.code} style={styles.text}>
-              {language.name} ({language.code})
-            </Text>
-          ))}
-        </>
-      ) : error ? (
-        <>
-          <Text style={styles.error}>{error}</Text>
-          <Button title="Try again" onPress={retry} />
-        </>
-      ) : (
-        <ActivityIndicator size="large" />
-      )}
-      <Patients />
-    </ScrollView>
+    <View style={styles.screen}>
+      {/* Above the list, so that it never scrolls away. */}
+      <View style={styles.emergency}>
+        <EmergencyButton />
+      </View>
+      <ScrollView
+        testID="home-scroll"
+        contentContainerStyle={styles.container}
+        refreshControl={<RefreshControl refreshing={pulling} onRefresh={pullToRefresh} />}
+      >
+        {config ? (
+          <>
+            <Text style={[styles.title, { color: config.primary_color }]}>{config.name}</Text>
+            <View style={styles.row}>
+              <View style={[styles.swatch, { backgroundColor: config.primary_color }]} />
+              <Text style={styles.text}>{config.primary_color}</Text>
+            </View>
+            <Text style={styles.heading}>Languages</Text>
+            {config.languages.map((language) => (
+              <Text key={language.code} style={styles.text}>
+                {language.name} ({language.code})
+              </Text>
+            ))}
+          </>
+        ) : error ? (
+          <>
+            <Text style={styles.error}>{error.message}</Text>
+            <Button title="Try again" onPress={() => void reload()} />
+          </>
+        ) : (
+          <ActivityIndicator size="large" />
+        )}
+        <Patients />
+      </ScrollView>
+    </View>
   );
 }
 
@@ -133,6 +116,8 @@ function Patients() {
 
 // Every text has its own color: Android's default one turns white when the phone is in dark mode.
 const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  emergency: { paddingHorizontal: 24, paddingTop: 12 },
   container: { padding: 24, gap: 8 },
   title: { fontSize: 26, fontWeight: '700' },
   text: { color: colors.text },

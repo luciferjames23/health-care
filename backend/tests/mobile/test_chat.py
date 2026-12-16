@@ -315,6 +315,12 @@ EMERGENCY = {"response": "🚨 Call 044 6666 9999 or 108 now.", "intent": "EMERG
              "interactive_buttons": [{"id": "btn_hosp_info", "title": "Info"}]}
 
 
+def is_call_card(cards):
+    """Nothing to choose, only the emergency number."""
+    return [(c["type"], c.get("emergency"), [link["kind"] for link in c["links"]]) for c in cards] == [
+        ("contact", True, ["call"])]
+
+
 def test_emergency_text_is_unchanged(chat, agent):
     agent.answers = [EMERGENCY]
     body = chat("I can't breathe").json()
@@ -968,7 +974,7 @@ def test_emergency_word_at_every_step(chat, agent, mine, step):
     agent.answers = [EMERGENCY]
     before = copy.deepcopy(mine.appointments)
     body = chat("yes, he is unconscious").json()["reply"]
-    assert body["text"] == EMERGENCY["response"] and body["cards"] == [] and mine.appointments == before
+    assert body["text"] == EMERGENCY["response"] and is_call_card(body["cards"]) and mine.appointments == before
 
 
 @pytest.mark.parametrize("language", ["en", "ta", "hi", "te", "ml", "kn", "ur"])
@@ -1014,7 +1020,7 @@ def test_main_menu_button_has_its_name_in_the_history(chat, agent, mine):
 
 def test_conversation_continues_after_escalation(chat, agent, fake_db):
     agent.answers = [{"response": "Staff will call", "intent": "HUMAN_ESCALATION"}]
-    chat("talk to staff")
+    chat("I want to complain to a person")
     fake_db.conversations[0]["status"] = "ESCALATED"
     chat("thanks")
     assert agent.calls[0]["code"] == agent.calls[1]["code"] and len(fake_db.conversations) == 1
@@ -1287,7 +1293,7 @@ def test_emergency_words_also_during_a_booking(chat, agent, text, language):
     chat("fever")
     agent.answers = [{"response": "Hello", "intent": "GREETING"}, EMERGENCY]
     body = chat(text, language=language).json()
-    assert EMERGENCY["response"] in body["reply"]["text"] and body["reply"]["cards"] == []
+    assert EMERGENCY["response"] in body["reply"]["text"] and is_call_card(body["reply"]["cards"])
 
 
 @pytest.mark.parametrize("text", ["how long does a chest x-ray take", "cardiology timings", "what is the fee for a skin doctor",
@@ -1527,7 +1533,7 @@ def test_emergency_word_in_the_middle_of_a_booking(chat, agent, fake_db, service
     assert fake_db.flows[1]["step"] == step
     agent.answers = [{"response": "Hello", "intent": "GREETING"}, EMERGENCY]
     body = chat("he is unconscious, yes").json()
-    assert body["reply"]["text"] == EMERGENCY["response"] and body["reply"]["cards"] == []
+    assert body["reply"]["text"] == EMERGENCY["response"] and is_call_card(body["reply"]["cards"])
     assert fake_db.appointments == []
 
 

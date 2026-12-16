@@ -21,6 +21,8 @@ interface ActionButtonProps {
   /** Shows a spinner and disables the button. */
   busy?: boolean;
   secondary?: boolean;
+  /** Red. */
+  danger?: boolean;
   /** Disabled without a spinner, while another button's request is running. */
   disabled?: boolean;
 }
@@ -31,6 +33,7 @@ export function ActionButton({
   onPress,
   busy = false,
   secondary = false,
+  danger = false,
   disabled = false,
 }: ActionButtonProps) {
   const blocked = busy || disabled;
@@ -41,7 +44,12 @@ export function ActionButton({
       accessibilityState={{ disabled: blocked, busy }}
       disabled={blocked}
       onPress={onPress}
-      style={({ pressed }) => [styles.button, secondary && styles.secondary, (pressed || blocked) && styles.dimmed]}
+      style={({ pressed }) => [
+        styles.button,
+        secondary && styles.secondary,
+        danger && styles.danger,
+        (pressed || blocked) && styles.dimmed,
+      ]}
     >
       {busy && <ActivityIndicator color={secondary ? colors.primary : '#FFFFFF'} />}
       {subtitle ? (
@@ -157,6 +165,7 @@ const styles = StyleSheet.create({
   buttonSubtitleSecondary: { color: colors.muted },
   secondary: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.primary },
   secondaryText: { color: colors.primary },
+  danger: { backgroundColor: colors.error },
   dimmed: { opacity: 0.6 },
   row: {
     flexDirection: 'row',

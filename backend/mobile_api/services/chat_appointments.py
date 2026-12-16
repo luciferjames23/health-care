@@ -6,7 +6,6 @@ patient -> appointment -> what to change -> (doctor) -> date and time -> confirm
 appointment again, which also checks that it belongs to the account. Nothing is changed before the patient has
 confirmed it on a card, and the old time is only given up together with getting the new one.
 """
-import os
 import re
 import uuid
 from datetime import date
@@ -16,7 +15,8 @@ from mobile_api.errors import (
     ALREADY_CANCELLED, CANNOT_RESCHEDULE, DOCTOR_UNAVAILABLE, SLOT_IN_PAST, SLOT_TAKEN, VALIDATION_ERROR, MobileError,
 )
 from mobile_api.services import (
-    booking_service, chat_booking, chat_flow, chat_routing, chat_texts, doctor_service, patient_scope,
+    booking_service, chat_booking, chat_flow, chat_routing, chat_texts, doctor_service, hospital_info,
+    patient_scope,
 )
 from mobile_api.services.chat_booking import TAPPED, join, say
 from mobile_api.services.chat_flow import Answer, Flow, Turn
@@ -70,7 +70,7 @@ def _answer(turn: Turn, data: Data, text: str, cards: List[Dict[str, Any]], chip
 
 
 def _front_desk(turn: Turn) -> str:
-    number = (os.getenv("HOSPITAL_SUPPORT_PHONE") or "").strip()  # like GET /hospital/config
+    number = hospital_info.support_phone()
     return say(turn, chat_texts.FRONT_DESK, name=number) if number else say(turn, chat_texts.FRONT_DESK_NO_NUMBER)
 
 

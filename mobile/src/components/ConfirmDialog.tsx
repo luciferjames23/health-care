@@ -8,11 +8,22 @@ interface Props {
   confirmTitle: string;
   cancelTitle: string;
   busy?: boolean;
+  /** A red button. */
+  danger?: boolean;
   onConfirm: () => void;
   onClose: () => void;
 }
 
-export function ConfirmDialog({ title, text, confirmTitle, cancelTitle, busy = false, onConfirm, onClose }: Props) {
+export function ConfirmDialog({
+  title,
+  text,
+  confirmTitle,
+  cancelTitle,
+  busy = false,
+  danger = false,
+  onConfirm,
+  onClose,
+}: Props) {
   const close = () => {
     if (!busy) onClose();
   };
@@ -22,7 +33,7 @@ export function ConfirmDialog({ title, text, confirmTitle, cancelTitle, busy = f
         <View style={styles.sheet}>
           <Text style={styles.title}>{title}</Text>
           {!!text && <Text style={styles.text}>{text}</Text>}
-          <ActionButton title={confirmTitle} busy={busy} onPress={onConfirm} />
+          <ActionButton title={confirmTitle} busy={busy} danger={danger} onPress={onConfirm} />
           <ActionButton title={cancelTitle} onPress={close} disabled={busy} secondary />
         </View>
       </View>

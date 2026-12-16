@@ -2,7 +2,7 @@
 from fastapi import APIRouter
 
 from mobile_api.errors import NOT_FOUND, MobileError, MobileRoute
-from mobile_api.routes import account, appointments, auth, chat, devices, doctors, hospital, patients
+from mobile_api.routes import account, appointments, auth, callbacks, chat, devices, doctors, hospital, patients
 from mobile_api.schemas import ErrorOut
 
 PREFIX = "/api/mobile/v1"
@@ -21,7 +21,7 @@ ERROR_RESPONSES = {
 
 router = APIRouter(prefix=PREFIX, route_class=MobileRoute, responses=ERROR_RESPONSES)
 
-for _module in (hospital, auth, account, patients, doctors, appointments, chat, devices):
+for _module in (hospital, auth, account, patients, doctors, appointments, chat, devices, callbacks):
     router.include_router(_module.router)
 
 

@@ -120,5 +120,22 @@
         "value": "Primary"
       }
     ]
+  },
+  "contact": {
+    "title": "Emergency",
+    "emergency": true,
+    "rows": [
+      {
+        "label": "Emergency number",
+        "value": "112"
+      }
+    ],
+    "links": [
+      {
+        "kind": "call",
+        "title": "Call now",
+        "target": "112"
+      }
+    ]
   }
 }

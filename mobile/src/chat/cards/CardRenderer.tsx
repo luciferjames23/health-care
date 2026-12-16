@@ -19,6 +19,7 @@ import { ActionButton, colors, Detail, ReasonInput, Row } from '../../components
 import { formatDate } from '../../formatDate';
 import { FileButton } from '../FileButton';
 import { AppointmentTable } from './AppointmentTable';
+import { ContactDetails } from './ContactDetails';
 
 /** Sends an action from this card. `title` is shown as the user's message. */
 type Choose = (type: string, title: string, payload?: CardTap['payload']) => void;
@@ -65,6 +66,8 @@ export function CardRenderer({ card, disabled, onTap }: CardRendererProps) {
       return <FileDetails card={card} />;
     case 'record_summary':
       return <RecordSummary card={card} />;
+    case 'contact':
+      return <ContactDetails card={card} />;
     default:
       // A newer server can send types that this version of the app does not know.
       return <Fallback text="This part of the answer cannot be shown. Please update or reload the app." />;

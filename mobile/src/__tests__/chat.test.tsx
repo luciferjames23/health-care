@@ -569,7 +569,7 @@ const CANNOT_SHOW = /cannot be shown|No appointments to show/;
 
 // The backend's tests check that this list has every type it can send.
 test.each(Object.entries(chatCards))('the app can draw a %s card, also from the history', async (type, card) => {
-  const known = { file: /^Discharge summary/, record_summary: 'Item A' }[type] ?? /Dr\. Test/;
+  const known = { file: /^Discharge summary/, record_summary: 'Item A', contact: 'Call now' }[type] ?? /Dr\. Test/;
   historyAnswers = [async (c) => reply(c, 200, [{ id: 1, role: 'assistant', text: 'Old', cards: [{ type, ...card }] }])];
   answers = [cards({ type, ...card })];
   await open();

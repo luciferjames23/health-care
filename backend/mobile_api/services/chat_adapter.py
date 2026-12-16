@@ -6,7 +6,8 @@ The agent (agent/agent_service.py) is called unchanged. This module adds what th
     switches to another family member;
   - booking (chat_booking) and the patient's appointments (chat_appointments) are done here with cards,
     without the agent;
-  - health records, discharge summaries and X-rays (chat_records) too;
+  - health records, discharge summaries and X-rays (chat_records) too, and hospital information, the front
+    desk and call-back requests (chat_help);
   - paying and editing people are not possible in the chat. The agent's payments are simulated and would
     be stored as SUCCESS although nobody paid;
   - booking ids typed by the user must belong to the account (the agent does not check this).
@@ -25,7 +26,8 @@ import utils.cache_service as cache_service
 from mobile_api.errors import CHAT_FAILED, FORBIDDEN_PATIENT, MobileError
 from mobile_api.schemas import ChatCardOut
 from mobile_api.services import (
-    chat_appointments, chat_booking, chat_files, chat_records, chat_routing, chat_texts, db, patient_scope, repo,
+    chat_appointments, chat_booking, chat_files, chat_help, chat_records, chat_routing, chat_texts, db, patient_scope,
+    repo,
 )
 from mobile_api.services.chat_flow import Answer, Turn
 from utils.phone_utils import to_meta_digits
@@ -144,6 +146,11 @@ def _open_conversation(phone: str, patient_id: int, language: str) -> Tuple[int,
             repo.chat_close(cur, current["id"])
         code = f"{prefix}{int(time.time())}"
         return repo.chat_create(cur, code, patient_id, phone, language), code
+
+
+def conversation_id(phone: str, patient_id: int) -> int:
+    """For call-back requests from outside the chat. The caller has checked the access to the patient."""
+    return _open_conversation(phone, patient_id, LANGUAGES["en"])[0]
 
 
 def _pin(state: Dict[str, Any], patient_id: int, language: str) -> Dict[str, Any]:
@@ -458,7 +465,8 @@ def _turn(phone: str, patient: Dict[str, Any], account_ids, text: Optional[str],
     answer = None
     if not emergency and (button or not _is_medical_advice(text, language)):
         handoff = _handoff_for(button, text)
-        booking = (_appointments(turn, button, text, references, handoff)
+        booking = (chat_help.message(turn, button, text)
+                   or _appointments(turn, button, text, references, handoff)
                    or (chat_records.message(turn, button, text) if not handoff else None)
                    or _booking(turn, button, text, handoff))
         if booking and booking[1] is chat_booking.EMERGENCY:
@@ -467,6 +475,8 @@ def _turn(phone: str, patient: Dict[str, Any], account_ids, text: Optional[str],
             text, answer = booking
         elif handoff:
             answer = _handoff_answer(handoff, turn)
+    else:
+        chat_help.leave(turn)
 
     if answer is None and not with_agent:
         if not emergency:
@@ -495,6 +505,8 @@ def _turn(phone: str, patient: Dict[str, Any], account_ids, text: Optional[str],
             cache_service.invalidate_cache("mobile_dates_")
         answer = _convert(result, state, turn, text)
 
+    if answer.intent in EMERGENCY_INTENTS:
+        answer = answer._replace(cards=[chat_help.emergency_card(turn)])
     if answer.reset and with_agent:
         states.save_conversation_state(code, _default_state(code, patient_id, language))
     _record_turn(conversation_id, after_id, text, answer.text, language, answer.intent)

@@ -10,6 +10,9 @@ import DoctorsScreen from '../app/(tabs)/book/doctors';
 import DepartmentsScreen from '../app/(tabs)/book/index';
 import SuccessScreen from '../app/(tabs)/book/success';
 import ChatScreen from '../app/(tabs)/chat';
+import * as helpLayout from '../app/(tabs)/help/_layout';
+import RequestCallbackScreen from '../app/(tabs)/help/callback';
+import HelpScreen from '../app/(tabs)/help/index';
 import HomeScreen from '../app/(tabs)/index';
 import * as profileLayout from '../app/(tabs)/profile/_layout';
 import AddMemberScreen from '../app/(tabs)/profile/add';
@@ -37,6 +40,9 @@ export const routes = {
   '(tabs)/book/confirm': ConfirmScreen,
   '(tabs)/book/success': SuccessScreen,
   '(tabs)/chat': ChatScreen,
+  '(tabs)/help/_layout': helpLayout,
+  '(tabs)/help/index': HelpScreen,
+  '(tabs)/help/callback': RequestCallbackScreen,
   '(tabs)/profile/_layout': profileLayout,
   '(tabs)/profile/index': ProfileScreen,
   '(tabs)/profile/add': AddMemberScreen,

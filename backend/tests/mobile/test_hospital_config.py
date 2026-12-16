@@ -16,7 +16,9 @@ sys.path.insert(0, BACKEND_DIR)
 from mobile_api.errors import MobileError, MobileRoute  # noqa: E402
 from mobile_api.router import router as mobile_router  # noqa: E402
 
-HOSPITAL_ENV = ("HOSPITAL_NAME", "HOSPITAL_LOGO_URL", "HOSPITAL_PRIMARY_COLOR", "HOSPITAL_SUPPORT_PHONE")
+HOSPITAL_ENV = ("HOSPITAL_NAME", "HOSPITAL_LOGO_URL", "HOSPITAL_PRIMARY_COLOR", "HOSPITAL_SUPPORT_PHONE",
+                "HOSPITAL_EMERGENCY_PHONE", "HOSPITAL_ADDRESS", "HOSPITAL_MAP_URL", "HOSPITAL_VISITING_HOURS",
+                "HOSPITAL_OPD_HOURS", "HOSPITAL_FACILITIES")
 BASE = "/api/mobile/v1"
 
 
@@ -75,7 +77,9 @@ def test_config_defaults(client):
     resp = client.get(BASE + "/hospital/config")
     assert resp.status_code == 200
     body = resp.json()
-    assert set(body) == {"name", "logo_url", "primary_color", "support_phone", "languages"}
+    contact = {"support_phone", "emergency_phone", "address", "map_url", "visiting_hours", "opd_hours"}
+    assert set(body) == {"name", "logo_url", "primary_color", "languages", "facilities"} | contact
+    assert all(body[name] is None for name in contact) and body["facilities"] == []
     assert body["name"] == "Hospital"
     assert body["logo_url"] is None
     assert body["primary_color"] == "#0F766E"
@@ -94,6 +98,26 @@ def test_config_reads_env(client, monkeypatch):
     assert body["logo_url"] == "https://example.org/logo.png"
     assert body["primary_color"] == "#123456"
     assert body["support_phone"] == "+910000000000"
+
+
+def test_contact_details(client, monkeypatch):
+    values = {"HOSPITAL_EMERGENCY_PHONE": "044 0000 0000", "HOSPITAL_ADDRESS": "1 Example Street",
+              "HOSPITAL_MAP_URL": "https://maps.example.org/?q=1,2", "HOSPITAL_VISITING_HOURS": "4 pm to 7 pm",
+              "HOSPITAL_OPD_HOURS": "9 am to 5 pm", "HOSPITAL_FACILITIES": "Pharmacy, , Laboratory ,"}
+    for name, value in values.items():
+        monkeypatch.setenv(name, value)
+    body = client.get(BASE + "/hospital/config").json()
+    assert body["facilities"] == ["Pharmacy", "Laboratory"]
+    for name in set(values) - {"HOSPITAL_FACILITIES"}:
+        assert body[name.removeprefix("HOSPITAL_").lower()] == values[name]
+
+
+@pytest.mark.parametrize("value", ["", "  ", "+91XXXXXXXXXX", "undefined", "1", "javascript:alert(1)", "http://example.org"])
+def test_unusable_numbers_and_links_count_as_missing(client, monkeypatch, value):
+    for name in ("HOSPITAL_EMERGENCY_PHONE", "HOSPITAL_SUPPORT_PHONE", "HOSPITAL_MAP_URL"):
+        monkeypatch.setenv(name, value)
+    body = client.get(BASE + "/hospital/config").json()
+    assert (body["emergency_phone"], body["support_phone"], body["map_url"]) == (None, None, None)
 
 
 def test_empty_env_values_fall_back_to_defaults(client, monkeypatch):

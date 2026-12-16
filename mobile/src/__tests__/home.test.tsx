@@ -1,9 +1,11 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { AxiosError, type AxiosAdapter, type AxiosResponse } from 'axios';
 
+import { AccountProvider } from '../account/AccountContext';
 import { api, publicApi } from '../api/client';
 import HomeScreen from '../app/(tabs)/index';
 import { AuthProvider } from '../auth/AuthContext';
+import { HospitalProvider } from '../hospital/HospitalContext';
 import { PatientProvider } from '../patients/PatientContext';
 import { getTokens, saveTokens } from '../storage/tokens';
 
@@ -43,17 +45,23 @@ beforeEach(async () => {
   getHospital.mockImplementationOnce(async (config) => {
     throw new AxiosError('failed', AxiosError.ERR_NETWORK, config);
   });
-  api.defaults.adapter = async (config) =>
-    config.url === '/patients' ? getPatients(config) : getHospital(config);
+  api.defaults.adapter = async (config) => {
+    if (config.url === '/account') return reply(config, 200, { phone_last4: '3210', language: 'en' });
+    return config.url === '/patients' ? getPatients(config) : getHospital(config);
+  };
   publicApi.defaults.adapter = refresh;
   await saveTokens({ access_token: 'old', refresh_token: 'old-refresh' });
 
   // Opens like after an app restart: the list is loaded once by itself.
   await render(
     <AuthProvider>
-      <PatientProvider>
-        <HomeScreen />
-      </PatientProvider>
+      <AccountProvider>
+        <PatientProvider>
+          <HospitalProvider>
+            <HomeScreen />
+          </HospitalProvider>
+        </PatientProvider>
+      </AccountProvider>
     </AuthProvider>,
   );
   await screen.findByText('First - SELF');

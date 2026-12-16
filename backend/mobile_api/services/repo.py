@@ -419,6 +419,33 @@ def flow_save(cur, conversation_id: int, flow: str, step: str, data: Dict[str, A
     return _row(cur, cur.fetchone())
 
 
+# ─── mobile_callback_requests ────────────────────────────────────────────────
+
+def callback_count_since(cur, phone: str, since) -> int:
+    cur.execute("SELECT COUNT(*) FROM mobile_callback_requests WHERE account_phone = %s AND created_at > %s",
+                (phone, since))
+    return int(cur.fetchone()[0])
+
+
+def callback_insert(cur, patient_id: int, phone: str, preferred_time: str, note: Optional[str], now) -> int:
+    cur.execute(
+        "INSERT INTO mobile_callback_requests (patient_id, account_phone, preferred_time, note, status, created_at) "
+        "VALUES (%s, %s, %s, %s, 'NEW', %s) RETURNING id",
+        (patient_id, phone, preferred_time, note, now),
+    )
+    return int(cur.fetchone()[0])
+
+
+def callback_notify(cur, request_id: int, conversation_id: int, patient_id: int, reason: str, details: str) -> None:
+    """Into the escalation list of the staff dashboard."""
+    cur.execute(
+        "INSERT INTO escalations (conversation_id, patient_id, escalation_reason, patient_question, status, "
+        "created_at, updated_at) VALUES (%s, %s, %s, %s, 'OPEN', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) RETURNING id",
+        (conversation_id, patient_id, reason, details),
+    )
+    cur.execute("UPDATE mobile_callback_requests SET escalation_id = %s WHERE id = %s", (cur.fetchone()[0], request_id))
+
+
 # ─── chat: conversations and messages ────────────────────────────────────────
 # Conversations are found by their code prefix APP_<phone>_<patient id>_, which never changes,
 # and not by conversations.patient_id, which the agent may rewrite.

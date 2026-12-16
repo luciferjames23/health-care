@@ -32,11 +32,13 @@ class Clock:
 
 
 class FakeDB:
-    _TABLES = ("patients", "patient_changes", "otps", "refresh_tokens", "appointments", "notifications", "audit", "_ids")
+    _TABLES = ("patients", "patient_changes", "callbacks", "escalations", "otps", "refresh_tokens", "appointments", "notifications", "audit", "_ids")
 
     def __init__(self):
         self.patients = []
         self.patient_changes = []
+        self.callbacks = []
+        self.escalations = []
         self.otps = []
         self.refresh_tokens = []
         self.departments = []
@@ -178,6 +180,18 @@ class FakeDB:
 
     def patient_changes_add(self, cur, patient_id, account, changes):
         self.patient_changes += [(patient_id, account, *change) for change in changes]
+
+    def callback_count_since(self, cur, phone, since):
+        return sum(c["phone"] == phone and c["created_at"] > since for c in self.callbacks)
+
+    def callback_insert(self, cur, patient_id, phone, preferred_time, note, now):
+        self.callbacks.append({"id": len(self.callbacks) + 1, "patient_id": patient_id, "phone": phone,
+                               "preferred_time": preferred_time, "note": note, "status": "NEW", "created_at": now})
+        return len(self.callbacks)
+
+    def callback_notify(self, cur, request_id, conversation_id, patient_id, reason, details):
+        self.escalations.append({"request_id": request_id, "conversation_id": conversation_id,
+                                 "patient_id": patient_id, "reason": reason, "details": details})
 
     def patient_has_coming_appointment(self, cur, patient_id, today):
         return any(a["patient_id"] == patient_id and a["date"] >= today
@@ -549,6 +563,7 @@ REPO_FUNCTIONS = [
     "otp_set_attempts", "otp_consume", "refresh_insert", "refresh_get_for_update", "refresh_rotate",
     "refresh_revoke", "refresh_revoke_all", "patients_for_phone",
     "patient_update", "patient_changes_add", "patient_has_coming_appointment", "patient_language", "patient_set_language", "dependent_insert",
+    "callback_count_since", "callback_insert", "callback_notify",
     "departments_active", "doctors_active", "doctor_get", "doctor_shifts", "doctor_booked",
     "records_lab", "records_prescriptions", "records_diagnoses", "records_admissions", "records_discharge_summaries",
     "records_discharge_waiting", "records_xrays", "appointment_set_insurance", "insurance_valid", "appointments_list", "appointment_get", "idempotency_get", "idempotency_put",

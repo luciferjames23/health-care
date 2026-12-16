@@ -7,6 +7,8 @@ import { AccountProvider, useAccount } from '../../account/AccountContext';
 import { AppointmentChangesProvider } from '../../appointments/ChangesContext';
 import { PatientSwitcher } from '../../components/PatientSwitcher';
 import { colors } from '../../components/ui';
+import { EmergencyButton } from '../../hospital/EmergencyButton';
+import { HospitalProvider } from '../../hospital/HospitalContext';
 import { isRtl } from '../../i18n/strings';
 import { PatientProvider } from '../../patients/PatientContext';
 
@@ -24,6 +26,15 @@ function HomeHeaderRight() {
       <PatientSwitcher />
       <Pressable
         accessibilityRole="button"
+        accessibilityLabel={t('help')}
+        hitSlop={8}
+        onPress={() => router.navigate('/help')}
+        style={styles.help}
+      >
+        <Ionicons name="help-circle-outline" color={colors.primary} size={30} />
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
         accessibilityLabel={t('openProfile')}
         hitSlop={8}
         onPress={() => router.navigate('/profile')}
@@ -31,6 +42,15 @@ function HomeHeaderRight() {
       >
         <Ionicons name="person-circle-outline" color={colors.primary} size={30} />
       </Pressable>
+    </View>
+  );
+}
+
+function ChatHeaderRight() {
+  return (
+    <View style={styles.header}>
+      <EmergencyButton small />
+      <PatientSwitcher />
     </View>
   );
 }
@@ -52,32 +72,39 @@ export default function TabsLayout() {
   return (
     <AccountProvider>
       <PatientProvider>
-        {/* Above the tabs, because the chat changes appointments too. */}
-        <AppointmentChangesProvider>
-          <Direction>
-            <Tabs screenOptions={{ headerRight: () => <PatientSwitcher /> }}>
-              <Tabs.Screen
-                name="index"
-                options={{ title: 'Home', tabBarIcon: tabIcon('home-outline'), headerRight: () => <HomeHeaderRight /> }}
-              />
-              {/* This one and the next have their own header, with a back button. */}
-              <Tabs.Screen
-                name="book"
-                options={{ title: 'Book', tabBarIcon: tabIcon('add-circle-outline'), headerShown: false }}
-              />
-              <Tabs.Screen
-                name="appointments"
-                options={{ title: 'My Appointments', tabBarIcon: tabIcon('calendar-outline'), headerShown: false }}
-              />
-              <Tabs.Screen
-                name="chat"
-                options={{ title: 'Chat', tabBarIcon: tabIcon('chatbubble-ellipses-outline') }}
-              />
-              {/* Opened from the Home header, so without a button in the tab bar. */}
-              <Tabs.Screen name="profile" options={{ href: null, headerShown: false, popToTopOnBlur: true }} />
-            </Tabs>
-          </Direction>
-        </AppointmentChangesProvider>
+        <HospitalProvider>
+          {/* Above the tabs, because the chat changes appointments too. */}
+          <AppointmentChangesProvider>
+            <Direction>
+              <Tabs screenOptions={{ headerRight: () => <PatientSwitcher /> }}>
+                <Tabs.Screen
+                  name="index"
+                  options={{ title: 'Home', tabBarIcon: tabIcon('home-outline'), headerRight: () => <HomeHeaderRight /> }}
+                />
+                {/* This one and the next have their own header, with a back button. */}
+                <Tabs.Screen
+                  name="book"
+                  options={{ title: 'Book', tabBarIcon: tabIcon('add-circle-outline'), headerShown: false }}
+                />
+                <Tabs.Screen
+                  name="appointments"
+                  options={{ title: 'My Appointments', tabBarIcon: tabIcon('calendar-outline'), headerShown: false }}
+                />
+                <Tabs.Screen
+                  name="chat"
+                  options={{
+                    title: 'Chat',
+                    tabBarIcon: tabIcon('chatbubble-ellipses-outline'),
+                    headerRight: () => <ChatHeaderRight />,
+                  }}
+                />
+                {/* Opened from the Home header, so without a button in the tab bar. */}
+                <Tabs.Screen name="help" options={{ href: null, headerShown: false, popToTopOnBlur: true }} />
+                <Tabs.Screen name="profile" options={{ href: null, headerShown: false, popToTopOnBlur: true }} />
+              </Tabs>
+            </Direction>
+          </AppointmentChangesProvider>
+        </HospitalProvider>
       </PatientProvider>
     </AccountProvider>
   );
@@ -86,5 +113,6 @@ export default function TabsLayout() {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   header: { flexDirection: 'row', alignItems: 'center' },
+  help: { marginEnd: 8 },
   profile: { marginEnd: 12 },
 });
