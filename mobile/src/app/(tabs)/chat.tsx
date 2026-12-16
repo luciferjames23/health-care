@@ -1,9 +1,8 @@
-import { useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { Fragment, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import type { ChatAction, ChatLanguage } from '../../api/types';
+import type { ChatCard, ChatLanguage } from '../../api/types';
 import { useAppointmentChanges } from '../../appointments/ChangesContext';
 import { CardRenderer } from '../../chat/cards/CardRenderer';
 import { LanguageSelector } from '../../chat/LanguageSelector';
@@ -52,16 +51,15 @@ export default function ChatScreen() {
 
 function Conversation({ patientId, language }: { patientId: number; language: ChatLanguage }) {
   const chat = useConversation(patientId, language);
-  const { messages, quickReplies, action, loading, sending } = chat;
-  const openScreen = useOpenScreen();
+  const { messages, quickReplies, loading, sending } = chat;
   const busy = loading || sending;
 
   // So that My Appointments loads again.
   const { changed } = useAppointmentChanges();
-  const booked = messages.filter(({ cards }) => cards?.some(({ type }) => type === 'booking_confirmed')).length;
+  const changes = messages.filter(({ cards }) => cards?.some(isChange)).length;
   useEffect(() => {
-    if (booked) changed();
-  }, [booked, changed]);
+    if (changes) changed();
+  }, [changes, changed]);
 
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const showNewest = () => scroll.current?.scrollToEnd({ animated: false });
@@ -120,7 +118,6 @@ function Conversation({ patientId, language }: { patientId: number; language: Ch
             ))}
           </View>
         )}
-        {action && <ActionButton title={action.title} onPress={() => openScreen(action)} />}
       </ScrollView>
       {chat.sendError && <Text style={styles.error}>{chat.sendError.message}</Text>}
       <View style={styles.composer}>
@@ -140,14 +137,12 @@ function Conversation({ patientId, language }: { patientId: number; language: Ch
   );
 }
 
-function useOpenScreen() {
-  const router = useRouter();
-  return ({ booking_id }: ChatAction) => {
-    // With the anchor, Back leads to the first screen of that tab.
-    if (booking_id) {
-      router.push({ pathname: '/appointments/reschedule/[id]', params: { id: booking_id } }, { withAnchor: true });
-    } else router.navigate('/appointments');
-  };
+/** An appointment was booked, rescheduled or cancelled. */
+function isChange(card: ChatCard) {
+  return (
+    card.type === 'booking_confirmed' ||
+    (card.type === 'appointment_actions' && card.appointment.status === 'CANCELLED')
+  );
 }
 
 const styles = StyleSheet.create({

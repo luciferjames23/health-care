@@ -5,7 +5,7 @@ The agent's offline helpers (intent rules, safety rules, spelling normaliser) ar
 import copy
 import itertools
 import re
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -203,12 +203,12 @@ def test_bad_input(chat, agent, body):
 
 def test_tap_keeps_the_button_id_and_is_saved_with_its_title(chat, agent):
     agent.answers = [{"response": "Menu", "intent": "GREETING",
-                      "interactive_buttons": [{"id": "btn_my_appts", "title": "My Appointments"}]},
-                     {"response": "None yet", "intent": "APPOINTMENT_STATUS"}]
+                      "interactive_buttons": [{"id": "btn_my_bill", "title": "My Bill"}]},
+                     {"response": "None yet", "intent": "BILLING"}]
     chat("hi")
-    chat(quick_reply_id="btn_my_appts")
-    assert (agent.calls[1]["button"], agent.calls[1]["text"]) == ("btn_my_appts", "My Appointments")
-    assert seen(chat) == [("user", "hi"), ("assistant", "Menu"), ("user", "My Appointments"),
+    chat(quick_reply_id="btn_my_bill")
+    assert (agent.calls[1]["button"], agent.calls[1]["text"]) == ("btn_my_bill", "My Bill")
+    assert seen(chat) == [("user", "hi"), ("assistant", "Menu"), ("user", "My Bill"),
                           ("assistant", "None yet")]
 
 
@@ -246,9 +246,9 @@ def test_handover_without_calling_the_agent(chat, agent, body, intent):
     assert [role for role, _ in seen(chat)] == ["user", "assistant"]
 
 
-@pytest.mark.parametrize("text", ["show my payment history", "show my appointments", "cancel my appointment",
-                                  "reschedule my appointment", "visiting hours", "show my bill",
-                                  "what is the doctor schedule", "my appointment booking status"])
+@pytest.mark.parametrize("text", ["show my payment history", "what should I bring to my appointment",
+                                  "lab report status", "cancellation fee", "visiting hours", "show my bill",
+                                  "what is the doctor schedule"])
 def test_normal_questions_reach_the_agent(chat, agent, text):
     assert chat(text).status_code == 200
     assert len(agent.calls) == 1
@@ -271,8 +271,9 @@ def test_payment_request_from_the_agent_is_replaced_and_forgotten(chat, agent, s
 def test_reschedule_that_needs_a_payment_is_replaced(chat, agent):
     agent.answers = [{"response": "Pay the balance of ₹200", "intent": "RESCHEDULE_APPOINTMENT",
                       "interactive_buttons": [{"id": "btn_pay_upi", "title": "UPI"}]}]
-    body = chat("reschedule my appointment").json()
-    assert body["intent"] == "BILLING_AND_PAYMENTS" and "₹200" not in body["reply"]["text"]
+    body = chat("can I come later").json()
+    assert len(agent.calls) == 1
+    assert body["intent"] == "RESCHEDULE_APPOINTMENT" and "₹200" not in body["reply"]["text"]
 
 
 def test_doctors_offered_by_the_agent_become_a_card(chat, agent):
@@ -348,7 +349,7 @@ def test_own_booking_and_dates_are_allowed(chat, agent, fake_db):
     assert chat("reschedule APT11111 to 2026-12-29").status_code == 200
     assert chat("cancel APT00000").status_code == 200
     assert chat("my appointments in 2026").status_code == 200
-    assert len(agent.calls) == 2  # rescheduling goes to the app's screen
+    assert agent.calls == []
 
 
 # ── errors, files, history ──
@@ -392,10 +393,6 @@ DOCTORS = {"response": "For *fever*, see *General Medicine*.\nWhich doctor would
            "intent": "BOOK_APPOINTMENT", "interactive_buttons": [{"id": "btn_doc_10", "title": "Dr. Asha Rao"}]}
 
 
-def action(response):
-    return response.json()["reply"].get("action")
-
-
 def titles(response):
     return [q["title"] for q in response.json()["reply"]["quick_replies"]]
 
@@ -427,7 +424,7 @@ def test_doctor_chosen_after_symptoms_shows_the_free_dates(chat, agent, body):
     assert picker(r)["doctor_id"] == 11
     assert "Dr. K Moorthy" in r.json()["reply"]["text"]
     assert agent.calls == []
-    assert action(r) is None and "Book tab" not in r.text
+    assert "Book tab" not in r.text
 
 
 def test_another_doctor_can_be_chosen_afterwards(chat, agent):
@@ -453,7 +450,6 @@ def select(response, doctor_id):
 def test_two_doctors_with_the_same_name(chat, agent):
     chat("book appointment")
     r = chat("Rao")
-    assert action(r) is None
     assert doctor_ids(r) == [10, 12]
     assert "Fever" in titles(chat(action=select(r, 12)))
     assert seen(chat)[-2] == ("user", "Dr. Sanjay Rao")
@@ -494,27 +490,243 @@ def test_a_booking_waiting_for_confirmation_is_forgotten(chat, agent, states):
 
 def test_inactive_doctor(chat, agent):
     r = chat(quick_reply_id="btn_doc_13")
-    assert action(r) is None and "General Medicine" in departments(r)
+    assert "General Medicine" in departments(r)
 
 
-# ── rescheduling ──
+# ── my appointments, rescheduling and cancelling ──
 
-@pytest.mark.parametrize("body", [{"text": "reschedule APT-11111"}, {"quick_reply_id": "btn_reschedule_existing_77"}])
-def test_reschedule_opens_the_screen(chat, agent, fake_db, body):
-    fake_db.book(10, date(2099, 12, 22), "09:00", patient_id=1, booking_id="APT11111")["id"] = 77
-    assert action(chat(**body)) == {"type": "open_reschedule", "title": "Reschedule", "booking_id": "APT11111"}
-    assert agent.calls == []
+LATER = date.today() + timedelta(days=20)
 
 
-def test_cancelled_appointment_cannot_be_rescheduled(chat, agent, fake_db):
-    fake_db.book(10, date(2099, 12, 22), "09:00", patient_id=1, booking_id="APT11111", status="CANCELLED")
-    r = chat("reschedule APT11111")
-    assert action(r) is None and "can no longer" in r.json()["reply"]["text"]
+@pytest.fixture
+def mine(fake_db, agent, service):
+    """Two upcoming appointments in the account, a past one, and one of somebody else."""
+    fake_db.book(11, LATER, "09:00", patient_id=1, booking_id="APT11111", reason="Fever")["id"] = 77
+    fake_db.book(12, LATER + timedelta(days=1), "11:00", patient_id=2, booking_id="APT22222")
+    fake_db.book(10, date(2020, 1, 1), "09:00", patient_id=1, booking_id="APT33333", status="COMPLETED")
+    fake_db.book(10, LATER, "09:30", patient_id=50, booking_id="APT55555")["id"] = 4321
+    return fake_db
 
 
-def test_reschedule_without_an_appointment_lists_them(chat, agent):
-    chat("reschedule my appointment")
-    assert agent.calls[0]["button"] == "btn_reschedule_appt"
+def ids(response):
+    [card] = cards(response)
+    assert card["type"] == "appointment_list", card
+    return [a["booking_id"] for a in card["appointments"]]
+
+
+def asks_to_cancel(response):
+    [card] = cards(response)
+    assert card["type"] == "appointment_actions", card
+    return card["appointment"]["booking_id"] if [b["type"] for b in card["buttons"]] == ["confirm_cancel", "keep"] else None
+
+
+def reschedule_to(chat, r, at="10:00"):
+    """Chooses another day and a time, up to the confirm card."""
+    day, r = choose_slot(chat, r, position=4, at=at)
+    assert (cards(r)[0]["type"], cards(r)[0]["mode"]) == ("confirm_booking", "reschedule")
+    return day, r
+
+
+@pytest.mark.parametrize("body", [
+    {"text": "show my appointments"}, {"text": "my booking"}, {"text": "when is my next appointment"}, {"text": "मेरी अपॉइंटमेंट दिखाओ"},
+    {"quick_reply_id": "btn_my_appts"}, {"quick_reply_id": "btn_appt_details"}])
+def test_my_appointments_of_the_whole_account(chat, agent, mine, body):
+    r = chat(**body)
+    assert ids(r) == ["APT11111", "APT22222"]
+    assert [a["patient_name"] for a in cards(r)[0]["appointments"]] == ["Ravi Patient", "Kavya Patient"]
+    assert agent.calls == [] and "APT55555" not in r.text
+
+
+def test_one_appointment_and_its_buttons(chat, agent, mine):
+    r = chat("my appointments")
+    r = chat(action=tap(r, "select_appointment", booking_id="APT22222"))
+    [card] = cards(r)
+    assert (card["appointment"]["booking_id"], card["appointment"]["department"]) == ("APT22222", "Cardiology")
+    assert [b["type"] for b in card["buttons"]] == ["reschedule", "cancel"]
+    assert asks_to_cancel(chat("cancel it")) == "APT22222"  # the one that was shown
+    r = chat(quick_reply_id="ma_past")
+    assert ids(r) == ["APT33333"]
+    assert cards(chat(action=tap(r, "select_appointment", booking_id="APT33333")))[0]["buttons"] == []
+
+
+def test_no_appointments(chat, agent, fake_db):
+    for text in ("my appointments", "cancel my appointment", "reschedule my appointment"):
+        r = chat(text)
+        assert "no upcoming" in r.json()["reply"]["text"] and cards(r) == []
+        assert titles(r) == ["Book appointment", "Past appointments", "Main Menu"]
+    assert "no past" in chat(quick_reply_id="ma_past").json()["reply"]["text"] and agent.calls == []
+
+
+def test_full_cancellation_inside_the_chat(chat, agent, mine):
+    r = chat("cancel my appointment")
+    assert ids(r) == ["APT11111", "APT22222"]
+    r = chat(action=tap(r, "select_appointment", booking_id="APT11111"))
+    assert asks_to_cancel(r) == "APT11111" and mine.appointment("APT11111")["status"] == "CONFIRMED"
+    first, second = chat(action=tap(r, "confirm_cancel")), chat(action=tap(r, "confirm_cancel"))
+    assert cards(first) == cards(second) and "is cancelled" in first.json()["reply"]["text"]
+    assert (cards(first)[0]["appointment"]["status"], cards(first)[0]["buttons"]) == ("CANCELLED", [])
+    assert [a["status"] for a in mine.appointments] == ["CANCELLED", "CONFIRMED", "COMPLETED", "CONFIRMED"]
+    assert titles(first) == ["My appointments", "Main Menu"] and agent.calls == []
+
+
+@pytest.mark.parametrize("text, cancelled", [("yes", True), ("yes cancel it", True), ("Yes, cancel it", True), ("no", False),
+                                             ("keep my appointment", False), ("stop", False), ("cancel", False),
+                                             ("cancel my appointment", False)])
+def test_typed_answer_to_the_cancel_question(chat, agent, mine, text, cancelled):
+    chat("cancel APT-11111")
+    chat(text)
+    assert (mine.appointment("APT11111")["status"] == "CANCELLED") == cancelled and agent.calls == []
+
+
+@pytest.mark.parametrize("body", [{"quick_reply_id": f"btn_{b}_APT11111"} for b in ("exec_cancel", "confirm_cancel")]
+                         + [{"quick_reply_id": "btn_cancel_existing_77"}, {"text": "cancel APT 11111"}])
+def test_nothing_is_cancelled_without_the_question(chat, agent, mine, body):
+    assert asks_to_cancel(chat(**body)) == "APT11111"
+    assert mine.appointment("APT11111")["status"] == "CONFIRMED" and agent.calls == []
+
+
+@pytest.mark.parametrize("text, booking_id", [
+    ("cancel my appointment with dr moorthy", "APT11111"), ("cancel my daughter's appointment", "APT22222"),
+    ("cancel Kavya appointment", "APT22222"), ("cancel my appointment in cardiology", None)])
+def test_the_appointment_is_found_by_its_details(chat, agent, mine, family, text, booking_id):
+    r = chat(text)
+    assert asks_to_cancel(r) == booking_id if booking_id else len(ids(r)) == 2
+
+
+def test_choosing_an_appointment_by_typing(chat, agent, mine):
+    chat("cancel my appointment")
+    assert asks_to_cancel(chat("Moorthy")) == "APT11111"
+
+
+def test_full_rescheduling_inside_the_chat(chat, agent, mine):
+    r = chat("reschedule my appointment")
+    r = chat(action=tap(r, "select_appointment", booking_id="APT11111"))
+    assert (picker(r)["mode"], picker(r)["booking_id"]) == ("reschedule", "APT11111")
+    day, r = reschedule_to(chat, r)
+    [card] = cards(r)
+    assert (card["old_date"], card["old_time"], card["date"], card["time"]) == (LATER.isoformat(), "09:00", day, "10:00")
+    assert [b["type"] for b in card["buttons"]] == ["confirm", "change", "keep"]
+    first = chat(action=tap(r, "confirm", reason="Travelling"))
+    second = chat(action=tap(r, "confirm"))
+    assert cards(first) == cards(second)
+    assert (cards(first)[0]["type"], cards(first)[0]["booking_id"]) == ("booking_confirmed", "APT11111")
+    row = mine.appointment("APT11111")
+    assert (row["date"].isoformat(), row["time"].strftime("%H:%M"), row["reason"]) == (day, "10:00", "Fever")
+    assert len(mine.appointments) == 4 and agent.calls == []
+
+
+def test_rescheduling_by_typing(chat, agent, mine):
+    r = chat("reschedule APT11111 to tomorrow 10 am")
+    tomorrow = chat_booking.hospital_time.today() + timedelta(days=1)
+    assert (cards(r)[0]["date"], cards(r)[0]["time"]) == (tomorrow.isoformat(), "10:00")
+    assert cards(chat("11 am"))[0]["time"] == "11:00"
+    assert picker(chat("change"))["mode"] == "reschedule"
+    chat("tomorrow 11 am")
+    assert cards(chat("yes"))[0]["type"] == "booking_confirmed"
+    assert mine.appointment("APT11111")["date"] == tomorrow
+
+
+def test_reschedule_to_a_time_that_was_just_taken(chat, agent, mine):
+    day, r = reschedule_to(chat, chat("reschedule APT11111"))
+    mine.book(11, date.fromisoformat(day), "10:00", patient_id=50)
+    r = chat(action=tap(r, "confirm"))
+    assert "was not changed" in r.json()["reply"]["text"]
+    assert picker(r)["selected_date"] == day and "10:00" not in picker(r)["slots"]
+    assert mine.appointment("APT11111")["date"] == LATER
+
+
+def test_repeat_after_a_lost_answer(chat, agent, mine):
+    """As if the server had stopped right after saving the change."""
+    _, r = reschedule_to(chat, chat("reschedule APT11111"))
+    before = copy.deepcopy(mine.flows)
+    chat(action=tap(r, "confirm"))
+    mine.flows = before
+    assert cards(chat(action=tap(r, "confirm")))[0]["type"] == "booking_confirmed"
+
+    r = chat("cancel APT11111")
+    before = copy.deepcopy(mine.flows)
+    chat(action=tap(r, "confirm_cancel"))
+    mine.flows = before
+    assert "is cancelled" in chat(action=tap(r, "confirm_cancel")).json()["reply"]["text"]
+
+
+def test_appointment_that_was_changed_elsewhere_is_shown_again(chat, agent, mine):
+    r = chat("cancel APT11111")
+    mine.appointment("APT11111")["date"] = LATER + timedelta(days=3)
+    r = chat(action=tap(r, "confirm_cancel"))
+    assert "has changed" in r.json()["reply"]["text"] and asks_to_cancel(r) == "APT11111"
+    assert mine.appointment("APT11111")["status"] == "CONFIRMED"
+    chat(action=tap(r, "confirm_cancel"))
+    assert mine.appointment("APT11111")["status"] == "CANCELLED"
+
+
+@pytest.mark.parametrize("text", ["reschedule APT33333", "cancel APT33333"])
+def test_past_appointment_cannot_be_changed(chat, agent, mine, text):
+    r = chat(text)
+    assert "can no longer" in r.json()["reply"]["text"] and cards(r)[0]["buttons"] == []
+
+
+def test_unknown_number_lists_the_appointments(chat, agent, mine):
+    r = chat("cancel APT00000")
+    assert "could not find" in r.json()["reply"]["text"] and len(ids(r)) == 2
+
+
+def test_old_cards_and_foreign_ids_change_nothing(chat, agent, mine):
+    old = chat("cancel APT11111")
+    r = chat(action=tap(old, "keep"))
+    assert "stays as it is" in r.json()["reply"]["text"]
+    assert chat(action=tap(old, "confirm_cancel")).json()["intent"] == "CARD_OUTDATED"
+    r = chat("cancel my appointment")
+    assert len(ids(chat(action=tap(r, "select_appointment", booking_id="APT55555")))) == 2
+    chat("book appointment")  # another step is running now
+    assert departments(chat(action=tap(old, "confirm_cancel")))
+    assert "CANCELLED" not in [a["status"] for a in mine.appointments]
+
+
+def test_access_is_checked_again_when_cancelling(chat, agent, mine):
+    r = chat("cancel APT22222")
+    mine.patients[1]["guardian_patient_id"] = 50
+    mine.patients[1]["phone"] = mine.patients[1]["whatsapp_number"] = STRANGER
+    assert_error(chat(action=tap(r, "confirm_cancel")), 403, "FORBIDDEN_PATIENT")
+    assert mine.appointment("APT22222")["status"] == "CONFIRMED"
+
+
+def test_family_member_with_another_phone(chat, agent, mine):
+    mine.book(11, LATER, "14:00", patient_id=3, booking_id="APT44444")
+    r = chat("cancel APT44444", patient_id=3)
+    chat(action=tap(r, "confirm_cancel"), patient_id=3)
+    assert mine.appointment("APT44444")["status"] == "CANCELLED" and agent.calls == []
+
+
+@pytest.mark.parametrize("start", ["cancel APT11111", "reschedule APT11111", "cancel my appointment"])
+def test_emergency_word_while_changing_an_appointment(chat, agent, mine, start):
+    chat(start)
+    agent.answers = [EMERGENCY]
+    assert chat("yes, he is unconscious").json()["reply"]["text"] == EMERGENCY["response"]
+    assert mine.appointment("APT11111")["status"] == "CONFIRMED"
+
+
+def test_appointments_and_booking_do_not_mix(chat, agent, mine):
+    _, r = to_confirm(chat)
+    assert "Nothing was booked" in chat("cancel").json()["reply"]["text"]  # that booking, not an appointment
+    _, r = to_confirm(chat)
+    assert titles(chat("change time"))[:2] == ["Doctor", "Date and time"]
+    chat("my appointments")
+    r = chat(action=tap(r, "confirm"))  # the booking was left
+    assert len(ids(r)) == 2 and len(mine.appointments) == 4
+    assert departments(chat("book appointment"))
+
+
+def test_appointments_offered_by_the_agent_become_cards(chat, agent, mine):
+    agent.answers = [{"response": "Your list", "intent": "POST_BOOKING",
+                      "interactive_buttons": [{"id": "btn_cancel_existing_77", "title": "x"}]}]
+    assert len(ids(chat("something else"))) == 2
+
+
+def test_main_menu_button_has_its_name_in_the_history(chat, agent, mine):
+    chat("my appointments")
+    chat(quick_reply_id="btn_main_menu")
+    assert seen(chat)[-2] == ("user", "Main Menu")
 
 
 # ── escalation, formatting, languages ──
@@ -903,7 +1115,7 @@ def test_full_booking_inside_the_chat(chat, agent, fake_db, service):
     assert (row["patient_id"], row["doctor_id"], row["date"].isoformat(), row["reason"], row["insurance_status"],
             row["booking_source"]) == (1, 11, day, "Fever", "SELF_PAY", "MOBILE_APP")
     assert agent.calls == []
-    assert all("Book tab" not in x.text and action(x) is None for x in replies + [r])
+    assert all("Book tab" not in x.text and "action" not in x.json()["reply"] for x in replies + [r])
 
 
 def test_booking_by_typing(chat, agent, fake_db, service):
@@ -1138,3 +1350,8 @@ def test_next_booking_starts_empty(chat, agent, fake_db, service):
     chat(action=tap(r, "confirm"))
     assert departments(chat("book appointment"))
     assert fake_db.flows[1]["data"] == {}
+
+
+def test_cancer_is_not_read_as_cancel(chat, agent, mine):
+    """The agent's spelling correction turns the one into the other."""
+    assert all(c["type"] != "appointment_list" for c in cards(chat("I have cancer")))

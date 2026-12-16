@@ -263,13 +263,6 @@ class AttachmentOut(BaseModel):
     name: str
 
 
-class ChatActionOut(BaseModel):
-    """A button that opens a screen of the app."""
-    type: Literal["open_reschedule"]
-    title: str
-    booking_id: Optional[str] = None
-
-
 class _CardOut(BaseModel):
     """`flow_id` and `version` are sent back with a tap on the card."""
     flow_id: Optional[int] = None
@@ -342,6 +335,7 @@ class BookingConfirmedCardOut(_CardOut):
 
 class CardAppointmentOut(BaseModel):
     booking_id: str
+    patient_name: Optional[str] = None  # only when the account has more than one patient
     doctor_name: Optional[str] = None
     department: Optional[str] = None
     date: Optional[str] = None
@@ -396,7 +390,6 @@ class ChatReplyBodyOut(BaseModel):
     quick_replies: List[QuickReplyOut]
     cards: List[ChatCardOut] = []
     attachments: List[AttachmentOut]
-    action: Optional[ChatActionOut] = None  # left out when there is none
 
 
 class ChatReplyOut(BaseModel):

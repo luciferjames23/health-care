@@ -14,7 +14,6 @@ class Answer(NamedTuple):
     text: str
     intent: str
     quick_replies: List[Dict[str, str]] = []
-    action: Optional[Dict[str, Any]] = None
     attachments: List[Dict[str, str]] = []
     reset: bool = False  # forget the agent's state
     cards: List[Dict[str, Any]] = []

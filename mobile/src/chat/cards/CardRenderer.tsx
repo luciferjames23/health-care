@@ -13,7 +13,7 @@ import type {
   RecordSummaryCard,
   SlotPickerCard,
 } from '../../api/types';
-import { StatusBadge } from '../../appointments/StatusBadge';
+import { notableStatus, StatusBadge } from '../../appointments/StatusBadge';
 import { Chip } from '../../components/SlotPicker';
 import { ActionButton, colors, Detail, ReasonInput, Row } from '../../components/ui';
 import { formatDate } from '../../formatDate';
@@ -194,7 +194,7 @@ function AppointmentList({ card, disabled, choose }: CardProps<AppointmentListCa
           <Row
             key={item.booking_id}
             title={joined(doctor, when(item.date, item.time))}
-            subtitle={joined(item.department, item.booking_id)}
+            subtitle={joined(item.patient_name, item.department, item.booking_id, notableStatus(item.status))}
             disabled={disabled}
             onPress={() => choose('select_appointment', joined(doctor, when(item.date, item.time)), { booking_id: item.booking_id })}
           />
@@ -209,6 +209,7 @@ function AppointmentActions({ card, disabled, choose }: CardProps<AppointmentAct
   return (
     <View style={styles.card}>
       <StatusBadge status={item.status} />
+      {!!item.patient_name && <Detail label="Patient" value={item.patient_name} />}
       <Detail label="Doctor" value={[item.doctor_name, item.department].filter(Boolean).join(', ')} />
       <Detail label="Date and time" value={when(item.date, item.time)} />
       <Detail label="Booking number" value={item.booking_id} />

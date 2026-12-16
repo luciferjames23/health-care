@@ -333,21 +333,6 @@ test('switching patient shows only their history, also when an answer arrives la
   expect(screen.queryByText('Question of child')).toBeNull();
 });
 
-test('the reschedule button opens the appointment, and goes away with the next message', async () => {
-  const action = { type: 'open_reschedule', title: 'Reschedule', booking_id: 'APT1' };
-  answers = [answer('One', [], { action }), answer('Two'), answer('Three', [], { action })];
-  await open();
-  await send('a');
-  await send('b');
-  expect(screen.queryByRole('button', { name: 'Reschedule' })).toBeNull();
-  await send('c');
-  await tap('Reschedule');
-  expect(screen).toHavePathname('/appointments/reschedule/APT1');
-  await act(async () => router.back());
-  await settle();
-  expect(screen).toHavePathname('/appointments');
-});
-
 const FILE = { type: 'application/pdf', name: 'Summary.pdf', url: '/chat/files/link' };
 
 test('a file is downloaded with the session and shown, and can be deleted', async () => {
@@ -430,21 +415,49 @@ test('the confirm card shows reason and insurance without asking again, then the
   expect(screen).toHavePathname('/chat');
 });
 
-test('My Appointments loads again after a booking in the chat', async () => {
+test.each([
+  ['booking', { type: 'booking_confirmed', booking_id: 'APT123', ...BOOKING }, 1],
+  ['cancellation', { type: 'appointment_actions', appointment: { ...APPOINTMENT, status: 'CANCELLED' }, buttons: [] }, 1],
+  ['look at an appointment', { type: 'appointment_actions', appointment: APPOINTMENT, buttons: [] }, 0],
+])('after a %s in the chat, My Appointments loads again if it changed', async (_name, card, reloads) => {
   let lists = 0;
   api.defaults.adapter = async (config) => {
     if (!config.url?.startsWith('/appointments')) return server(config);
     lists += 1;
     return reply(config, 200, []);
   };
-  answers = [cards({ type: 'booking_confirmed', booking_id: 'APT123', ...BOOKING })];
+  answers = [cards(card)];
   await renderRouter(routes, { initialUrl: '/appointments' });
   await settle();
   const before = lists;
   await act(async () => router.navigate('/chat'));
   await settle();
   await send('a');
-  expect(lists).toBeGreaterThan(before);
+  expect(lists > before).toBe(!!reloads);
+});
+
+test('the appointment list shows whose appointment it is, and what happened to it', async () => {
+  const past = { ...APPOINTMENT, booking_id: 'APT2', status: 'CANCELLED' };
+  const list = [{ ...APPOINTMENT, patient_name: 'Child', department: 'Cardiology' }, past];
+  answers = [cards({ ...FLOW, type: 'appointment_list', appointments: list })];
+  await open();
+  await send('my appointments');
+  expect(screen.getByText('Child · Cardiology · APT1')).toBeTruthy();
+  expect(screen.getByText('APT2 · Cancelled')).toBeTruthy();
+});
+
+test('rescheduling in the chat can have a reason, and the appointment can be kept', async () => {
+  const buttons = [{ type: 'confirm', title: 'Confirm' }, { type: 'keep', title: 'Keep appointment' }];
+  answers = [
+    cards({ ...FLOW, type: 'confirm_booking', mode: 'reschedule', ...BOOKING, old_date: '2026-12-17', old_time: '11:00', buttons }),
+  ];
+  await open();
+  await send('a');
+  expect(screen.getByText('Thu 17 Dec 2026 · 11:00')).toBeTruthy();
+  expect(button('Keep appointment')).toBeEnabled();
+  await fireEvent.changeText(screen.getByLabelText(/^Reason for the change/), ' Travelling ');
+  await tap('Confirm');
+  expect(sent[1]).toEqual(action('confirm', { reason: 'Travelling' }));
 });
 
 test('file and record cards are shown, unknown cards are left out', async () => {

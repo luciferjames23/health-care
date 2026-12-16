@@ -4,7 +4,6 @@ import { api } from '../api/client';
 import { toApiError, type AppError } from '../api/errors';
 import type {
   CardTap,
-  ChatAction,
   ChatAttachment,
   ChatCard,
   ChatHistoryItem,
@@ -45,7 +44,6 @@ const REPLY_TIMEOUT_MS = 60000;
 export function useConversation(patientId: number, language: ChatLanguage) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [quickReplies, setQuickReplies] = useState<QuickReply[]>([]);
-  const [action, setAction] = useState<ChatAction | null>(null);
   const [draft, setDraftState] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<AppError | null>(null);
@@ -94,12 +92,11 @@ export function useConversation(patientId: number, language: ChatLanguage) {
     const typed = !quickReplyId && !tap;
     running.current = true;
     const key = newKey();
-    const offered = { quickReplies, action };
+    const offered = quickReplies;
     const sent: Message = { key, role: 'user', text, quickReplyId, tap, time: new Date(), status: 'pending' };
     setSending(true);
     setSendError(null);
     setQuickReplies([]);
-    setAction(null);
     setMessages((old) => [...old.filter((message) => message.key !== failedKey), sent]);
     if (typed && !failedKey) setDraft('');
 
@@ -123,7 +120,6 @@ export function useConversation(patientId: number, language: ChatLanguage) {
         answer,
       ]);
       setQuickReplies(reply.quick_replies);
-      setAction(reply.action ?? null);
     } catch (e) {
       const error = toChatError(e);
       // Without a connection the message goes back to where it came from: the text box, the quick
@@ -132,8 +128,7 @@ export function useConversation(patientId: number, language: ChatLanguage) {
         error.error_code === 'NETWORK_ERROR' && !failedKey && (!typed || !latestDraft.current.trim());
       if (takeBack) {
         setMessages((old) => old.filter((message) => message.key !== key));
-        setQuickReplies(offered.quickReplies);
-        setAction(offered.action);
+        setQuickReplies(offered);
         if (typed) setDraft(text);
         setSendError(error);
       } else {
@@ -150,7 +145,6 @@ export function useConversation(patientId: number, language: ChatLanguage) {
   return {
     messages,
     quickReplies,
-    action,
     draft,
     setDraft,
     loading,

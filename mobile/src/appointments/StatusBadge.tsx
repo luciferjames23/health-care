@@ -9,6 +9,11 @@ const STATUSES: Record<string, { label: string; color: string; background: strin
   NO_SHOW: { label: 'Missed', color: '#92400E', background: '#FEF3C7' },
 };
 
+/** The name of a status that a list should point out: not the normal one of an upcoming appointment. */
+export function notableStatus(status?: string | null) {
+  return status === 'CONFIRMED' || status === 'BOOKED' ? undefined : (STATUSES[status ?? '']?.label ?? status);
+}
+
 export function StatusBadge({ status }: { status?: string | null }) {
   const { label, color, background } = STATUSES[status ?? ''] ?? {
     label: status || 'Unknown',

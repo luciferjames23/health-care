@@ -230,6 +230,8 @@ export interface BookingConfirmedCard extends CardBase {
 
 export interface CardAppointment {
   booking_id: string;
+  /** Only when the account has more than one patient. */
+  patient_name?: string;
   doctor_name?: string;
   department?: string;
   date?: string;
@@ -290,20 +292,12 @@ export interface ChatAttachment {
   name: string;
 }
 
-/** A button that opens a screen of the app. */
-export interface ChatAction {
-  type: 'open_reschedule';
-  title: string;
-  booking_id?: string;
-}
-
 export interface ChatReply {
   reply: {
     text: string;
     quick_replies: QuickReply[];
     cards?: ChatCard[];
     attachments: ChatAttachment[];
-    action?: ChatAction;
   };
   intent: string;
 }
