@@ -9,6 +9,7 @@ import { LanguageSelector } from '../../chat/LanguageSelector';
 import { MessageBubble } from '../../chat/MessageBubble';
 import { useConversation } from '../../chat/useConversation';
 import { ActionButton, colors, LoadState } from '../../components/ui';
+import { DEV_BUILD } from '../../config';
 import { usePatients } from '../../patients/PatientContext';
 import { getChatLanguage, saveChatLanguage } from '../../storage/chatLanguage';
 
@@ -133,6 +134,7 @@ function Conversation({ patientId, language }: { patientId: number; language: Ch
         />
         <ActionButton title="Send" onPress={chat.sendDraft} disabled={busy} />
       </View>
+      {__DEV__ && <Text style={styles.build}>Build {DEV_BUILD}</Text>}
     </>
   );
 }
@@ -161,6 +163,7 @@ const styles = StyleSheet.create({
   },
   pressed: { opacity: 0.6 },
   chipText: { color: colors.primary, fontSize: 15, fontWeight: '600' },
+  build: { paddingBottom: 4, color: colors.muted, fontSize: 11, textAlign: 'center', backgroundColor: colors.card },
   error: { paddingHorizontal: 16, paddingVertical: 6, color: colors.error, textAlign: 'center' },
   composer: {
     flexDirection: 'row',

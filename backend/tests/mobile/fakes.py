@@ -46,6 +46,7 @@ class FakeDB:
         self.devices = {}
         self.conversations = []
         self.messages = []
+        self.cards = {}
         self.flows = {}
         self.terms = []
         self.records = {}  # (name of the repo function without "records_", patient id) -> rows
@@ -336,6 +337,14 @@ class FakeDB:
         rows = [m for m in self.messages if m["conversation_id"] in ids and m["sender_type"] != "SYSTEM"]
         return sorted(rows, key=lambda m: (m["created_at"], m["id"]))[-limit:]
 
+    def chat_save_cards(self, cur, conversation_id, after_id, cards):
+        answer = max(m["id"] for m in self.messages if m["conversation_id"] == conversation_id
+                     and m["id"] > after_id and m["sender_type"] == "AI_AGENT")
+        self.cards[answer] = json.loads(json.dumps(cards))
+
+    def chat_cards(self, cur, message_ids):
+        return {i: copy.deepcopy(self.cards[i]) for i in message_ids if i in self.cards}
+
     def appointment_owners(self, cur, references):
         return {a["patient_id"] for a in self.appointments
                 if a["booking_id"].replace("-", "").upper() in references or str(a["id"]) in references}
@@ -539,7 +548,7 @@ REPO_FUNCTIONS = [
     "records_discharge_waiting", "records_xrays", "appointment_set_insurance", "insurance_valid", "appointments_list", "appointment_get", "idempotency_get", "idempotency_put",
     "chat_active", "chat_close", "chat_create", "chat_last_message_id", "chat_messages_after", "chat_hide",
     "departments_bookable", "symptom_terms", "flow_get", "flow_save",
-    "chat_add", "chat_history", "appointment_owners", "appointment_booking_ids", "device_upsert", "device_revoke",
+    "chat_add", "chat_history", "chat_save_cards", "chat_cards", "appointment_owners", "appointment_booking_ids", "device_upsert", "device_revoke",
 ]
 
 

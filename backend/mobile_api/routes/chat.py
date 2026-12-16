@@ -18,7 +18,7 @@ def send_message(body: ChatMessageIn, phone: str = Depends(get_current_account))
     return chat_adapter.send_message(phone, body.patient_id, body.text, body.quick_reply_id, body.language)
 
 
-@router.get("/chat/history", response_model=List[ChatHistoryItemOut])
+@router.get("/chat/history", response_model=List[ChatHistoryItemOut], response_model_exclude_unset=True)
 def history(patient_id: int = Query(..., ge=1, le=MAX_ID), limit: int = Query(50, ge=1, le=200),
             phone: str = Depends(get_current_account)):
     return chat_adapter.history(phone, patient_id, limit)

@@ -143,7 +143,7 @@ def _table(turn: Turn, data: Data, rows: List[Appointment], scope: str, text: st
     columns = {"when": chat_texts.CHANGE_TIME, "doctor": chat_texts.CHANGE_DOCTOR, "department": chat_texts.DEPARTMENT,
                "status": chat_texts.STATUS, "booking_id": chat_texts.BOOKING_ID}
     card = flow.card("appointment_table", title=say(turn, SCOPES[scope].title),
-                     patient_name=rows[0]["patient_name"] if _several(turn) else None,
+                     patient_name=rows[0]["patient_name"],
                      columns={k: say(turn, v) for k, v in columns.items()}, appointments=[_row(turn, a) for a in rows])
     return _answer(turn, data, text, [card], _list_chips(turn, scope))
 

@@ -252,7 +252,6 @@ export interface CardAppointment {
 export interface AppointmentTableCard extends CardBase {
   type: 'appointment_table';
   title: string;
-  /** Only when the account has more than one patient. */
   patient_name?: string;
   /** The names of the columns, in the chat's language. */
   columns: { when: string; doctor: string; department: string; status: string; booking_id: string };
@@ -324,4 +323,6 @@ export interface ChatHistoryItem {
   role: string;
   text: string;
   created_at?: string | null;
+  /** Without files and medical results, which are not kept. */
+  cards?: ChatCard[];
 }

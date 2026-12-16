@@ -22,12 +22,14 @@ interface StatusBadgeProps {
   status?: string | null;
   /** The chat's own name for the status, in its language. */
   label?: string;
+  /** For a column of a table. */
+  small?: boolean;
 }
 
-export function StatusBadge({ status, label }: StatusBadgeProps) {
+export function StatusBadge({ status, label, small = false }: StatusBadgeProps) {
   const known = STATUSES[status ?? ''] ?? { label: status || 'Unknown', ...GREY };
   const { color, background } = (label && CHAT_COLORS[status ?? '']) || known;
-  return <Text style={[styles.badge, { color, backgroundColor: background }]}>{label ?? known.label}</Text>;
+  return <Text style={[styles.badge, small && styles.small, { color, backgroundColor: background }]}>{label ?? known.label}</Text>;
 }
 
 const styles = StyleSheet.create({
@@ -40,4 +42,5 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
   },
+  small: { paddingVertical: 2, paddingHorizontal: 6, borderRadius: 8, fontSize: 11 },
 });

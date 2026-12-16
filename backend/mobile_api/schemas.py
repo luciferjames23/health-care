@@ -367,7 +367,7 @@ class AppointmentTableCardOut(_CardOut):
     """The appointments of one patient. A tap on a button of a row sends its booking_id."""
     type: Literal["appointment_table"]
     title: str
-    patient_name: Optional[str] = None  # only when the account has more than one patient
+    patient_name: Optional[str] = None
     columns: AppointmentColumnsOut
     appointments: List[AppointmentRowOut]
 
@@ -427,6 +427,7 @@ class ChatHistoryItemOut(BaseModel):
     role: str
     text: str
     created_at: Optional[str] = None
+    cards: List[ChatCardOut] = []
 
 
 # ─── Devices (contract #22-23) ───────────────────────────────────────────────

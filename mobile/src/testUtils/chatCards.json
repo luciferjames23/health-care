@@ -1,0 +1,124 @@
+{
+  "doctor_list": {
+    "flow_id": 5,
+    "version": 2,
+    "department_id": 3,
+    "department": "Cardiology",
+    "doctors": [
+      {
+        "id": 7,
+        "name": "Dr. Test",
+        "next_date": "2026-12-18"
+      }
+    ]
+  },
+  "slot_picker": {
+    "flow_id": 5,
+    "version": 2,
+    "mode": "book",
+    "doctor_id": 7,
+    "doctor_name": "Dr. Test",
+    "dates": [
+      "2026-12-18"
+    ],
+    "selected_date": "2026-12-18",
+    "slots": [
+      "09:00"
+    ]
+  },
+  "confirm_booking": {
+    "flow_id": 5,
+    "version": 2,
+    "mode": "book",
+    "patient_name": "Child",
+    "doctor_name": "Dr. Test",
+    "department": "Cardiology",
+    "date": "2026-12-18",
+    "time": "09:00",
+    "reason": "Fever",
+    "buttons": [
+      {
+        "type": "confirm",
+        "title": "Confirm"
+      }
+    ]
+  },
+  "booking_confirmed": {
+    "booking_id": "APT1",
+    "patient_name": "Child",
+    "doctor_name": "Dr. Test",
+    "department": "Cardiology",
+    "date": "2026-12-18",
+    "time": "09:00",
+    "reason": "Fever"
+  },
+  "appointment_table": {
+    "flow_id": 5,
+    "version": 2,
+    "title": "Upcoming appointments",
+    "patient_name": "Child",
+    "columns": {
+      "when": "Date and time",
+      "doctor": "Doctor",
+      "department": "Department",
+      "status": "Status",
+      "booking_id": "Booking ID"
+    },
+    "appointments": [
+      {
+        "booking_id": "APT1",
+        "doctor_name": "Dr. Test",
+        "department": "Cardiology",
+        "date": "2026-12-18",
+        "time": "09:00",
+        "status": "CONFIRMED",
+        "status_label": "Confirmed",
+        "buttons": [
+          {
+            "type": "reschedule",
+            "title": "Reschedule"
+          },
+          {
+            "type": "cancel",
+            "title": "Cancel"
+          }
+        ]
+      }
+    ]
+  },
+  "appointment_actions": {
+    "flow_id": 5,
+    "version": 2,
+    "appointment": {
+      "booking_id": "APT1",
+      "doctor_name": "Dr. Test",
+      "department": "Cardiology",
+      "date": "2026-12-18",
+      "time": "09:00",
+      "status": "CONFIRMED",
+      "status_label": "Confirmed"
+    },
+    "buttons": [
+      {
+        "type": "change_doctor",
+        "title": "Change doctor"
+      }
+    ]
+  },
+  "file": {
+    "kind": "discharge",
+    "name": "Summary.pdf",
+    "media_type": "application/pdf",
+    "url": "/chat/files/link"
+  },
+  "record_summary": {
+    "section": "diagnoses",
+    "title": "Diagnoses",
+    "items": [
+      {
+        "label": "Item A",
+        "value": "Primary"
+      }
+    ]
+  }
+}

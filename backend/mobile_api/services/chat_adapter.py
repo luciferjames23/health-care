@@ -19,8 +19,11 @@ import traceback
 import weakref
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple
 
+from pydantic import TypeAdapter, ValidationError
+
 import utils.cache_service as cache_service
 from mobile_api.errors import CHAT_FAILED, FORBIDDEN_PATIENT, MobileError
+from mobile_api.schemas import ChatCardOut
 from mobile_api.services import (
     chat_appointments, chat_booking, chat_files, chat_records, chat_routing, chat_texts, db, patient_scope, repo,
 )
@@ -327,6 +330,41 @@ def _record_turn(conversation_id: int, after_id: int, patient_text: str, reply: 
             repo.chat_add(cur, conversation_id, "AI_AGENT", reply, language, intent)
 
 
+# Not kept for the history: their links expire, and medical results stay in the hospital's own tables.
+_NOT_KEPT = ("file", "record_summary")
+_CARD = TypeAdapter(ChatCardOut)
+
+
+def _save_cards(conversation_id: int, after_id: int, cards: List[Dict[str, Any]]) -> None:
+    """The patient has the answer already, so a failure here must not look like a failed message."""
+    cards = [_CARD.validate_python(c).model_dump(exclude_none=True) for c in cards if c["type"] not in _NOT_KEPT]
+    if not cards:
+        return
+    try:
+        with db.transaction() as cur:
+            repo.chat_save_cards(cur, conversation_id, after_id, cards)
+    except Exception as error:  # e.g. migration 059 was not run yet
+        logger.error("Chat cards not saved: %s", type(error).__name__)
+
+
+def _saved_cards(message_ids: List[int]) -> Dict[int, List[Dict[str, Any]]]:
+    """Without those that an earlier version saved in a form that no longer fits."""
+    try:
+        with db.transaction() as cur:
+            saved = repo.chat_cards(cur, message_ids)
+    except Exception as error:
+        logger.error("Chat cards not loaded: %s", type(error).__name__)
+        return {}
+
+    def fits(card: Any) -> bool:
+        try:
+            return bool(_CARD.validate_python(card))
+        except ValidationError:
+            logger.warning("A saved chat card does not fit any more")
+            return False
+    return {message_id: [c for c in cards if fits(c)] for message_id, cards in saved.items()}
+
+
 def _reply(answer: Answer) -> Dict[str, Any]:
     return {"reply": {"text": chat_texts.plain(answer.text), "quick_replies": answer.quick_replies,
                       "cards": answer.cards, "attachments": answer.attachments},
@@ -350,6 +388,7 @@ def _tap_turn(phone: str, patient: Dict[str, Any], action: Any, language: str) -
         handler = TAP_HANDLERS.get(action.type)
         chosen, answer = handler(turn, action) if handler else (chat_booking.TAPPED, chat_booking.resume(turn))
     _record_turn(conversation_id, after_id, chosen, answer.text, language, answer.intent)
+    _save_cards(conversation_id, after_id, answer.cards)
     return _reply(answer)
 
 
@@ -459,6 +498,7 @@ def _turn(phone: str, patient: Dict[str, Any], account_ids, text: Optional[str],
     if answer.reset and with_agent:
         states.save_conversation_state(code, _default_state(code, patient_id, language))
     _record_turn(conversation_id, after_id, text, answer.text, language, answer.intent)
+    _save_cards(conversation_id, after_id, answer.cards)
     return _reply(answer)
 
 
@@ -474,5 +514,7 @@ def history(phone: str, patient_id: int, limit: int) -> List[Dict[str, Any]]:
     patient_scope.assert_patient_access(phone, patient_id)
     with db.transaction() as cur:
         rows = repo.chat_history(cur, _code_prefix(phone, patient_id), limit)
+    cards = _saved_cards([r["id"] for r in rows])
     return [{"id": r["id"], "role": _ROLES.get(r["sender_type"], "staff"), "text": _shown(r),
+             "cards": cards.get(r["id"], []),
              "created_at": r["created_at"].isoformat() if r["created_at"] else None} for r in rows]

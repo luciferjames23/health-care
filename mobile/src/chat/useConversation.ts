@@ -30,7 +30,7 @@ export interface Message extends Outgoing {
   error?: AppError;
   /** Not in the history: the links are only valid for a short time. */
   attachments?: ChatAttachment[];
-  /** Not in the history either: the choices on them can be outdated. */
+  /** Of the history too. The server checks every tap, because the choices can be outdated. */
   cards?: ChatCard[];
 }
 
@@ -163,8 +163,8 @@ export function useConversation(patientId: number, language: ChatLanguage) {
   };
 }
 
-function fromHistory({ id, role, text, created_at }: ChatHistoryItem): Message {
+function fromHistory({ id, role, text, created_at, cards }: ChatHistoryItem): Message {
   // The server sends microseconds, which not every JavaScript engine can read.
   const time = created_at ? new Date(created_at.replace(/(\.\d{3})\d+/, '$1')) : null;
-  return { key: `history-${id}`, role, text, time: time && !Number.isNaN(time.getTime()) ? time : null };
+  return { key: `history-${id}`, role, text, time: time && !Number.isNaN(time.getTime()) ? time : null, cards };
 }

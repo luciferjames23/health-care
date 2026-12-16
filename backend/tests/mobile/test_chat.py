@@ -4,13 +4,17 @@ The agent's offline helpers (intent rules, safety rules, spelling normaliser) ar
 """
 import copy
 import itertools
+import json
 import re
 from datetime import date, timedelta
 from pathlib import Path
+from typing import get_args
 
 import pytest
+from pydantic import TypeAdapter
 
 from fakes import connect_appointment_service
+from mobile_api.schemas import ChatCardOut
 from mobile_api.services import chat_adapter, chat_booking, chat_files, chat_routing, chat_texts, token_service
 from mobile_api.services.chat_flow import Answer
 
@@ -617,7 +621,7 @@ def test_one_patient_is_not_asked_for_whom(chat, agent, mine):
     for patient in mine.patients[1:3]:
         patient["status"] = "INACTIVE"
     r = chat("my appointments")
-    assert "patient_name" not in table(r) and titles(r) == ["Past visits", "Cancelled", "Main Menu"]
+    assert table(r)["patient_name"] == "Ravi Patient" and titles(r) == ["Past visits", "Cancelled", "Main Menu"]
 
 
 def test_no_appointments(chat, agent, fake_db):
@@ -628,6 +632,57 @@ def test_no_appointments(chat, agent, fake_db):
         r = chat(text)
         assert "cannot be changed" in text_of(r) and cards(r) == [] and titles(r)[0] == "Book an appointment"
     assert agent.calls == []
+
+
+# ── the cards reach the app, also from the history ──
+
+# One example of every card type, shared with the app's tests, which draw each of them.
+APP_CARDS = json.loads((Path(__file__).parents[3] / "mobile" / "src" / "testUtils" / "chatCards.json")
+                       .read_text(encoding="utf-8"))
+
+
+def test_the_app_can_draw_every_card_type():
+    """Fails when a type is added here only. Then add an example, and the app's tests ask for the drawing."""
+    types = {model.model_fields["type"].annotation.__args__[0] for model in get_args(get_args(ChatCardOut)[0])}
+    assert types == set(APP_CARDS)
+
+
+@pytest.mark.parametrize("card_type", APP_CARDS)
+def test_the_examples_have_the_fields_of_the_api(card_type):
+    example = {"type": card_type, **APP_CARDS[card_type]}
+    assert TypeAdapter(ChatCardOut).validate_python(example).model_dump(exclude_unset=True) == example
+
+
+@pytest.mark.parametrize("chip, rows", [("ma_patient_1", 2), ("ma_past", 1), ("ma_cancelled", 1)])
+def test_the_table_is_in_the_answer_and_in_the_history(chat, agent, mine, chip, rows):
+    chat("my appointments")
+    chat(quick_reply_id="ma_patient_1")
+    r = chat(quick_reply_id=chip)
+    assert len(table(r)["appointments"]) == rows
+    last = chat.history().json()[-1]
+    assert last["cards"] == cards(r) and last["text"] == text_of(r)
+    if chip == "ma_patient_1":  # it can still be used
+        assert actions(chat(action=tap(r, "reschedule", booking_id="APT11111")))[1] == OPTIONS
+
+
+def test_medical_results_are_not_copied_into_the_chat_history(chat, agent, records):
+    assert cards(chat("show my lab results"))[0]["type"] == "record_summary"
+    assert chat.history().json()[-1]["cards"] == [] and records.cards == {}
+
+
+def test_the_chat_works_without_saved_cards(chat, agent, mine, monkeypatch):
+    """Before migration 059, and with a card saved by another version."""
+    chat("cancel APT11111")
+    for saved in mine.cards.values():
+        saved[0]["type"] = "from_before"
+    assert chat.history().json()[-1]["cards"] == []
+
+    def missing(*args):
+        raise RuntimeError("no such table")
+    monkeypatch.setattr(chat_adapter.repo, "chat_save_cards", missing)
+    monkeypatch.setattr(chat_adapter.repo, "chat_cards", missing)
+    assert asks_to_cancel(chat("cancel APT11111")) == "APT11111"
+    assert chat.history().json()[-1]["text"]
 
 
 # ── which appointment ──

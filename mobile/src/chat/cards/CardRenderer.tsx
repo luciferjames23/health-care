@@ -51,6 +51,7 @@ export function CardRenderer({ card, disabled, onTap }: CardRendererProps) {
     case 'booking_confirmed':
       return <BookingConfirmed card={card} />;
     case 'appointment_table':
+      if (!card.appointments?.length) return <Fallback text="No appointments to show" />;
       return (
         <AppointmentTable
           card={card}
@@ -65,8 +66,18 @@ export function CardRenderer({ card, disabled, onTap }: CardRendererProps) {
     case 'record_summary':
       return <RecordSummary card={card} />;
     default:
-      return null; // a newer server can send types that this version of the app does not know
+      // A newer server can send types that this version of the app does not know.
+      return <Fallback text="This part of the answer cannot be shown. Please update or reload the app." />;
   }
+}
+
+/** Never show nothing: the text above would then promise something that is not there. */
+function Fallback({ text }: { text: string }) {
+  return (
+    <View style={styles.card}>
+      <Text style={styles.label}>{text}</Text>
+    </View>
+  );
 }
 
 const joined = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' · ');

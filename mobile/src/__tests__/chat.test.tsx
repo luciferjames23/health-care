@@ -2,16 +2,16 @@ import { act, fireEvent, screen } from '@testing-library/react-native';
 import { AxiosError, type AxiosAdapter, type AxiosResponse } from 'axios';
 import { router } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
-import { Dimensions } from 'react-native';
 
 import { api } from '../api/client';
 import { deleteChatFiles } from '../chat/openFile';
 import { getChatLanguage, saveChatLanguage } from '../storage/chatLanguage';
 import { clearSelectedPatientId } from '../storage/selectedPatient';
 import { saveTokens } from '../storage/tokens';
+import chatCards from '../testUtils/chatCards.json';
 import { routes } from '../testUtils/routes';
 
-jest.mock('../config', () => ({ API_BASE_URL: 'https://api.test' }));
+jest.mock('../config', () => ({ API_BASE_URL: 'https://api.test', DEV_BUILD: 'test' }));
 jest.mock('@expo/vector-icons/Ionicons', () => 'Icon');
 jest.mock('expo-crypto', () => ({ randomUUID: () => 'uuid-12345' }));
 jest.mock('expo-secure-store', () => {
@@ -455,24 +455,45 @@ test.each([
   expect(lists > before).toBe(!!reloads);
 });
 
-test.each([
-  ['narrow phone', 360, false],
-  ['wide screen', 800, true],
-])('the appointment table on a %s', async (_name, width, wide) => {
-  const size = { width, height: 700, scale: 2, fontScale: 1 };
-  const window = jest.spyOn(Dimensions, 'get').mockReturnValue(size);
+test('appointments are a grid with a header, coloured statuses and buttons under the upcoming rows', async () => {
   answers = [cards({ ...FLOW, ...TABLE })];
   await open();
   await send('my appointments');
-  expect(screen.getAllByText('Child').length).toBeGreaterThan(0);
-  expect(screen.getAllByText('Fri 18 Dec 2026 · 09:00')).toHaveLength(2);
-  expect(screen.getByText('APT2')).toBeTruthy();
-  expect(!!screen.queryByText('Booking ID')).toBe(wide);
+  for (const text of ['Child', 'Date and time', 'Doctor', 'Department', 'Status', 'Booking ID: APT2', 'Build test']) {
+    expect(screen.getAllByText(text).length).toBeGreaterThan(0);
+  }
+  expect(screen.getAllByText('Fri 18 Dec 2026')).toHaveLength(2);
   expect(screen.getByText('Confirmed')).toHaveStyle({ color: '#166534' });
   expect(screen.getByText('Cancelled')).toHaveStyle({ color: '#374151' });
   expect(button('Cancel APT1')).toBeEnabled();
   expect(screen.queryByRole('button', { name: /APT2/ })).toBeNull();
-  window.mockRestore();
+});
+
+const CANNOT_SHOW = /cannot be shown|No appointments to show/;
+
+// The backend's tests check that this list has every type it can send.
+test.each(Object.entries(chatCards))('the app can draw a %s card, also from the history', async (type, card) => {
+  const known = { file: 'Open Summary.pdf', record_summary: 'Item A' }[type] ?? /Dr\. Test/;
+  historyAnswers = [async (c) => reply(c, 200, [{ id: 1, role: 'assistant', text: 'Old', cards: [{ type, ...card }] }])];
+  answers = [cards({ type, ...card })];
+  await open();
+  const drawn = () => screen.queryAllByText(known).length + screen.queryAllByLabelText(known).length;
+  const before = drawn();
+  expect(before).toBeGreaterThan(0);
+  await send('a');
+  expect(drawn()).toBeGreaterThan(before);
+  expect(screen.queryByText(CANNOT_SHOW)).toBeNull();
+});
+
+test.each([
+  ['without rows', { ...TABLE, appointments: [] }, 'No appointments to show'],
+  ['of an unknown type', { type: 'from_the_future' }, /cannot be shown/],
+])('a card %s has a text instead of nothing', async (_name, card, text) => {
+  answers = [cards(card)];
+  await open();
+  await send('a');
+  expect(screen.getByText(text)).toBeTruthy();
+  expect(screen.getByText('Choose')).toBeTruthy();
 });
 
 test('rescheduling in the chat can have a reason, and the appointment can be kept', async () => {
@@ -491,12 +512,11 @@ test('rescheduling in the chat can have a reason, and the appointment can be kep
   expect(sent[1]).toEqual(action('confirm', { reason: 'Travelling' }));
 });
 
-test('file and record cards are shown, unknown cards are left out', async () => {
+test('file and record cards are shown', async () => {
   answers = [
     cards(
       { type: 'file', kind: 'discharge', name: 'Summary.pdf', media_type: 'application/pdf', url: '/chat/files/link' },
       { type: 'record_summary', section: 'diagnoses', title: 'Diagnoses', items: [{ label: 'Item A', value: 'Primary' }] },
-      { type: 'from_the_future' },
     ),
   ];
   fileAnswers = [async (config) => reply(config, 200, new ArrayBuffer(3))];

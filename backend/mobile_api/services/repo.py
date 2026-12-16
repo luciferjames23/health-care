@@ -479,6 +479,21 @@ def chat_history(cur, code_prefix: str, limit: int) -> List[Dict[str, Any]]:
     return [_row(cur, r) for r in cur.fetchall()]
 
 
+def chat_save_cards(cur, conversation_id: int, after_id: int, cards: List[Dict[str, Any]]) -> None:
+    """For the answer of this turn, the last one after message `after_id`."""
+    cur.execute(
+        "INSERT INTO mobile_chat_cards (message_id, cards) SELECT id, %s::jsonb FROM messages "
+        "WHERE conversation_id = %s AND id > %s AND sender_type = 'AI_AGENT' ORDER BY id DESC LIMIT 1 "
+        "ON CONFLICT (message_id) DO UPDATE SET cards = EXCLUDED.cards",
+        (json.dumps(cards), conversation_id, after_id),
+    )
+
+
+def chat_cards(cur, message_ids: List[int]) -> Dict[int, List[Dict[str, Any]]]:
+    cur.execute("SELECT message_id, cards FROM mobile_chat_cards WHERE message_id = ANY(%s)", (message_ids,))
+    return dict(cur.fetchall())
+
+
 def appointment_owners(cur, references: List[str]) -> set:
     """Patient ids of appointments with one of these booking ids (upper case, no dashes) or row ids."""
     cur.execute(
