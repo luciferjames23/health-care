@@ -9,4 +9,4 @@ if exist .venv (
     call .venv\Scripts\activate.bat
     pip install -r requirements.txt
 )
-python -m uvicorn main:app --reload --host 0.0.0.0 --port 8000
+python dev_server.py main:app --reload --host 0.0.0.0 --port 8000

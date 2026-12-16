@@ -9,11 +9,13 @@ const serviceScripts = ["start_backend.bat", "start_frontend.bat"];
 // Ports the services bind; both must be free before starting. `owner` recognises this
 // project's own dev server, so a leftover from an earlier session can be stopped safely.
 const servicePorts = [
-  { port: 8000, name: "backend (uvicorn)", owner: /uvicorn\s+main:app\b/i },
+  { port: 8000, name: "backend (uvicorn)", owner: /(uvicorn|dev_server\.py)\s+main:app\b/i },
   { port: 5173, name: "frontend (vite)", owner: /\bvite\b/i },
 ];
 // The cmd.exe wrappers this script starts; part of a leftover tree when still alive.
 const wrapperPattern = /start_(backend|frontend)\.bat/i;
+// A service that stops sooner than this after its start is broken, so starting it again would not help.
+const MIN_UPTIME_MS = 10000;
 const services = new Set();
 let stopping = false;
 let exitCode = 0;
@@ -64,38 +66,51 @@ function isPortInUse(port) {
   });
 }
 
-function startServices() {
-  for (const script of serviceScripts) {
-    const service = spawn(
-      commandShell,
-      ["/d", "/s", "/c", `call ${script}`],
-      {
-        cwd: rootDirectory,
-        stdio: "inherit",
-        windowsHide: true,
-      },
-    );
+// One service that stops does not stop the other one; it is started again.
+function startService(script) {
+  const startedAt = Date.now();
+  const service = spawn(
+    commandShell,
+    ["/d", "/s", "/c", `call ${script}`],
+    {
+      cwd: rootDirectory,
+      stdio: "inherit",
+      windowsHide: true,
+    },
+  );
 
-    services.add(service);
+  services.add(service);
 
-    service.on("error", (error) => {
-      console.error(`Failed to start ${script}: ${error.message}`);
-      stop(1);
-    });
+  service.on("error", (error) => {
+    console.error(`Failed to start ${script}: ${error.message}`);
+    stop(1);
+  });
 
-    service.on("exit", (code, signal) => {
-      services.delete(service);
+  service.on("exit", (code, signal) => {
+    services.delete(service);
 
-      if (!stopping) {
-        console.error(
-          `${script} exited${signal ? ` due to ${signal}` : ` with code ${code}`}.`,
-        );
-        stop(code || 1);
-      } else if (services.size === 0) {
+    if (stopping) {
+      if (services.size === 0) {
         process.exitCode = exitCode;
       }
-    });
-  }
+      return;
+    }
+
+    const reason = `${script} exited${signal ? ` due to ${signal}` : ` with code ${code}`}`;
+    if (Date.now() - startedAt >= MIN_UPTIME_MS) {
+      console.error(`${reason}. Starting it again...`);
+      setTimeout(() => {
+        if (!stopping) {
+          startService(script);
+        }
+      }, 1000);
+    } else {
+      console.error(`${reason} right after its start. Fix the error above, then run \`npm run dev\` again.`);
+      if (services.size === 0) {
+        stop(code || 1);
+      }
+    }
+  });
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -185,7 +200,7 @@ async function main() {
     return;
   }
 
-  startServices();
+  serviceScripts.forEach(startService);
 }
 
 process.on("SIGINT", () => stop(130));

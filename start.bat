@@ -60,7 +60,7 @@ echo.
 
 rem Launch Backend in dedicated window
 echo Starting Backend (FastAPI / Uvicorn on http://127.0.0.1:8000)...
-start "Healthcare - Backend [FastAPI / Uvicorn :8000]" cmd /k "title Healthcare - Backend [FastAPI / Uvicorn :8000] && cd /d "%BACKEND_DIR%" && call "%ACTIVATE_SCRIPT%" && python -m uvicorn main:app --reload --host 0.0.0.0 --port 8000"
+start "Healthcare - Backend [FastAPI / Uvicorn :8000]" cmd /k "title Healthcare - Backend [FastAPI / Uvicorn :8000] && cd /d "%BACKEND_DIR%" && call "%ACTIVATE_SCRIPT%" && python dev_server.py main:app --reload --host 0.0.0.0 --port 8000"
 
 rem Wait 2 seconds for backend to start initializing before frontend dev server starts
 ping 127.0.0.1 -n 3 >nul
