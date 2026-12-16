@@ -4,12 +4,13 @@ import { ActivityIndicator, Button, KeyboardAvoidingView, ScrollView, StyleSheet
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { publicApi } from '../api/client';
+import { notConfiguredMessage } from '../api/errors';
 import type { OtpRequestResult } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { cleanNumber, DEFAULT_COUNTRY_CODE, onlyDigits, phoneProblem } from '../auth/phone';
 import { useSingleRequest } from '../auth/useSingleRequest';
 import { colors } from '../components/ui';
-import { API_URL_STATUS, DEV_BUILD } from '../config';
+import { API_BASE_URL, API_URL_STATUS, DEV_BUILD } from '../config';
 
 export default function PhoneScreen() {
   const router = useRouter();
@@ -43,7 +44,7 @@ export default function PhoneScreen() {
     });
   };
 
-  const message = problem ?? error?.message;
+  const message = API_BASE_URL ? (problem ?? error?.message) : notConfiguredMessage();
 
   return (
     <SafeAreaView style={styles.screen}>
@@ -82,7 +83,7 @@ export default function PhoneScreen() {
             />
           </View>
           {message && <Text style={styles.error}>{message}</Text>}
-          <Button title="Send code" onPress={sendCode} disabled={busy || !number} />
+          <Button title="Send code" onPress={sendCode} disabled={busy || !number || !API_BASE_URL} />
           {__DEV__ && <Text style={styles.devNote}>API URL: {API_URL_STATUS} | Build {DEV_BUILD}</Text>}
           {busy && <ActivityIndicator />}
         </ScrollView>

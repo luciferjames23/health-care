@@ -1,0 +1,31 @@
+# What "eas build" must not upload. EAS packs the whole repository, so everything but mobile/ is left out.
+# That also leaves out .git, whose history holds the other folders.
+# This file replaces every .gitignore for that upload, so the secret files are listed here again.
+/*
+# No slash at the end: with one, EAS skips the whole folder.
+!/mobile
+
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.pem
+*.mobileprovision
+credentials.json
+google-services.json
+GoogleService-Info.plist
+
+node_modules/
+.expo/
+dist/
+web-build/
+/mobile/android/
+/mobile/ios/
+expo-env.d.ts
+*.log
+*.tsbuildinfo
+.DS_Store

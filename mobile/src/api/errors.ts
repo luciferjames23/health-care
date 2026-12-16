@@ -1,6 +1,6 @@
 import { isAxiosError } from 'axios';
 
-import { API_BASE_URL } from '../config';
+import { API_BASE_URL, API_URL_PROBLEM } from '../config';
 import type { ApiErrorBody } from './types';
 
 export interface AppError extends ApiErrorBody {
@@ -28,15 +28,19 @@ export function messageFor(errorCode: string): string {
   return MESSAGES[errorCode] ?? UNKNOWN_MESSAGE;
 }
 
+/** For a build whose server address is missing or is not HTTPS: trying again cannot help. */
+export function notConfiguredMessage(): string {
+  const reason = API_URL_PROBLEM === 'not-https' ? 'is not secure (it must start with https://)' : 'is missing';
+  return `This app is not set up correctly: the server address ${reason}. Please contact the hospital.`;
+}
+
 function networkError(): AppError {
   return { error_code: 'NETWORK_ERROR', message: MESSAGES.NETWORK_ERROR };
 }
 
 /** Turns any failure into an error_code and a message that can be shown to the user. */
 export function toApiError(error: unknown): AppError {
-  if (!API_BASE_URL) {
-    return { error_code: 'NOT_CONFIGURED', message: 'Set EXPO_PUBLIC_API_BASE_URL in mobile/.env and restart Expo.' };
-  }
+  if (!API_BASE_URL) return { error_code: 'NOT_CONFIGURED', message: notConfiguredMessage() };
   if (isAxiosError(error)) {
     const response = error.response;
     if (!response) return networkError();

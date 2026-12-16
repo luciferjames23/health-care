@@ -5,17 +5,18 @@ const raw = (process.env.EXPO_PUBLIC_API_BASE_URL ?? '')
   .replace(/^[\s"']+|[\s"']+$/g, '')
   .replace(/\/+$/, '');
 
-/** Empty when EXPO_PUBLIC_API_BASE_URL is not set. */
-export const API_BASE_URL = !raw || raw.endsWith(API_PREFIX) ? raw : raw + API_PREFIX;
+/** Why the app cannot call the server, or null when the URL is usable. Only HTTPS is accepted. */
+export const API_URL_PROBLEM: 'missing' | 'not-https' | null = !raw
+  ? 'missing'
+  : /^https:\/\/[^/?#\s]/i.test(raw)
+    ? null
+    : 'not-https';
+
+/** Empty when EXPO_PUBLIC_API_BASE_URL is missing or is not an https:// address, so nothing is ever sent to it. */
+export const API_BASE_URL = API_URL_PROBLEM ? '' : raw.endsWith(API_PREFIX) ? raw : raw + API_PREFIX;
 
 /** Shown in development only, to tell which version a phone has loaded. Change it with each test round. */
-export const DEV_BUILD = '13';
+export const DEV_BUILD = '14';
 
 /** For the sign-in screen in development: what is wrong with the URL, else only its host name. */
-export const API_URL_STATUS = describeUrl(raw);
-
-function describeUrl(url: string): string {
-  if (!url) return 'missing';
-  if (!url.startsWith('https://')) return 'must start with https://';
-  return url.slice('https://'.length).split(/[/?#]/)[0].split('@').pop() ?? '';
-}
+export const API_URL_STATUS = API_URL_PROBLEM ?? raw.slice('https://'.length).split(/[/?#]/)[0].split('@').pop() ?? '';
