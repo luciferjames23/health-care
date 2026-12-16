@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 
 import { api, setSessionExpiredHandler } from '../api/client';
 import type { OtpVerifyResult, Patient } from '../api/types';
+import { clearSelectedPatientId } from '../storage/selectedPatient';
 import { clearTokens, getTokens, saveTokens } from '../storage/tokens';
 
 interface AuthState {
@@ -28,16 +29,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSignedIn(false);
     setSessionExpired(expired);
     setLoginPatients(null);
+    void clearSelectedPatientId();
   }, []);
 
   useEffect(() => {
-    setSessionExpiredHandler(() => endSession(true));
     getTokens().then((tokens) => {
       setSignedIn(!!tokens);
       setLoading(false);
     });
+  }, []);
+
+  // Only while signed in: an answer that arrives after signing out must not report an expired session.
+  useEffect(() => {
+    if (!signedIn) return;
+    setSessionExpiredHandler(() => endSession(true));
     return () => setSessionExpiredHandler(() => {});
-  }, [endSession]);
+  }, [signedIn, endSession]);
 
   const signIn = useCallback(async (result: OtpVerifyResult) => {
     await saveTokens(result);

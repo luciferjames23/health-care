@@ -45,11 +45,11 @@ function refreshAccessToken(): Promise<string | null> {
   return refreshing;
 }
 
-/** The server looked at the refresh token and refused it. */
+/** The server ended the session: it refused the refresh token, or the phone has no patients any more. */
 function isRejected(error: unknown): boolean {
   return (
     isAxiosError(error) &&
-    (error.response?.status === 401 || error.response?.data?.error_code === 'UNAUTHORIZED')
+    (error.response?.status === 401 || ['UNAUTHORIZED', 'NOT_REGISTERED'].includes(error.response?.data?.error_code))
   );
 }
 

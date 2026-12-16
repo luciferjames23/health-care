@@ -4,12 +4,8 @@ import { renderRouter } from 'expo-router/testing-library';
 import { AxiosError, type AxiosAdapter, type AxiosResponse } from 'axios';
 
 import { api, publicApi } from '../api/client';
-import TabsLayout from '../app/(tabs)/_layout';
-import HomeScreen from '../app/(tabs)/index';
-import RootLayout from '../app/_layout';
-import PhoneScreen from '../app/login';
-import OtpScreen from '../app/otp';
 import { saveTokens } from '../storage/tokens';
+import { routes } from '../testUtils/routes';
 
 jest.mock('../config', () => ({ API_BASE_URL: 'https://api.test' }));
 jest.mock('@expo/vector-icons/Ionicons', () => 'Icon');
@@ -27,10 +23,7 @@ jest.mock('expo-secure-store', () => {
 const settle = () => act(async () => void (await jest.advanceTimersByTimeAsync(500)));
 
 async function open(initialUrl: string) {
-  await renderRouter(
-    { _layout: RootLayout, '(tabs)/_layout': TabsLayout, '(tabs)/index': HomeScreen, login: PhoneScreen, otp: OtpScreen },
-    { initialUrl },
-  );
+  await renderRouter(routes, { initialUrl });
   await settle();
 }
 
@@ -53,6 +46,26 @@ test('a session ended by the server opens the phone screen and says why', async 
 
   expect(screen.getByLabelText('Mobile number')).toBeTruthy();
   expect(screen.getByText(/^Session expired/)).toBeTruthy();
+});
+
+test('an answer that arrives after signing out does not say that the session expired', async () => {
+  let answer = () => {};
+  api.defaults.adapter = (config) => {
+    const response = { config, status: 200, data: null, statusText: '', headers: {} } as AxiosResponse;
+    if (config.url !== '/patients') return Promise.resolve(response);
+    return new Promise((_, reject) => {
+      answer = () => reject(new AxiosError('failed', undefined, config, null, { ...response, status: 401 }));
+    });
+  };
+  await saveTokens({ access_token: 'a', refresh_token: 'r' });
+  await open('/');
+  await fireEvent.press(screen.getByText('Sign out'));
+  await settle();
+  expect(screen.getByLabelText('Mobile number')).toBeTruthy();
+
+  await act(async () => answer());
+  await settle();
+  expect(screen.queryByText(/^Session expired/)).toBeNull();
 });
 
 test('editing the number removes the previous server error', async () => {

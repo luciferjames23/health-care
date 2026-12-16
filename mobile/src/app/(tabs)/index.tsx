@@ -1,13 +1,13 @@
-import { isAxiosError } from 'axios';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Button, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { api } from '../../api/client';
 import { toApiError } from '../../api/errors';
-import type { HospitalConfig, Patient, PatientList } from '../../api/types';
+import type { HospitalConfig } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
-import { useSingleRequest } from '../../auth/useSingleRequest';
+import { colors } from '../../components/ui';
 import { DEV_BUILD } from '../../config';
+import { usePatients } from '../../patients/PatientContext';
 
 // A reload often takes about 100 ms, too short to notice, so the spinner stays at least this long.
 const SPINNER_MS = 600;
@@ -65,11 +65,11 @@ export default function HomeScreen() {
           <Text style={[styles.title, { color: config.primary_color }]}>{config.name}</Text>
           <View style={styles.row}>
             <View style={[styles.swatch, { backgroundColor: config.primary_color }]} />
-            <Text>{config.primary_color}</Text>
+            <Text style={styles.text}>{config.primary_color}</Text>
           </View>
           <Text style={styles.heading}>Languages</Text>
           {config.languages.map((language) => (
-            <Text key={language.code}>
+            <Text key={language.code} style={styles.text}>
               {language.name} ({language.code})
             </Text>
           ))}
@@ -82,7 +82,7 @@ export default function HomeScreen() {
       ) : (
         <ActivityIndicator size="large" />
       )}
-      <Patients {...patients} />
+      <Patients />
       <View style={styles.signOut}>
         <Button
           title={signingOut ? 'Signing out...' : 'Sign out'}
@@ -97,42 +97,8 @@ export default function HomeScreen() {
   );
 }
 
-/** Starts with the login response. After an app restart, or on reload, it uses GET /patients. */
-function usePatients() {
-  const { signedIn, loginPatients } = useAuth();
-  const { busy, error, run } = useSingleRequest();
-  const [loaded, setLoaded] = useState<{ patients: Patient[]; at: Date } | null>(null);
-
-  const [debug, setDebug] = useState<string | null>(null);
-
-  // Never rejects: failures end up in `error`.
-  const reload = useCallback(
-    () =>
-      run(async () => {
-        const startedAt = Date.now();
-        let status: number | string = 'no response';
-        try {
-          const response = await api.get<PatientList>('/patients');
-          status = response.status;
-          setLoaded({ patients: response.data.patients, at: new Date() });
-        } catch (e) {
-          if (isAxiosError(e) && e.response) status = e.response.status;
-          throw e;
-        } finally {
-          setDebug(`${status}, ${Date.now() - startedAt} ms`);
-        }
-      }),
-    [run],
-  );
-
-  useEffect(() => {
-    if (signedIn && !loginPatients) reload();
-  }, [signedIn, loginPatients, reload]);
-
-  return { patients: loaded?.patients ?? loginPatients, updatedAt: loaded?.at, busy, error, debug, reload };
-}
-
-function Patients({ patients, updatedAt, busy, error, debug, reload }: ReturnType<typeof usePatients>) {
+function Patients() {
+  const { patients, updatedAt, busy, error, debug, reload } = usePatients();
   const [lingering, setLingering] = useState(false);
   if (busy && !lingering) setLingering(true);
   useEffect(() => {
@@ -146,11 +112,11 @@ function Patients({ patients, updatedAt, busy, error, debug, reload }: ReturnTyp
     <>
       <Text style={styles.heading}>Patients {updatedAt ? '(from server)' : patients ? '(from login)' : ''}</Text>
       {patients?.map((patient) => (
-        <Text key={patient.id}>
+        <Text key={patient.id} style={styles.text}>
           {patient.name} - {patient.relationship}
         </Text>
       ))}
-      {patients?.length === 0 && <Text>No patients found.</Text>}
+      {patients?.length === 0 && <Text style={styles.text}>No patients found.</Text>}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Reload patients"
@@ -181,10 +147,12 @@ function formatTime(time: Date): string {
   return [time.getHours(), time.getMinutes()].map((part) => String(part).padStart(2, '0')).join(':');
 }
 
+// Every text has its own color: Android's default one turns white when the phone is in dark mode.
 const styles = StyleSheet.create({
   container: { padding: 24, gap: 8 },
   title: { fontSize: 26, fontWeight: '700' },
-  heading: { fontSize: 16, fontWeight: '600', marginTop: 16 },
+  text: { color: colors.text },
+  heading: { color: colors.text, fontSize: 16, fontWeight: '600', marginTop: 16 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   swatch: { width: 28, height: 28, borderRadius: 6 },
   error: { color: '#B91C1C' },
@@ -200,6 +168,6 @@ const styles = StyleSheet.create({
   },
   reloadDimmed: { opacity: 0.6 },
   reloadText: { color: '#FFFFFF', fontWeight: '600' },
-  status: { textAlign: 'center' },
+  status: { color: colors.text, textAlign: 'center' },
   debug: { textAlign: 'center', color: '#6B7280', fontSize: 12 },
 });

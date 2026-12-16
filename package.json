@@ -2,6 +2,7 @@
   "name": "health-care",
   "private": true,
   "scripts": {
-    "dev": "node scripts/dev.js"
+    "dev": "node scripts/dev.js",
+    "start:tunnel": "npm --prefix mobile run start:tunnel"
   }
 }

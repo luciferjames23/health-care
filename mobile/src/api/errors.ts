@@ -14,7 +14,16 @@ const MESSAGES: Record<string, string> = {
   OTP_LOCKED: 'Too many wrong attempts. Tap "Resend code" to get a new one.',
   UNAUTHORIZED: 'Session expired. Please sign in again.',
   NETWORK_ERROR: 'No connection, try again',
+  SLOT_TAKEN: 'That time was just taken. Please choose another.',
+  SLOT_IN_PAST: 'That time has already passed. Please choose another.',
+  DOCTOR_UNAVAILABLE: 'The doctor is not available. Please choose another time or doctor.',
+  FORBIDDEN_PATIENT: 'You cannot book for this patient. Please choose another patient.',
 };
+const UNKNOWN_MESSAGE = 'Something went wrong. Please try again.';
+
+export function messageFor(errorCode: string): string {
+  return MESSAGES[errorCode] ?? UNKNOWN_MESSAGE;
+}
 
 function networkError(): AppError {
   return { error_code: 'NETWORK_ERROR', message: MESSAGES.NETWORK_ERROR };
@@ -39,7 +48,7 @@ export function toApiError(error: unknown): AppError {
     // Answered by the tunnel or a proxy because the backend is down.
     if (response.status >= 502 || response.headers['ngrok-error-code']) return networkError();
   }
-  return { error_code: 'UNKNOWN', message: 'Something went wrong. Please try again.' };
+  return { error_code: 'UNKNOWN', message: UNKNOWN_MESSAGE };
 }
 
 function rateLimited(serverMessage: string): AppError {

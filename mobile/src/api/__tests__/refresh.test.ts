@@ -53,8 +53,11 @@ test('concurrent 401s share one refresh, save the rotated tokens and are retried
   expect(onExpired).not.toHaveBeenCalled();
 });
 
-test('a refresh rejected with 401 clears the tokens and signs out', async () => {
-  refreshAdapter.mockImplementation(async (config) => reply(config, 401, { error_code: 'UNAUTHORIZED', message: 'x' }));
+test.each([
+  [401, 'UNAUTHORIZED'],
+  [404, 'NOT_REGISTERED'], // the phone has no active patients any more
+])('a refresh rejected with %i %s clears the tokens and signs out', async (status, error_code) => {
+  refreshAdapter.mockImplementation(async (config) => reply(config, status, { error_code, message: 'x' }));
 
   await expect(api.get('/a')).rejects.toMatchObject({ response: { status: 401 } });
 

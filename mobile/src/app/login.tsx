@@ -8,6 +8,7 @@ import type { OtpRequestResult } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { cleanNumber, DEFAULT_COUNTRY_CODE, onlyDigits, phoneProblem } from '../auth/phone';
 import { useSingleRequest } from '../auth/useSingleRequest';
+import { colors } from '../components/ui';
 import { API_URL_STATUS, DEV_BUILD } from '../config';
 
 export default function PhoneScreen() {
@@ -50,7 +51,7 @@ export default function PhoneScreen() {
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
           <Text style={styles.title}>Sign in</Text>
           {sessionExpired && <Text style={styles.error}>Session expired. Please sign in again.</Text>}
-          <Text>Enter the mobile number registered with the hospital.</Text>
+          <Text style={styles.text}>Enter the mobile number registered with the hospital.</Text>
           <View style={styles.row}>
             <Text style={styles.plus}>+</Text>
             <TextInput
@@ -68,6 +69,7 @@ export default function PhoneScreen() {
               style={[styles.input, styles.number]}
               accessibilityLabel="Mobile number"
               placeholder="Mobile number"
+              placeholderTextColor="#6B7280"
               keyboardType="number-pad"
               autoComplete="tel"
               textContentType="telephoneNumber"
@@ -89,13 +91,23 @@ export default function PhoneScreen() {
   );
 }
 
+// Every text has its own color: Android's default one turns white when the phone is in dark mode.
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
+  screen: { flex: 1, backgroundColor: colors.background },
   container: { flexGrow: 1, justifyContent: 'center', padding: 24, gap: 12 },
-  title: { fontSize: 26, fontWeight: '700' },
+  title: { color: colors.text, fontSize: 26, fontWeight: '700' },
+  text: { color: colors.text },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  plus: { fontSize: 18 },
-  input: { borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 8, padding: 12, fontSize: 18 },
+  plus: { color: colors.text, fontSize: 18 },
+  input: {
+    borderWidth: 1,
+    borderColor: '#6B7280',
+    borderRadius: 8,
+    padding: 12,
+    backgroundColor: colors.card,
+    color: colors.text,
+    fontSize: 18,
+  },
   code: { width: 64, textAlign: 'center' },
   number: { flex: 1 },
   error: { color: '#B91C1C' },

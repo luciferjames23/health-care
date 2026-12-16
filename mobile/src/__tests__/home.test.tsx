@@ -4,6 +4,7 @@ import { AxiosError, type AxiosAdapter, type AxiosResponse } from 'axios';
 import { api, publicApi } from '../api/client';
 import HomeScreen from '../app/(tabs)/index';
 import { AuthProvider } from '../auth/AuthContext';
+import { PatientProvider } from '../patients/PatientContext';
 import { getTokens, saveTokens } from '../storage/tokens';
 
 jest.mock('../config', () => ({ API_BASE_URL: 'https://api.test', DEV_BUILD: 'test' }));
@@ -50,7 +51,9 @@ beforeEach(async () => {
   // Opens like after an app restart: the list is loaded once by itself.
   await render(
     <AuthProvider>
-      <HomeScreen />
+      <PatientProvider>
+        <HomeScreen />
+      </PatientProvider>
     </AuthProvider>,
   );
   await screen.findByText('First - SELF');
