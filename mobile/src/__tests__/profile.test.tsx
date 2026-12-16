@@ -60,8 +60,10 @@ function reply(config: Request, status: number, data: unknown): AxiosResponse {
 let people: TestPatient[];
 let serverLanguage: ChatLanguage;
 let offline: (config: Request) => boolean;
+let canEditSelf: boolean;
+let coming: boolean;
 let posts: unknown[];
-let puts: { url?: string; body: unknown }[];
+let puts: { method?: string; url?: string; body: unknown }[];
 let languagesSent: unknown[];
 let refuse: { status: number; error_code: string; message: string } | null;
 
@@ -74,7 +76,7 @@ const server: AxiosAdapter = async (config) => {
       languagesSent.push(body.language);
       serverLanguage = body.language;
     }
-    return reply(config, 200, { phone_last4: '3210', language: serverLanguage });
+    return reply(config, 200, { phone_last4: '3210', language: serverLanguage, can_edit_self: canEditSelf });
   }
   if (url === '/patients') return reply(config, 200, { primary_patient_id: 1, patients: [...people] });
   if (url === '/patients/dependents') {
@@ -86,11 +88,13 @@ const server: AxiosAdapter = async (config) => {
   }
   const one = people.find(({ id }) => url === `/patients/${id}`);
   if (one) {
-    if (config.method === 'put') {
-      puts.push({ url, body });
-      Object.assign(one, body, { name: `${body.first_name} ${body.last_name}`.trim() });
+    if (config.method !== 'get') {
+      puts.push({ method: config.method, url, body });
+      if (refuse) return reply(config, refuse.status, refuse);
+      Object.assign(one, body);
+      one.name = `${one.first_name} ${one.last_name}`.trim();
     }
-    return reply(config, 200, { ...one });
+    return reply(config, 200, { ...one, has_coming_appointment: coming });
   }
   if (url === '/hospital/config') return reply(config, 200, { name: 'Hospital', primary_color: '#000000', languages: [] });
   if (url === '/auth/logout') return reply(config, 204, null);
@@ -129,6 +133,8 @@ beforeEach(async () => {
   people = [patient(1, 'Owner', 'SELF', '1985-02-03', 'Male'), patient(2, 'Meena', 'SPOUSE', '1987-06-07')];
   serverLanguage = 'en';
   offline = () => false;
+  canEditSelf = true;
+  coming = false;
   posts = [];
   puts = [];
   languagesSent = [];
@@ -295,21 +301,114 @@ test('a family member can be edited, but not the patient ID', async () => {
   await open();
   await tap('Meena Test');
   expect(screen.getByText('PT00002')).toBeTruthy();
-  expect(screen.queryByRole('radio', { name: 'Relationship: Child' })).toBeNull();
+  expect(screen.getByRole('radio', { name: 'Relationship: Spouse' })).toBeChecked();
   await fireEvent.changeText(screen.getByLabelText('First name'), 'Mina');
   await tap('Save');
 
   expect(puts).toEqual([
-    { url: '/patients/2', body: { first_name: 'Mina', last_name: 'Test', date_of_birth: '1987-06-07', gender: 'Female' } },
+    { method: 'put', url: '/patients/2', body: { first_name: 'Mina' } }, // only what changed
   ]);
   expect(screen.getByText('Changes saved.')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Mina Test' })).toBeTruthy();
 });
 
-test("the account holder's own details cannot be edited", async () => {
+test('own details: edited with a confirm step, and the new name is on every screen', async () => {
+  coming = true;
+  await open();
+  await tap('Edit');
+  expect(screen).toHavePathname('/profile/edit/1');
+  expect(screen.getByText('To change your mobile number, contact the hospital front desk')).toBeTruthy();
+  expect(screen.getByText(/The hospital desk will see the updated details/)).toBeTruthy();
+  expect(screen.queryByRole('radio', { name: /^Relationship/ })).toBeNull();
+
+  await fireEvent.changeText(screen.getByLabelText('First name'), 'Renamed');
+  await pickDate(new Date(1985, 1, 4));
+  await tap('Save');
+  expect(screen.getByText('This updates your hospital record. Continue?')).toBeTruthy();
+  await tap('Cancel');
+  expect(puts).toEqual([]);
+
+  await tap('Save');
+  await tap('Continue');
+  expect(puts).toEqual([
+    { method: 'patch', url: '/patients/1', body: { first_name: 'Renamed', date_of_birth: '1985-02-04' } },
+  ]);
+  expect(screen).toHavePathname('/profile');
+  expect(screen.getByText('Changes saved.')).toBeTruthy();
+  for (const path of ['/', '/chat', '/book', '/appointments'] as const) {
+    await act(async () => router.navigate(path));
+    await settle();
+    const headers = screen.getAllByRole('button', { name: 'Change patient' });
+    expect(within(headers.at(-1)!).getByText('Renamed Test')).toBeTruthy();
+    expect(screen.queryByText(/Owner Test/)).toBeNull();
+  }
+});
+
+test('a new name alone needs no confirm step, and saving nothing sends nothing', async () => {
   await open('/profile/edit/1');
-  expect(screen.getByText('Only the hospital can change these details.')).toBeTruthy();
+  await tap('Save');
+  expect(puts).toEqual([]);
+  expect(screen).toHavePathname('/profile');
+
+  await tap('Edit');
+  expect(screen.queryByText(/The hospital desk will see/)).toBeNull();
+  await fireEvent.changeText(screen.getByLabelText('First name'), 'Renamed');
+  await tap('Save');
+  expect(puts).toHaveLength(1);
+});
+
+test('own details cannot be edited when the hospital has switched it off', async () => {
+  canEditSelf = false;
+  await open();
+  expect(screen.getByText('PT00001')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  await act(async () => router.navigate('/profile/edit/1'));
+  await settle();
+  expect(screen.getByText(/^Your details cannot be changed in the app/)).toBeTruthy();
   expect(screen.queryByLabelText('First name')).toBeNull();
+});
+
+test('switched off while the form is open', async () => {
+  await open('/profile/edit/1');
+  canEditSelf = false;
+  refuse = { status: 403, error_code: 'SELF_EDIT_DISABLED', message: 'server text' };
+  await fireEvent.changeText(screen.getByLabelText('First name'), 'Renamed');
+  await tap('Save');
+  expect(screen.getByText(/^Your details cannot be changed in the app/)).toBeTruthy();
+});
+
+test('offline while saving: the message is shown, the form stays, and a retry works', async () => {
+  await open('/profile/edit/1');
+  await fireEvent.changeText(screen.getByLabelText('First name'), 'Renamed');
+  offline = () => true;
+  await tap('Save');
+  expect(screen.getByText('No connection, try again')).toBeTruthy();
+  expect(screen.getByLabelText('First name').props.value).toBe('Renamed');
+  offline = () => false;
+  await tap('Save');
+  expect(screen.getByText('Changes saved.')).toBeTruthy();
+});
+
+test('the relationship of a family member can be changed, and the row shows it', async () => {
+  people.push(patient(3, 'Kavya', 'DAUGHTER', '2018-05-04'), patient(4, 'Blank', 'FAMILY', '2000-01-01'));
+  await open();
+  expect(screen.getByText(/^Child · \d+ years · Patient ID: PT00003$/)).toBeTruthy();
+  expect(screen.getByText(/^Family member · \d+ years · Patient ID: PT00004$/)).toBeTruthy();
+
+  await tap('Blank Test');
+  await choose('Relationship: Parent');
+  await tap('Save');
+  expect(puts).toEqual([{ method: 'put', url: '/patients/4', body: { relationship: 'PARENT' } }]);
+  expect(screen.getByText(/^Parent · \d+ years · Patient ID: PT00004$/)).toBeTruthy();
+});
+
+test('an edit cannot make two patients the same', async () => {
+  await open('/profile/edit/2');
+  await fireEvent.changeText(screen.getByLabelText('First name'), 'owner');
+  await pickDate(new Date(1985, 1, 3));
+  await tap('Save');
+  expect(screen.getByText('This person is already in your account.')).toBeTruthy();
+  expect(puts).toEqual([]);
 });
 
 // ── language ──
@@ -450,6 +549,8 @@ test('what the form accepts', () => {
   expect(check({ firstName: '  ' })).toEqual({ firstName: 'enterFirstName' });
   expect(check({ lastName: '-12-' })).toEqual({ lastName: 'nameNeedsLetters' });
   expect(check({ dateOfBirth: '2026-12-17' })).toEqual({ dateOfBirth: 'dateInFuture' });
+  expect(check({ dateOfBirth: '1906-12-16' })).toEqual({});
+  expect(check({ dateOfBirth: '1906-12-15' })).toEqual({ dateOfBirth: 'dateTooOld' });
 });
 
 test('a duplicate has the same name and date of birth, and is not the edited patient itself', () => {

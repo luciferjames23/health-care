@@ -3,6 +3,7 @@ import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInpu
 
 import { useAccount } from '../account/AccountContext';
 import { useSingleRequest } from '../auth/useSingleRequest';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { DateField } from '../components/DateField';
 import { ActionButton, colors } from '../components/ui';
 import type { TextKey } from '../i18n/strings';
@@ -16,22 +17,26 @@ interface Props {
   initial: MemberValues;
   /** The patient that is edited. Without it, a new one is added. */
   editedId?: number;
+  /** Not for the signed-in patient. */
+  withRelationship?: boolean;
   /** May return a message that the form shows instead of closing. */
   onSave: (values: MemberValues) => Promise<TextKey | void>;
   children?: ReactNode;
 }
 
-/** The details of a family member, to add or to edit. The relationship is only asked for a new one. */
-export function MemberForm({ initial, editedId, onSave, children }: Props) {
+/** The details of a patient, to add or to edit. */
+export function MemberForm({ initial, editedId, withRelationship = true, onSave, children }: Props) {
   const { t } = useAccount();
   const { patients } = usePatients();
   const { busy, error, run, clearError } = useSingleRequest();
   const [values, setValues] = useState(initial);
   const [checked, setChecked] = useState(false);
   const [problem, setProblem] = useState<TextKey | null>(null);
+  const [confirming, setConfirming] = useState(false);
 
   const adding = editedId === undefined;
-  const errors = checkMember(values, adding);
+  // An older record can be without a relationship: that does not stop other changes.
+  const errors = checkMember(values, withRelationship && (adding || !!initial.relationship));
 
   const change = (part: Partial<MemberValues>) => {
     setValues((old) => ({ ...old, ...part }));
@@ -39,18 +44,24 @@ export function MemberForm({ initial, editedId, onSave, children }: Props) {
     clearError();
   };
 
-  const save = async () => {
+  const send = () =>
+    run(async () => {
+      const message = await onSave(values);
+      if (message) setProblem(message);
+    });
+
+  const save = () => {
     setChecked(true);
+    clearError();
     setProblem(null);
     if (Object.keys(errors).length) return;
     if (findDuplicate(values, patients ?? [], editedId)) {
       setProblem('alreadyAdded');
       return;
     }
-    await run(async () => {
-      const message = await onSave(values);
-      if (message) setProblem(message);
-    });
+    const sensitive = values.dateOfBirth !== initial.dateOfBirth || values.gender !== initial.gender;
+    if (!adding && sensitive) setConfirming(true);
+    else void send();
   };
 
   const fieldError = (field: keyof MemberValues) => {
@@ -99,7 +110,7 @@ export function MemberForm({ initial, editedId, onSave, children }: Props) {
           disabled={busy}
         />
         {fieldError('gender')}
-        {adding && (
+        {withRelationship && (
           <>
             <Choice
               label={t('relationship')}
@@ -116,7 +127,19 @@ export function MemberForm({ initial, editedId, onSave, children }: Props) {
             {problem ? t(problem) : error?.message}
           </Text>
         )}
-        <ActionButton title={t('save')} onPress={() => void save()} busy={busy} />
+        <ActionButton title={t('save')} onPress={save} busy={busy} />
+        {confirming && (
+          <ConfirmDialog
+            title={t('confirmChange')}
+            confirmTitle={t('continue')}
+            cancelTitle={t('cancel')}
+            onConfirm={() => {
+              setConfirming(false);
+              void send();
+            }}
+            onClose={() => setConfirming(false)}
+          />
+        )}
       </ScrollView>
     </KeyboardAvoidingView>
   );

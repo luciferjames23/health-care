@@ -8,19 +8,20 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import utils.cache_service as cache_service
 from mobile_api.errors import (
-    DEPENDENT_LIMIT, DUPLICATE_PATIENT, FORBIDDEN_PATIENT, VALIDATION_ERROR, MobileError,
+    DEPENDENT_LIMIT, DUPLICATE_PATIENT, FORBIDDEN_PATIENT, NOT_FOUND, SELF_EDIT_DISABLED, VALIDATION_ERROR, MobileError,
 )
-from mobile_api.services import db, hospital_time, patient_scope, repo
+from mobile_api.services import account_service, db, hospital_time, patient_scope, repo
 
-MIN_DATE_OF_BIRTH = date(1900, 1, 1)
+MAX_AGE = 120
 MAX_DEPENDENTS = 6  # also in the app: mobile/src/patients/family.ts
 
 
 def _check_date_of_birth(value: date) -> None:
-    if value > hospital_time.today():
+    today = hospital_time.today()
+    if value > today:
         raise MobileError(422, VALIDATION_ERROR, "date_of_birth: cannot be in the future")
-    if value < MIN_DATE_OF_BIRTH:
-        raise MobileError(422, VALIDATION_ERROR, "date_of_birth: is too far in the past")
+    if (value.year + MAX_AGE, value.month, value.day) < (today.year, today.month, today.day):
+        raise MobileError(422, VALIDATION_ERROR, f"date_of_birth: cannot be more than {MAX_AGE} years ago")
 
 
 def _detail(account: patient_scope.AccountPatients, patient_id: int) -> Dict[str, Any]:
@@ -60,33 +61,86 @@ def list_patients(phone: str) -> Dict[str, Any]:
 
 
 def get_patient(phone: str, patient_id: int) -> Dict[str, Any]:
-    return _detail(patient_scope.load_account_patients(phone), patient_id)
+    with db.transaction() as cur:
+        detail = _detail(patient_scope.load_account_patients(phone, cur=cur), patient_id)
+        coming = repo.patient_has_coming_appointment(cur, patient_id, hospital_time.today())
+    return {**detail, "has_coming_appointment": coming}
+
+
+def _differs(field: str, old: Any, new: Any) -> bool:
+    if field == "gender":  # older records also have "M", "F" or "female"
+        return (old or "").strip()[:1].upper() != new[:1]
+    if field == "relationship_to_contact":
+        return not (old or "").strip() or patient_scope.contract_relationship(old) != new
+    return (old or "") != (new or "")
+
+
+def _save(cur, phone: str, account: patient_scope.AccountPatients, patient_id: int,
+          changes: Dict[str, Any]) -> Dict[str, Any]:
+    """Save what is really different, with one row per field in the change history."""
+    current = next(r for r in account.rows if r["id"] == patient_id)
+    changes = {f: v for f, v in changes.items() if _differs(f, current.get(f), v)}
+    if not changes:
+        return _detail(account, patient_id)
+    if "date_of_birth" in changes:
+        _check_date_of_birth(changes["date_of_birth"])
+    if set(changes) & {"first_name", "last_name", "date_of_birth"}:
+        if _find_same_person(account.rows, {**current, **changes}) is not None:
+            raise MobileError(409, DUPLICATE_PATIENT,
+                              "Someone with this name and date of birth is already in your account")
+    repo.patient_update(cur, patient_id, changes)
+    repo.patient_changes_add(cur, patient_id, phone, [(f, current.get(f), v) for f, v in changes.items()])
+    return _detail(patient_scope.load_account_patients(phone, cur=cur), patient_id)
+
+
+def _follow_gender(current: Dict[str, Any], changes: Dict[str, Any]) -> Dict[str, Any]:
+    """`relationship` as it is stored: a son or daughter, not just a child."""
+    changes = dict(changes)
+    stored = (current.get("relationship_to_contact") or "").strip()
+    relationship = changes.pop("relationship", None)
+    if relationship is None and stored and "gender" in changes:
+        relationship = patient_scope.contract_relationship(stored)
+    if relationship is not None:
+        initial = (changes.get("gender") or current.get("gender") or "").strip()[:1].upper()
+        changes["relationship_to_contact"] = patient_scope.relationship_for_gender(
+            relationship, {"M": "Male", "F": "Female"}.get(initial))
+    return changes
 
 
 def update_patient(phone: str, patient_id: int, changes: Dict[str, Any]) -> Dict[str, Any]:
-    """Update only the given fields (see repo.PATIENT_EDITABLE_FIELDS). The name, date of birth and
-    gender of the account's main patient can only be changed by the hospital."""
+    """Update only the given fields of a dependent. Of the main patient only the email: see update_self."""
     if not changes:
         raise MobileError(422, VALIDATION_ERROR, "Nothing to update")
-    if "date_of_birth" in changes:
-        _check_date_of_birth(changes["date_of_birth"])
 
     with db.transaction() as cur:
         repo.lock_phone(cur, phone)
         account = patient_scope.load_account_patients(phone, cur=cur)
         _detail(account, patient_id)  # still accessible?
-        if patient_id == account.primary_id and set(changes) - {"email"}:
-            raise MobileError(422, VALIDATION_ERROR, "Only the hospital can change the main patient's details")
-        current = next(r for r in account.rows if r["id"] == patient_id)
-        if set(changes) & {"first_name", "last_name", "date_of_birth"}:
-            if _find_same_person(account.rows, {**current, **changes}) is not None:
-                raise MobileError(409, DUPLICATE_PATIENT,
-                                  "Someone with this name and date of birth is already in your account")
-        if "gender" in changes and changes["gender"] != current.get("gender"):
-            changes = {**changes, "relationship_to_contact": patient_scope.relationship_for_gender(
-                patient_scope.contract_relationship(current.get("relationship_to_contact")), changes["gender"])}
-        repo.patient_update(cur, patient_id, changes)
-        result = _detail(patient_scope.load_account_patients(phone, cur=cur), patient_id)
+        if patient_id == account.primary_id:
+            if set(changes) - {"email"}:
+                raise MobileError(422, VALIDATION_ERROR, "The main patient's details cannot be changed here")
+        else:
+            current = next(r for r in account.rows if r["id"] == patient_id)
+            changes = _follow_gender(current, changes)
+        result = _save(cur, phone, account, patient_id, changes)
+    _forget_whatsapp_lookup()
+    return result
+
+
+def update_self(phone: str, patient_id: int, changes: Dict[str, Any]) -> Dict[str, Any]:
+    """Name, date of birth and gender of the account's own patient. Unknown ids and other patients
+    get the same 404."""
+    with db.transaction() as cur:
+        repo.lock_phone(cur, phone)
+        account = patient_scope.load_account_patients(phone, cur=cur)
+        if patient_id != account.primary_id:
+            raise MobileError(404, NOT_FOUND, "Patient not found")
+        if not account_service.can_edit_self():
+            raise MobileError(403, SELF_EDIT_DISABLED,
+                              "Your details cannot be changed in the app. Please contact the hospital front desk.")
+        if not changes:
+            raise MobileError(422, VALIDATION_ERROR, "Nothing to update")
+        result = _save(cur, phone, account, patient_id, changes)
     _forget_whatsapp_lookup()
     return result
 

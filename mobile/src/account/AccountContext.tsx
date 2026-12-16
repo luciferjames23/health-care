@@ -22,6 +22,8 @@ interface AccountState {
   languageSaved: boolean;
   t: Translate;
   phoneLast4: string | null;
+  /** Null until it is known. */
+  canEditSelf: boolean | null;
   busy: boolean;
   error: AppError | null;
   /** Never rejects: failures end up in `error`. */
@@ -39,6 +41,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const [language, setShown] = useState<ChatLanguage>('en');
   const [languageSaved, setLanguageSaved] = useState(true);
   const [phoneLast4, setPhoneLast4] = useState<string | null>(null);
+  const [canEditSelf, setCanEditSelf] = useState<boolean | null>(null);
 
   const open = useRef(true); // false after signing out
   const stored = useRef<Promise<void> | null>(null);
@@ -66,6 +69,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
             : api.get<Account>('/account'));
           if (!open.current) return;
           setPhoneLast4(data.phone_last4);
+          setCanEditSelf(!!data.can_edit_self);
           if (unsent.current !== sent) continue; // another language was chosen meanwhile: send that one too
           if (!isLanguage(data.language)) return;
           unsent.current = null;
@@ -110,8 +114,8 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const t = useCallback<Translate>((key, values) => translate(language, key, values), [language]);
 
   const value = useMemo(
-    () => ({ language, setLanguage, languageSaved, t, phoneLast4, busy, error, reload }),
-    [language, setLanguage, languageSaved, t, phoneLast4, busy, error, reload],
+    () => ({ language, setLanguage, languageSaved, t, phoneLast4, canEditSelf, busy, error, reload }),
+    [language, setLanguage, languageSaved, t, phoneLast4, canEditSelf, busy, error, reload],
   );
   return <AccountContext.Provider value={value}>{children}</AccountContext.Provider>;
 }

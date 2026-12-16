@@ -31,7 +31,7 @@ export default function ProfileLayout() {
     <Stack screenOptions={{ contentStyle: { backgroundColor: colors.background } }}>
       <Stack.Screen name="index" options={{ title: t('profile'), headerLeft: () => <BackToHome /> }} />
       <Stack.Screen name="add" options={{ title: t('addFamilyMember') }} />
-      <Stack.Screen name="edit/[id]" options={{ title: t('editFamilyMember') }} />
+      <Stack.Screen name="edit/[id]" options={{ title: t('editDetails') }} />
     </Stack>
   );
 }

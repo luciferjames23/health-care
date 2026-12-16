@@ -1,11 +1,12 @@
 import Constants from 'expo-constants';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useAccount } from '../../../account/AccountContext';
 import type { Patient } from '../../../api/types';
 import { useAuth } from '../../../auth/AuthContext';
+import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import { LanguagePicker } from '../../../components/LanguagePicker';
 import { ActionButton, colors, Detail, LoadState, Row } from '../../../components/ui';
 import { ageText, GENDERS, MAX_DEPENDENTS, relationshipLabel, toGender } from '../../../patients/family';
@@ -36,6 +37,8 @@ export default function ProfileScreen() {
   const self = patients?.find((patient) => patient.is_self) ?? null;
   const family = patients?.filter((patient) => !patient.is_self) ?? [];
   const full = family.length >= MAX_DEPENDENTS;
+  const edit = ({ id }: Patient) =>
+    router.push({ pathname: '/profile/edit/[id]', params: { id: String(id) } });
   const closeDialog = () => setDialog(null);
 
   return (
@@ -52,7 +55,7 @@ export default function ProfileScreen() {
         emptyText="No patients found."
         onRetry={() => void reload()}
       >
-        {self && <SelfCard patient={self} />}
+        {self && <SelfCard patient={self} onEdit={() => edit(self)} />}
         <Text accessibilityRole="header" style={styles.heading}>
           {t('familyMembers')}
         </Text>
@@ -72,7 +75,7 @@ export default function ProfileScreen() {
               ageText(patient.date_of_birth, t),
               `${t('patientId')}: ${patientId(patient)}`,
             ].join(' · ')}
-            onPress={() => router.push({ pathname: '/profile/edit/[id]', params: { id: String(patient.id) } })}
+            onPress={() => edit(patient)}
           />
         ))}
         {!family.length && <Text style={styles.muted}>{t('noFamilyMembers')}</Text>}
@@ -97,8 +100,8 @@ export default function ProfileScreen() {
   );
 }
 
-function SelfCard({ patient }: { patient: Patient }) {
-  const { t } = useAccount();
+function SelfCard({ patient, onEdit }: { patient: Patient; onEdit: () => void }) {
+  const { t, canEditSelf } = useAccount();
   const gender = GENDERS.find(({ value }) => value === toGender(patient.gender));
   return (
     <View style={styles.card}>
@@ -107,6 +110,7 @@ function SelfCard({ patient }: { patient: Patient }) {
       <Detail label={t('gender')} value={gender ? t(gender.label) : t('unknown')} />
       <Detail label={t('patientId')} value={patientId(patient)} />
       <MobileNumber />
+      {canEditSelf && <ActionButton title={t('edit')} onPress={onEdit} secondary />}
     </View>
   );
 }
@@ -134,27 +138,19 @@ function SignOutDialog({ onClose }: { onClose: () => void }) {
   const { t } = useAccount();
   const { signOut } = useAuth();
   const [busy, setBusy] = useState(false);
-  const close = () => {
-    if (!busy) onClose();
-  };
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={close}>
-      <View style={styles.backdrop}>
-        <View style={styles.sheet}>
-          <Text style={styles.title}>{t('signOutQuestion')}</Text>
-          <Text style={styles.text}>{t('signOutExplained')}</Text>
-          <ActionButton
-            title={t('signOutConfirm')}
-            busy={busy}
-            onPress={() => {
-              setBusy(true);
-              void signOut().finally(() => setBusy(false));
-            }}
-          />
-          <ActionButton title={t('staySignedIn')} onPress={close} disabled={busy} secondary />
-        </View>
-      </View>
-    </Modal>
+    <ConfirmDialog
+      title={t('signOutQuestion')}
+      text={t('signOutExplained')}
+      confirmTitle={t('signOutConfirm')}
+      cancelTitle={t('staySignedIn')}
+      busy={busy}
+      onConfirm={() => {
+        setBusy(true);
+        void signOut().finally(() => setBusy(false));
+      }}
+      onClose={onClose}
+    />
   );
 }
 
@@ -163,14 +159,10 @@ const styles = StyleSheet.create({
   card: { padding: 16, gap: 12, borderRadius: 8, backgroundColor: colors.card },
   heading: { marginTop: 12, color: colors.text, fontSize: 18, fontWeight: '700' },
   notice: { color: '#166534', fontSize: 16, fontWeight: '600' },
-  text: { color: colors.text },
   muted: { color: colors.muted },
   error: { color: colors.error },
   number: { gap: 6 },
   spinner: { alignSelf: 'flex-start' },
   gap: { height: 12 },
   version: { marginTop: 12, color: colors.muted, textAlign: 'center' },
-  backdrop: { flex: 1, justifyContent: 'center', padding: 24, backgroundColor: 'rgba(0, 0, 0, 0.4)' },
-  sheet: { padding: 20, gap: 12, borderRadius: 12, backgroundColor: colors.card },
-  title: { color: colors.text, fontSize: 18, fontWeight: '700' },
 });

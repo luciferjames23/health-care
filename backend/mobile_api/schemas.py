@@ -73,6 +73,7 @@ class RefreshTokenIn(BaseModel):
 class AccountOut(BaseModel):
     phone_last4: str  # the full number never leaves the server
     language: LanguageCode
+    can_edit_self: bool  # ALLOW_SELF_IDENTITY_EDIT
 
 
 class AccountUpdateIn(BaseModel):
@@ -126,9 +127,17 @@ class PatientDetailOut(PatientSummaryOut):
     email: Optional[str] = None
 
 
+class PatientOpenOut(PatientDetailOut):
+    has_coming_appointment: bool  # today or later
+
+
 class PatientListOut(BaseModel):
     primary_patient_id: Optional[int] = None
     patients: List[PatientSummaryOut]
+
+
+# SELF is the account's main patient, so a dependent can never be SELF.
+DependentRelationship = Literal["SPOUSE", "CHILD", "SON", "DAUGHTER", "PARENT", "FATHER", "MOTHER", "OTHER"]
 
 
 class PatientUpdateIn(BaseModel):
@@ -138,10 +147,28 @@ class PatientUpdateIn(BaseModel):
     date_of_birth: Optional[IsoDate] = None
     gender: Optional[Gender] = None
     email: Optional[Email] = None
+    relationship: Optional[DependentRelationship] = None
 
     @model_validator(mode="after")
     def _only_email_can_be_cleared(self):
         for name in self.model_fields_set - {"email"}:
+            if getattr(self, name) is None:
+                raise ValueError(f"{name} cannot be null")
+        return self
+
+
+class SelfUpdateIn(BaseModel):
+    """The account's own patient. Anything else that is sent (patient code, phone...) is refused."""
+    model_config = ConfigDict(extra="forbid")
+
+    first_name: Optional[RequiredName] = None
+    last_name: Optional[OptionalName] = None
+    date_of_birth: Optional[IsoDate] = None
+    gender: Optional[Gender] = None
+
+    @model_validator(mode="after")
+    def _no_nulls(self):
+        for name in self.model_fields_set:
             if getattr(self, name) is None:
                 raise ValueError(f"{name} cannot be null")
         return self
@@ -152,8 +179,7 @@ class DependentCreateIn(BaseModel):
     last_name: OptionalName = ""
     date_of_birth: IsoDate
     gender: Gender
-    # SELF is the account's main patient, so a dependent can never be SELF.
-    relationship: Literal["SPOUSE", "CHILD", "SON", "DAUGHTER", "PARENT", "FATHER", "MOTHER", "OTHER"]
+    relationship: DependentRelationship
 
 
 # ─── Departments and doctors (contract #10-14) ───────────────────────────────

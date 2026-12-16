@@ -20,6 +20,7 @@ def created(day):
 
 @pytest.fixture(autouse=True)
 def family(fake_db, clock, monkeypatch):
+    monkeypatch.delenv("ALLOW_SELF_IDENTITY_EDIT", raising=False)
     monkeypatch.setattr(hospital_time, "today", lambda: TODAY)
     fake_db.add_patient(1, PHONE, first_name="Ravi", last_name="Rao", gender="Male", created_at=created(1),
                         date_of_birth=date(1985, 2, 3), email="ravi@example.com")
@@ -186,7 +187,7 @@ def test_bad_relationship(client, auth, fake_db, relationship):
 
 @pytest.mark.parametrize("change", [
     {"first_name": "  "}, {"first_name": "123"}, {"first_name": "x" * 51}, {"gender": "Unknown"},
-    {"date_of_birth": "2026-12-16"}, {"date_of_birth": "1850-01-01"}, {"date_of_birth": "2026-02-30"},
+    {"date_of_birth": "2026-12-16"}, {"date_of_birth": "1906-12-14"}, {"date_of_birth": "2026-02-30"},
     {"date_of_birth": "04/05/2018"}, {"date_of_birth": 1500000000}, {"date_of_birth": None},
 ])
 def test_add_dependent_bad_input(client, auth, fake_db, change):
@@ -220,14 +221,14 @@ def test_update_leaves_other_fields_alone(client, auth, fake_db):
     before = dict(row(fake_db, 3))
     r = client.put(f"{BASE}/patients/3", headers=auth, json={
         "last_name": "Raman", "phone": OTHER_PHONE, "whatsapp_number": OTHER_PHONE, "status": "INACTIVE",
-        "guardian_patient_id": 50, "relationship": "OTHER", "id": 50, "patient_code": "PT00050"})
+        "guardian_patient_id": 50, "id": 50, "patient_code": "PT00050"})
     assert r.status_code == 200
     assert row(fake_db, 3) == {**before, "last_name": "Raman"}
 
 
 @pytest.mark.parametrize("change", [
     {"first_name": "New"}, {"last_name": "New"}, {"date_of_birth": "1990-01-01"}, {"gender": "Other"}])
-def test_main_patient_details_cannot_be_changed(client, auth, fake_db, change):
+def test_put_does_not_change_the_main_patient(client, auth, fake_db, change):
     before = dict(row(fake_db, 1))
     assert_error(client.put(f"{BASE}/patients/1", headers=auth, json=change), 422, "VALIDATION_ERROR")
     assert row(fake_db, 1) == before

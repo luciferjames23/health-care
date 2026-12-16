@@ -4,10 +4,9 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useAccount } from '../account/AccountContext';
 import { formatDay } from '../formatDate';
-import { toIsoDate } from '../patients/family';
+import { oldestDate, toIsoDate } from '../patients/family';
 import { ActionButton, colors } from './ui';
 
-const OLDEST = new Date(1900, 0, 1); // the server's limit
 const FIRST_SHOWN = '2000-01-01';
 
 interface Props {
@@ -46,7 +45,7 @@ export function DateField({ label, value, onChange, disabled = false }: Props) {
             themeVariant="light"
             startOnYearSelection
             value={new Date(year, month - 1, day)}
-            minimumDate={OLDEST}
+            minimumDate={oldestDate()}
             maximumDate={new Date()}
             onValueChange={(_, date) => {
               if (!ios) setOpen(false);

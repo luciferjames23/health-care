@@ -154,7 +154,6 @@ def patients_for_phone(cur, phone: str) -> List[Dict[str, Any]]:
 
 # ─── patient create / update ─────────────────────────────────────────────────
 
-# relationship_to_contact only follows the gender (son, daughter). The app cannot send it.
 PATIENT_EDITABLE_FIELDS = ("first_name", "last_name", "date_of_birth", "gender", "email", "relationship_to_contact")
 
 
@@ -168,6 +167,30 @@ def patient_update(cur, patient_id: int, changes: Dict[str, Any]) -> None:
         f"UPDATE patients SET {assignments}, updated_at = CURRENT_TIMESTAMP WHERE id = %s AND status = 'ACTIVE'",
         [changes[f] for f in fields] + [patient_id],
     )
+
+
+def patient_changes_add(cur, patient_id: int, account: str, changes: List[tuple]) -> None:
+    """`changes`: (field, old value, new value). The table name has its own line, because PostgreSQL quotes
+    the line of an error, for example when migration 060 is missing. The values must not get into a log."""
+    for field, old, new in changes:
+        cur.execute(
+            """
+            INSERT INTO
+                mobile_patient_changes
+                (patient_id, changed_by_account, field_name, old_value, new_value)
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            (patient_id, account, field, None if old is None else str(old), None if new is None else str(new)),
+        )
+
+
+def patient_has_coming_appointment(cur, patient_id: int, today) -> bool:
+    cur.execute(
+        "SELECT EXISTS (SELECT 1 FROM appointments WHERE patient_id = %s AND appointment_date::date >= %s "
+        "AND COALESCE(status, '') NOT IN ('CANCELLED', 'RESCHEDULED', 'COMPLETED', 'NO_SHOW'))",
+        (patient_id, today),
+    )
+    return bool(cur.fetchone()[0])
 
 
 def patient_language(cur, patient_id: int) -> Optional[str]:

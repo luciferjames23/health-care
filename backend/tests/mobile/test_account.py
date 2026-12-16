@@ -13,7 +13,8 @@ def auth(phone, pid):
 
 
 @pytest.fixture(autouse=True)
-def accounts(fake_db, clock):
+def accounts(fake_db, clock, monkeypatch):
+    monkeypatch.delenv("ALLOW_SELF_IDENTITY_EDIT", raising=False)
     fake_db.add_patient(1, PHONE, preferred_language="English")
     fake_db.add_patient(2, PHONE, is_dependent=True, guardian_patient_id=1, preferred_language="ENGLISH")
     fake_db.add_patient(50, OTHER_PHONE, preferred_language="Hindi")
@@ -25,7 +26,7 @@ def stored(fake_db):
 
 def test_only_the_last_four_digits_are_returned(client):
     r = client.get(URL, headers=auth(PHONE, 1))
-    assert (r.status_code, r.json()) == (200, {"phone_last4": "9201", "language": "en"})
+    assert (r.status_code, r.json()) == (200, {"phone_last4": "9201", "language": "en", "can_edit_self": True})
 
 
 @pytest.mark.parametrize("value,code", [("Tamil", "ta"), ("URDU", "ur"), (None, "en"), ("", "en"), ("Klingon", "en")])
@@ -47,3 +48,10 @@ def test_bad_language(client, fake_db, body):
     r = client.put(URL, headers=auth(PHONE, 1), json=body)
     assert (r.status_code, r.json()["error_code"]) == (422, "VALIDATION_ERROR")
     assert stored(fake_db)[1] == "English"
+
+
+@pytest.mark.parametrize("value,allowed", [("", True), ("true", True), ("TRUE", True), ("false", False),
+                                           (" False ", False), ("0", False)])
+def test_self_edit_setting(client, monkeypatch, value, allowed):
+    monkeypatch.setenv("ALLOW_SELF_IDENTITY_EDIT", value)
+    assert client.get(URL, headers=auth(PHONE, 1)).json()["can_edit_self"] is allowed

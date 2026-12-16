@@ -16,7 +16,7 @@ PUBLIC = {
     ("POST", f"{PREFIX}/auth/otp/verify"),
     ("POST", f"{PREFIX}/auth/refresh"),
 }
-CONTRACT_ENDPOINTS = 26
+CONTRACT_ENDPOINTS = 27
 
 
 def all_endpoints():

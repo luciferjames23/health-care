@@ -1,8 +1,10 @@
-import type { DependentRelationship, Gender, Patient } from '../api/types';
+import type { DependentRelationship, Gender, Patient, PatientDetail, PatientUpdate } from '../api/types';
 import type { TextKey, Translate } from '../i18n/strings';
 
 /** The server's limit: MAX_DEPENDENTS in backend/mobile_api/services/dependent_service.py. */
 export const MAX_DEPENDENTS = 6;
+/** Also the server's limit. */
+export const MAX_AGE = 120;
 
 export const GENDERS: { value: Gender; label: TextKey }[] = [
   { value: 'Male', label: 'male' },
@@ -17,18 +19,25 @@ export const RELATIONSHIPS: { value: DependentRelationship; label: TextKey }[] =
   { value: 'OTHER', label: 'otherRelationship' },
 ];
 
-const RELATIONSHIP_LABELS: Record<string, TextKey> = {
-  SPOUSE: 'spouse',
-  CHILD: 'child',
-  SON: 'son',
-  DAUGHTER: 'daughter',
-  PARENT: 'parent',
-  FATHER: 'father',
-  MOTHER: 'mother',
+const GENERAL: Record<string, DependentRelationship> = {
+  SPOUSE: 'SPOUSE',
+  CHILD: 'CHILD',
+  SON: 'CHILD',
+  DAUGHTER: 'CHILD',
+  PARENT: 'PARENT',
+  FATHER: 'PARENT',
+  MOTHER: 'PARENT',
+  OTHER: 'OTHER',
 };
 
+/** One of the choices above. Null when the hospital has no relationship for this patient. */
+export function toRelationship(relationship: string): DependentRelationship | null {
+  return GENERAL[relationship] ?? null;
+}
+
 export function relationshipLabel(relationship: string): TextKey {
-  return RELATIONSHIP_LABELS[relationship] ?? 'otherRelationship';
+  const general = toRelationship(relationship);
+  return RELATIONSHIPS.find(({ value }) => value === general)?.label ?? 'familyMember';
 }
 
 /** Older records also have "M", "F" or "female". */
@@ -41,6 +50,11 @@ export function toGender(value: string | null | undefined): Gender | null {
 export function toIsoDate(date: Date): string {
   const part = (value: number, length: number) => String(value).padStart(length, '0');
   return `${part(date.getFullYear(), 4)}-${part(date.getMonth() + 1, 2)}-${part(date.getDate(), 2)}`;
+}
+
+/** The earliest date of birth that is accepted. */
+export function oldestDate(today = new Date()): Date {
+  return new Date(today.getFullYear() - MAX_AGE, today.getMonth(), today.getDate());
 }
 
 export function ageText(dateOfBirth: string | null | undefined, t: Translate, today = new Date()): string {
@@ -79,9 +93,25 @@ export function checkMember(values: MemberValues, needsRelationship: boolean, to
   if (last && !hasLetters(last)) errors.lastName = 'nameNeedsLetters';
   if (!values.dateOfBirth) errors.dateOfBirth = 'enterDateOfBirth';
   else if (values.dateOfBirth > toIsoDate(today)) errors.dateOfBirth = 'dateInFuture';
+  else if (values.dateOfBirth < toIsoDate(oldestDate(today))) errors.dateOfBirth = 'dateTooOld';
   if (!values.gender) errors.gender = 'chooseGender';
   if (needsRelationship && !values.relationship) errors.relationship = 'chooseRelationship';
   return errors;
+}
+
+/** Only what is different from the saved details, so that nothing else is touched. */
+export function changedDetails(values: MemberValues, saved: PatientDetail): PatientUpdate {
+  const changes: PatientUpdate = {};
+  const first = tidy(values.firstName);
+  const last = tidy(values.lastName);
+  if (first !== saved.first_name) changes.first_name = first;
+  if (last !== saved.last_name) changes.last_name = last;
+  if (values.dateOfBirth !== saved.date_of_birth) changes.date_of_birth = values.dateOfBirth;
+  if (values.gender && values.gender !== toGender(saved.gender)) changes.gender = values.gender;
+  if (!saved.is_self && values.relationship && values.relationship !== toRelationship(saved.relationship)) {
+    changes.relationship = values.relationship;
+  }
+  return changes;
 }
 
 /** Someone in the account with the same name and date of birth, other than the patient that is edited. */

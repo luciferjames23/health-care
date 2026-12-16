@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional
 from mobile_api.errors import FORBIDDEN_PATIENT, MobileError
 from mobile_api.services import db, repo
 
-RELATIONSHIPS = ("SELF", "SPOUSE", "CHILD", "SON", "DAUGHTER", "PARENT", "FATHER", "MOTHER", "OTHER")
+RELATIONSHIPS = ("SELF", "SPOUSE", "CHILD", "SON", "DAUGHTER", "PARENT", "FATHER", "MOTHER", "OTHER", "FAMILY")
 _RELATIONSHIP_ALIASES = {"HUSBAND": "SPOUSE", "WIFE": "SPOUSE"}
 
 # The app asks for "Child" or "Parent". The chat looks for a son, daughter, father or mother.
@@ -37,12 +37,14 @@ def pick_primary(patients: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
 
 def contract_relationship(raw: Optional[str]) -> str:
     value = (raw or "").strip().upper()
+    if not value:
+        return "FAMILY"  # not recorded
     value = _RELATIONSHIP_ALIASES.get(value, value)
     # SELF is reserved for the account's primary patient.
     return value if value in RELATIONSHIPS and value != "SELF" else "OTHER"
 
 
-def relationship_for_gender(relationship: str, gender: str) -> str:
+def relationship_for_gender(relationship: str, gender: Optional[str]) -> str:
     """CHILD + Female -> DAUGHTER. SON + Female -> DAUGHTER, after the gender was corrected."""
     for general, specific in _BY_GENDER.items():
         if relationship == general or relationship in specific.values():

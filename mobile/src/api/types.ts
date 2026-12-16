@@ -39,6 +39,8 @@ export interface OtpVerifyResult extends TokenPair {
 export interface Account {
   phone_last4: string;
   language: ChatLanguage;
+  /** The hospital can switch off changing your own name, date of birth and gender. */
+  can_edit_self: boolean;
 }
 
 // Patients
@@ -63,17 +65,25 @@ export interface PatientDetail extends Patient {
   email?: string | null;
 }
 
+/** GET /patients/{id} */
+export interface PatientOpen extends PatientDetail {
+  /** Today or later. */
+  has_coming_appointment: boolean;
+}
+
 export interface PatientList {
   primary_patient_id?: number | null;
   patients: Patient[];
 }
 
-/** Only the fields that are sent are changed. Only email can be cleared with null. */
+/** Only the fields that are sent are changed. For the own patient with PATCH, without relationship and email. */
 export interface PatientUpdate {
   first_name?: string;
   last_name?: string;
   date_of_birth?: string;
   gender?: Gender;
+  relationship?: DependentRelationship;
+  /** Can be cleared with null. */
   email?: string | null;
 }
 
