@@ -482,6 +482,8 @@ class ServiceConnection:
             self.rows = [(row["id"],)]
         elif sql.startswith("UPDATE appointments SET status = 'CANCELLED'"):
             db.appointment(params[2]).update(status="CANCELLED", cancellation_reason=params[0])
+        elif sql.startswith("UPDATE appointments SET insurance_status = (SELECT"):
+            db.appointment(params[1])["insurance_status"] = db.appointment(params[0]).get("insurance_status")
         elif sql.startswith("UPDATE appointments SET appointment_date"):
             day, at, doctor_id, department_id, reason, _user, appt_id = params
             self._check_unique_slot(doctor_id, day, at, appt_id)

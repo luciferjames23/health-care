@@ -36,7 +36,7 @@ INSURANCE = {"INSURED": chat_texts.INSURED, "SELF_PAY": chat_texts.SELF_PAY, "NO
 CHANGES = {"doctor": chat_texts.CHANGE_DOCTOR, "time": chat_texts.CHANGE_TIME, "reason": chat_texts.CHANGE_REASON,
            "insurance": chat_texts.CHANGE_INSURANCE, "patient": chat_texts.CHANGE_PATIENT}
 
-_MENU = {"btn_my_appts": "My appointments", "btn_main_menu": "Main Menu", "btn_book_appt": "Book appointment"}
+_MENU = {"btn_my_appts": "My appointments", "btn_main_menu": "Main Menu", "btn_book_appt": "Book an appointment"}
 
 # A booking is made of these. A new idempotency key is needed when one of them changes.
 _DETAILS = ("patient_id", "doctor_id", "date", "time", "visit_reason")
@@ -111,6 +111,16 @@ def start(turn: Turn) -> Answer:
     return _next(turn, _data(turn))
 
 
+def again(turn: Turn, cancelled: Dict[str, Any]) -> Answer:
+    """A new booking like an appointment that was cancelled. What no longer fits is asked."""
+    data = _with(_for_patient(turn, {}, cancelled["patient_id"]), visit_reason=cancelled["reason"] or None)
+    try:
+        data = _with_doctor(data, doctor_service.get_doctor(cancelled["doctor_id"]))
+    except MobileError:  # no longer active
+        pass
+    return _next(turn, data)
+
+
 # ─── Patient ─────────────────────────────────────────────────────────────────
 
 # The words in Indian scripts are the start of the word, because endings follow.
@@ -142,7 +152,7 @@ def family_mention(text: str) -> Optional[Tuple[str, ...]]:
     return None
 
 
-def _account(turn: Turn) -> List[Dict[str, Any]]:
+def account(turn: Turn) -> List[Dict[str, Any]]:
     return patient_scope.load_account_patients(turn.phone).summaries()
 
 
@@ -155,7 +165,7 @@ def _patient_row(turn: Turn, data: Data) -> Dict[str, Any]:
 
 def _summary(turn: Turn, data: Data) -> Dict[str, Any]:
     patient_id = data.get("patient_id") or turn.patient["id"]
-    for patient in _account(turn):
+    for patient in account(turn):
         if patient["id"] == patient_id:
             return patient
     raise MobileError(403, FORBIDDEN_PATIENT, "You cannot access this patient")
@@ -169,7 +179,7 @@ def _with_patient(turn: Turn, data: Data, text: str) -> Data:
     current = _summary(turn, data)
     if not current["is_self"] and (not relations or current["relationship"] in relations):
         return data  # already chosen, in the app or in this booking
-    fitting = [p for p in _account(turn) if not p["is_self"] and p["relationship"] in relations]
+    fitting = [p for p in account(turn) if not p["is_self"] and p["relationship"] in relations]
     if len(fitting) == 1:
         return _for_patient(turn, data, fitting[0]["id"])
     return _with(data, ask_patient="unknown" if relations and not fitting else "which")
@@ -182,13 +192,13 @@ def _for_patient(turn: Turn, data: Data, patient_id: int) -> Data:
     return _with(data, insurance=None, insurer=None, ask_insurance=None) if changed else data
 
 
-def _label(turn: Turn, patient: Dict[str, Any]) -> str:
+def patient_label(turn: Turn, patient: Dict[str, Any]) -> str:
     return f"{patient['name']} ({say(turn, _RELATION_LABELS[patient['relationship']])})"
 
 
 def _ask_patient(turn: Turn, data: Data, note: str) -> Answer:
     question = chat_texts.UNKNOWN_FAMILY if data["ask_patient"] == "unknown" else chat_texts.ASK_PATIENT
-    chips = [{"id": f"bk_patient_{p['id']}", "title": _label(turn, p)} for p in _account(turn)]
+    chips = [{"id": f"bk_patient_{p['id']}", "title": patient_label(turn, p)} for p in account(turn)]
     return _ask(turn, "patient", data, join(note, say(turn, question)), chips)
 
 
@@ -205,7 +215,7 @@ def _ask_department(turn: Turn, data: Data, note: str = "", question: str = chat
     return _ask(turn, "department", data, join(note, say(turn, question)), chips)
 
 
-def _available(doctors: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def available(doctors: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Doctors with a free time, the earliest first."""
     found = []
     for doctor in doctors:
@@ -220,12 +230,15 @@ def _available(doctors: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 def _doctor_list(turn: Turn, doctors: List[Dict[str, Any]], text: str, data: Data) -> Answer:
     flow = chat_flow.save(turn, FLOW, "doctor", {**data, "doctor_ids": [d["id"] for d in doctors]})
+    return Answer(text, INTENT, cards=[doctor_card(flow, doctors)], reset=True)
+
+
+def doctor_card(flow: Flow, doctors: List[Dict[str, Any]]) -> Dict[str, Any]:
     departments = {(d["department_id"], d["department"]) for d in doctors}
     department_id, department = departments.pop() if len(departments) == 1 else (None, None)
-    card = flow.card("doctor_list", department_id=department_id, department=department, doctors=[
+    return flow.card("doctor_list", department_id=department_id, department=department, doctors=[
         {k: d.get(k) for k in ("id", "name", "specialization", "qualification", "experience_years",
                                "consultation_fee", "next_date")} for d in doctors])
-    return Answer(text, INTENT, cards=[card], reset=True)
 
 
 def _show_department(turn: Turn, data: Data, note: str) -> Answer:
@@ -233,7 +246,7 @@ def _show_department(turn: Turn, data: Data, note: str) -> Answer:
         chat_routing.Match(department_id=data["department_id"], department=data["department"]),
         _patient_row(turn, data), chat_routing.bookable())
     data = _with(data, department_id=match.department_id, department=match.department)
-    doctors = _available(doctor_service.list_doctors(match.department_id))
+    doctors = available(doctor_service.list_doctors(match.department_id))
     if not doctors:
         return _ask_department(turn, data, join(note, say(turn, chat_texts.NO_DOCTORS, name=match.department)),
                                chat_texts.OTHER_DEPARTMENT)
@@ -243,7 +256,7 @@ def _show_department(turn: Turn, data: Data, note: str) -> Answer:
 
 def _choose_among(turn: Turn, data: Data, note: str) -> Answer:
     named = [d for d in doctor_service.list_doctors() if d["id"] in data["choices"]]
-    doctors = _available(named)
+    doctors = available(named)
     if not doctors:
         if named:
             note = join(note, say(turn, chat_texts.NO_FREE_TIME, name=named[0]["name"]))
@@ -255,7 +268,7 @@ def name_words(name: str) -> set:
     return set(re.findall(r"\w+", name.lower())) - _TITLES
 
 
-def _named_doctors(text: str, department_id: Any, bare: bool) -> List[Dict[str, Any]]:
+def named_doctors(text: str, department_id: Any, bare: bool) -> List[Dict[str, Any]]:
     """Doctors named in the text. `bare`: the text must be nothing but a name ("Moorthy", "Dr. Moorthy
     please"); "Dr. Moorthy timings" is a question for the agent."""
     words = set(re.findall(r"\w+", text.lower())) - _NAME_FILLERS
@@ -469,7 +482,7 @@ def _confirm_card(turn: Turn, data: Data, note: str) -> Answer:
 
 
 def _ask_change(turn: Turn, data: Data) -> Answer:
-    several = len(_account(turn)) > 1
+    several = len(account(turn)) > 1
     chips = [{"id": f"bk_change_{k}", "title": say(turn, v)} for k, v in CHANGES.items()
              if several or k != "patient"]
     return _ask(turn, "confirm", data, say(turn, chat_texts.ASK_CHANGE), chips)
@@ -535,12 +548,17 @@ def _is(turn: Turn, text: str, title: str) -> bool:
     return text.strip().lower() == say(turn, title).lower()
 
 
-def _typed_patient(turn: Turn, data: Data, text: str) -> Optional[Answer]:
+def meant_patients(turn: Turn, text: str) -> List[Dict[str, Any]]:
+    """For the text as the answer to "for whom?"."""
     words = set(re.findall(r"\w+", text.lower()))
     relations = family_mention(text) or family_mention(f"my {text}") or ()
-    meant = [p for p in _account(turn)
-             if words & set(re.findall(r"\w+", p["name"].lower()))
-             or (words & {"me", "myself", "self"} if p["is_self"] else p["relationship"] in relations)]
+    return [p for p in account(turn)
+            if words & set(re.findall(r"\w+", p["name"].lower()))
+            or (words & {"me", "myself", "self"} if p["is_self"] else p["relationship"] in relations)]
+
+
+def _typed_patient(turn: Turn, data: Data, text: str) -> Optional[Answer]:
+    meant = meant_patients(turn, text)
     return _next(turn, _for_patient(turn, data, meant[0]["id"])) if len(meant) == 1 else None
 
 
@@ -555,7 +573,7 @@ def _typed_answer(turn: Turn, flow: Flow, text: str) -> Optional[Answer]:
     if step in ("reason", "reason_text"):
         if step == "reason" and (_is(turn, text, chat_texts.OTHER) or text.strip().lower() == "other"):
             return _ask(turn, "reason_text", data, say(turn, chat_texts.TYPE_REASON))
-        if _is_small_talk(text) or _named_doctors(text, None, bare=True):
+        if _is_small_talk(text) or named_doctors(text, None, bare=True):
             return None
         return _next(turn, _with(data, visit_reason=_reason(text)))
     if step == "insurance":
@@ -574,7 +592,7 @@ def _typed_answer(turn: Turn, flow: Flow, text: str) -> Optional[Answer]:
     return None
 
 
-def _match(flow: Optional[Flow], text: str, normalized: str,
+def match_department(flow: Optional[Flow], text: str, normalized: str,
            wants_booking: bool) -> Tuple[Optional[chat_routing.Match], bool]:
     """(the department, whether the patient named a problem that fits no department for sure)"""
     match = chat_routing.find((text, normalized))
@@ -597,10 +615,10 @@ def typed(turn: Turn, text: str, normalized: str, wants_booking: bool) -> Option
     doctors = []
     if titled or flow:
         # "Book Dr. Moorthy tomorrow" has more words than the name, but can only mean a booking.
-        doctors = _named_doctors(text, data.get("department_id"), bare=not (wants_booking and titled))
+        doctors = named_doctors(text, data.get("department_id"), bare=not (wants_booking and titled))
     match, unsure = None, False
     if not doctors and not chat_routing.is_other_topic(text):
-        match, unsure = _match(flow, text, normalized, wants_booking)
+        match, unsure = match_department(flow, text, normalized, wants_booking)
     elif doctors and wants_booking:  # "book Dr. Moorthy for fever": only the reason is of interest
         named = chat_routing.find((text, normalized))
         data = _with(data, visit_reason=_reason(text)) if named and named.symptom else data
@@ -634,7 +652,7 @@ def tapped_chip(turn: Turn, button: str) -> Tuple[str, Answer]:
     if question == "patient" and step == "patient" and choice.isdigit():
         patient_id = _patient_row(turn, {"patient_id": int(choice)})["id"]
         data = _for_patient(turn, data, patient_id)
-        return _label(turn, _summary(turn, data)), _next(turn, data)
+        return patient_label(turn, _summary(turn, data)), _next(turn, data)
     if question == "reason" and step == "reason":
         if choice == "other":
             return say(turn, chat_texts.OTHER), _ask(turn, "reason_text", data, say(turn, chat_texts.TYPE_REASON))

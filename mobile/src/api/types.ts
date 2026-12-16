@@ -208,8 +208,13 @@ export interface ConfirmBookingCard extends CardBase {
   date: string;
   time: string;
   insurance?: string;
+  /** Only for a change: what it is now, next to the new details. */
   old_date?: string;
   old_time?: string;
+  old_doctor_name?: string;
+  old_department?: string;
+  old_label?: string;
+  new_label?: string;
   reason?: string;
   consultation_fee?: number;
   buttons: CardButton[];
@@ -217,6 +222,8 @@ export interface ConfirmBookingCard extends CardBase {
 
 export interface BookingConfirmedCard extends CardBase {
   type: 'booking_confirmed';
+  /** When an appointment was changed, not booked. */
+  title?: string;
   booking_id: string;
   patient_name: string;
   patient_relationship?: string;
@@ -237,11 +244,19 @@ export interface CardAppointment {
   date?: string;
   time?: string;
   status?: string;
+  /** In the chat's language. */
+  status_label?: string;
 }
 
-export interface AppointmentListCard extends CardBase {
-  type: 'appointment_list';
-  appointments: CardAppointment[];
+/** The appointments of one patient. A tap on a button of a row sends its booking_id. */
+export interface AppointmentTableCard extends CardBase {
+  type: 'appointment_table';
+  title: string;
+  /** Only when the account has more than one patient. */
+  patient_name?: string;
+  /** The names of the columns, in the chat's language. */
+  columns: { when: string; doctor: string; department: string; status: string; booking_id: string };
+  appointments: (CardAppointment & { buttons: CardButton[] })[];
 }
 
 export interface AppointmentActionsCard extends CardBase {
@@ -276,7 +291,7 @@ export type ChatCard =
   | SlotPickerCard
   | ConfirmBookingCard
   | BookingConfirmedCard
-  | AppointmentListCard
+  | AppointmentTableCard
   | AppointmentActionsCard
   | FileCard
   | RecordSummaryCard;

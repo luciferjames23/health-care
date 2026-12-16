@@ -217,12 +217,14 @@ def generate_booking_id(cur):
             return b_id
     raise AppointmentError("Failed to generate a unique booking ID.", "BOOKING_ID_GENERATION_FAILED")
 
-def book_appointment(patient_id, doctor_id, department_id, date_str, time_str, patient_reason=None, booking_source="ADMIN", created_by_user_id=None, payment_id=None, strict=False, sync_billing=True):
+def book_appointment(patient_id, doctor_id, department_id, date_str, time_str, patient_reason=None, booking_source="ADMIN", created_by_user_id=None, payment_id=None, strict=False, sync_billing=True, replaces_booking_id=None, replace_reason=None):
     """
     Creates an appointment. Runs all validation checks transactionally
     and utilizes row-level locking + unique index validation.
     strict=True rejects an unknown patient_id instead of creating a stub patient.
     sync_billing=False skips the settled bill and SUCCESS payment, for bookings nobody has paid for yet.
+    replaces_booking_id: an appointment of the same patient that is cancelled in the same transaction, for
+    replace_reason. Both happen or neither does. The new one keeps its insurance status.
     """
     # Standard source validation
     valid_sources = {"WHATSAPP", "WHATSAPP_TEXT", "WHATSAPP_VOICE", "WHATSAPP_AI", "ADMIN", "DOCTOR", "PHONE", "WALK_IN", "WALK-IN", "WEB_PORTAL", "WEB PORTAL", "MOBILE_APP"}
@@ -297,6 +299,10 @@ def book_appointment(patient_id, doctor_id, department_id, date_str, time_str, p
         if not is_valid_slot:
             raise InvalidScheduleError("The requested time does not match a valid appointment slot duration.", "INVALID_APPOINTMENT_SLOT")
             
+        if replaces_booking_id:
+            if _cancel_row(cur, replaces_booking_id, replace_reason, created_by_user_id) != patient_id:
+                raise AppointmentError("Only an appointment of the same patient can be replaced.", "REPLACED_PATIENT_MISMATCH")
+
         # 3. Race condition prevention via row-level locks
         cur.execute("""
             SELECT id FROM appointments 
@@ -322,6 +328,12 @@ def book_appointment(patient_id, doctor_id, department_id, date_str, time_str, p
             RETURNING id;
         """, (booking_id, patient_id, doctor_id, department_id, date_obj, time_obj, status_val, booking_source, patient_reason, created_by_user_id))
         appt_id = cur.fetchone()[0]
+        if replaces_booking_id:
+            cur.execute("""
+                UPDATE appointments SET insurance_status =
+                    (SELECT old.insurance_status FROM appointments old WHERE old.booking_id = %s)
+                WHERE id = %s;
+            """, (replaces_booking_id, appt_id))
         
         # 5. Audit Logging (if booked by Admin/Doctor)
         if created_by_user_id:
@@ -611,6 +623,72 @@ def get_patient_appointments(patient_id, time_filter: str = "ALL"):
         cur.close()
         conn.close()
 
+def _cancel_row(cur, booking_id, reason, cancelled_by_user_id=None):
+    """Cancels in the caller's transaction, which commits or rolls back. Returns the patient's id."""
+    if not reason or not reason.strip():
+        raise AppointmentError("A cancellation reason is mandatory.", "CANCELLATION_REASON_REQUIRED")
+
+    # Lock the row
+    cur.execute("""
+        SELECT id, patient_id, doctor_id, department_id, appointment_date, appointment_time, status 
+        FROM appointments 
+        WHERE booking_id = %s OR id::text = %s 
+        FOR UPDATE;
+    """, (booking_id, booking_id))
+    row = cur.fetchone()
+    if not row:
+        raise EntityNotFoundError(f"Appointment with booking ID {booking_id} not found.", "APPOINTMENT_NOT_FOUND")
+        
+    appt_id, patient_id, doctor_id, department_id, appt_date, appt_time, status = row
+    
+    # Validate cancelled_by_user_id exists
+    if cancelled_by_user_id:
+        cur.execute("SELECT 1 FROM users WHERE id = %s AND is_active = true;", (cancelled_by_user_id,))
+        if not cur.fetchone():
+            raise EntityNotFoundError(f"User with ID {cancelled_by_user_id} does not exist or is inactive.", "USER_NOT_FOUND")
+    
+    # Check eligibility
+    if status == 'CANCELLED':
+        raise InvalidStatusTransitionError("Appointment is already cancelled.", "APPOINTMENT_ALREADY_CANCELLED")
+    if status == 'COMPLETED':
+        raise InvalidStatusTransitionError("Completed appointments cannot be cancelled.", "APPOINTMENT_ALREADY_COMPLETED")
+        
+    # Fetch names for message formatting
+    cur.execute("SELECT first_name, last_name FROM patients WHERE id = %s;", (patient_id,))
+    pat_row = cur.fetchone()
+    pat_name = f"{pat_row[0]} {pat_row[1]}" if pat_row else "Patient"
+    
+    cur.execute("SELECT display_name FROM doctors WHERE id = %s;", (doctor_id,))
+    doc_row = cur.fetchone()
+    doc_name = doc_row[0] if doc_row else "Doctor"
+    
+    # Update row status
+    cur.execute("""
+        UPDATE appointments
+        SET status = 'CANCELLED',
+            cancellation_reason = %s,
+            cancelled_by_user_id = %s,
+            cancelled_at = CURRENT_TIMESTAMP
+        WHERE id = %s;
+    """, (reason, cancelled_by_user_id, appt_id))
+    
+    # Write Audit Log
+    old_vals = {"status": status}
+    new_vals = {"status": "CANCELLED", "cancellation_reason": reason}
+    cur.execute("""
+        INSERT INTO audit_logs (user_id, action, entity_type, entity_id, old_values, new_values, reason)
+        VALUES (%s, 'CANCEL_APPOINTMENT', 'appointments', %s, %s, %s, %s);
+    """, (cancelled_by_user_id, appt_id, json.dumps(old_vals), json.dumps(new_vals), "Appointment cancellation"))
+    
+    # Create Patient Notification record
+    formatted_date = appt_date.strftime("%d %B")
+    notification_message = f"Your appointment with {doc_name} on {formatted_date} at {appt_time.strftime('%I:%M %p')} has been cancelled because {reason.strip()}."
+    cur.execute("""
+        INSERT INTO notifications (patient_id, appointment_id, notification_type, channel, message, reason, status)
+        VALUES (%s, %s, 'APPOINTMENT_CANCELLED', 'WHATSAPP', %s, %s, 'PENDING');
+    """, (patient_id, appt_id, notification_message, reason))
+    return patient_id
+
 def cancel_appointment(booking_id, reason, cancelled_by_user_id=None):
     """
     Cancels an active appointment, updates status to CANCELLED,
@@ -624,66 +702,8 @@ def cancel_appointment(booking_id, reason, cancelled_by_user_id=None):
     cur = conn.cursor()
     
     try:
-        # Lock the row
-        cur.execute("""
-            SELECT id, patient_id, doctor_id, department_id, appointment_date, appointment_time, status 
-            FROM appointments 
-            WHERE booking_id = %s OR id::text = %s 
-            FOR UPDATE;
-        """, (booking_id, booking_id))
-        row = cur.fetchone()
-        if not row:
-            raise EntityNotFoundError(f"Appointment with booking ID {booking_id} not found.", "APPOINTMENT_NOT_FOUND")
-            
-        appt_id, patient_id, doctor_id, department_id, appt_date, appt_time, status = row
-        
-        # Validate cancelled_by_user_id exists
-        if cancelled_by_user_id:
-            cur.execute("SELECT 1 FROM users WHERE id = %s AND is_active = true;", (cancelled_by_user_id,))
-            if not cur.fetchone():
-                raise EntityNotFoundError(f"User with ID {cancelled_by_user_id} does not exist or is inactive.", "USER_NOT_FOUND")
-        
-        # Check eligibility
-        if status == 'CANCELLED':
-            raise InvalidStatusTransitionError("Appointment is already cancelled.", "APPOINTMENT_ALREADY_CANCELLED")
-        if status == 'COMPLETED':
-            raise InvalidStatusTransitionError("Completed appointments cannot be cancelled.", "APPOINTMENT_ALREADY_COMPLETED")
-            
-        # Fetch names for message formatting
-        cur.execute("SELECT first_name, last_name FROM patients WHERE id = %s;", (patient_id,))
-        pat_row = cur.fetchone()
-        pat_name = f"{pat_row[0]} {pat_row[1]}" if pat_row else "Patient"
-        
-        cur.execute("SELECT display_name FROM doctors WHERE id = %s;", (doctor_id,))
-        doc_row = cur.fetchone()
-        doc_name = doc_row[0] if doc_row else "Doctor"
-        
-        # Update row status
-        cur.execute("""
-            UPDATE appointments
-            SET status = 'CANCELLED',
-                cancellation_reason = %s,
-                cancelled_by_user_id = %s,
-                cancelled_at = CURRENT_TIMESTAMP
-            WHERE id = %s;
-        """, (reason, cancelled_by_user_id, appt_id))
-        
-        # Write Audit Log
-        old_vals = {"status": status}
-        new_vals = {"status": "CANCELLED", "cancellation_reason": reason}
-        cur.execute("""
-            INSERT INTO audit_logs (user_id, action, entity_type, entity_id, old_values, new_values, reason)
-            VALUES (%s, 'CANCEL_APPOINTMENT', 'appointments', %s, %s, %s, %s);
-        """, (cancelled_by_user_id, appt_id, json.dumps(old_vals), json.dumps(new_vals), "Appointment cancellation"))
-        
-        # Create Patient Notification record
-        formatted_date = appt_date.strftime("%d %B")
-        notification_message = f"Your appointment with {doc_name} on {formatted_date} at {appt_time.strftime('%I:%M %p')} has been cancelled because {reason.strip()}."
-        cur.execute("""
-            INSERT INTO notifications (patient_id, appointment_id, notification_type, channel, message, reason, status)
-            VALUES (%s, %s, 'APPOINTMENT_CANCELLED', 'WHATSAPP', %s, %s, 'PENDING');
-        """, (patient_id, appt_id, notification_message, reason))
-        
+        _cancel_row(cur, booking_id, reason, cancelled_by_user_id)
+
         # Commit transaction
         conn.commit()
         

@@ -9,18 +9,25 @@ const STATUSES: Record<string, { label: string; color: string; background: strin
   NO_SHOW: { label: 'Missed', color: '#92400E', background: '#FEF3C7' },
 };
 
-/** The name of a status that a list should point out: not the normal one of an upcoming appointment. */
-export function notableStatus(status?: string | null) {
-  return status === 'CONFIRMED' || status === 'BOOKED' ? undefined : (STATUSES[status ?? '']?.label ?? status);
+const GREY = { color: '#374151', background: '#E5E7EB' };
+
+/** In the chat a booked appointment is shown as pending, and a cancelled one is not an alarm. */
+const CHAT_COLORS: Record<string, typeof GREY> = {
+  BOOKED: { color: '#92400E', background: '#FEF3C7' },
+  CANCELLED: GREY,
+  RESCHEDULED: GREY,
+};
+
+interface StatusBadgeProps {
+  status?: string | null;
+  /** The chat's own name for the status, in its language. */
+  label?: string;
 }
 
-export function StatusBadge({ status }: { status?: string | null }) {
-  const { label, color, background } = STATUSES[status ?? ''] ?? {
-    label: status || 'Unknown',
-    color: '#374151',
-    background: '#E5E7EB',
-  };
-  return <Text style={[styles.badge, { color, backgroundColor: background }]}>{label}</Text>;
+export function StatusBadge({ status, label }: StatusBadgeProps) {
+  const known = STATUSES[status ?? ''] ?? { label: status || 'Unknown', ...GREY };
+  const { color, background } = (label && CHAT_COLORS[status ?? '']) || known;
+  return <Text style={[styles.badge, { color, backgroundColor: background }]}>{label ?? known.label}</Text>;
 }
 
 const styles = StyleSheet.create({

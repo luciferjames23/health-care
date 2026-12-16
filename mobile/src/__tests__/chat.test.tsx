@@ -2,6 +2,7 @@ import { act, fireEvent, screen } from '@testing-library/react-native';
 import { AxiosError, type AxiosAdapter, type AxiosResponse } from 'axios';
 import { router } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
+import { Dimensions } from 'react-native';
 
 import { api } from '../api/client';
 import { deleteChatFiles } from '../chat/openFile';
@@ -368,13 +369,28 @@ test('an expired file link says so', async () => {
 const FLOW = { flow_id: 5, version: 2 };
 const cards = (...list: object[]): Answer => answer('Choose', [], { cards: list });
 const APPOINTMENT = { booking_id: 'APT1', doctor_name: 'Dr. Test', date: '2026-12-18', time: '09:00', status: 'CONFIRMED' };
+const TABLE = {
+  type: 'appointment_table',
+  title: 'Upcoming appointments',
+  patient_name: 'Child',
+  columns: { when: 'Date and time', doctor: 'Doctor', department: 'Department', status: 'Status', booking_id: 'Booking ID' },
+  appointments: [
+    {
+      ...APPOINTMENT,
+      department: 'Cardiology',
+      status_label: 'Confirmed',
+      buttons: [{ type: 'reschedule', title: 'Reschedule' }, { type: 'cancel', title: 'Cancel' }],
+    },
+    { ...APPOINTMENT, booking_id: 'APT2', department: 'Cardiology', status: 'CANCELLED', status_label: 'Cancelled', buttons: [] },
+  ],
+};
 const action = (type: string, payload: object) => ({ patient_id: 1, language: 'en', action: { type, ...FLOW, payload } });
 
 test.each([
   ['doctor', { type: 'doctor_list', doctors: [{ id: 7, name: 'Dr. Test', next_date: '2026-12-18' }] }, 'Dr. Test', action('select_doctor', { doctor_id: 7 })],
   ['date', { type: 'slot_picker', mode: 'book', doctor_id: 7, doctor_name: 'Dr. Test', dates: ['2026-12-18'], slots: [] }, 'Fri 18 Dec', action('select_date', { date: '2026-12-18' })],
   ['time', { type: 'slot_picker', mode: 'book', doctor_id: 7, doctor_name: 'Dr. Test', dates: ['2026-12-18'], selected_date: '2026-12-18', slots: ['09:00'] }, '09:00', action('select_slot', { date: '2026-12-18', time: '09:00' })],
-  ['appointment', { type: 'appointment_list', appointments: [APPOINTMENT] }, 'Dr. Test · Fri 18 Dec 2026 · 09:00', action('select_appointment', { booking_id: 'APT1' })],
+  ['appointment', TABLE, 'Reschedule APT1', action('reschedule', { booking_id: 'APT1' })],
   ['appointment button', { type: 'appointment_actions', appointment: APPOINTMENT, buttons: [{ type: 'cancel', title: 'Cancel it' }] }, 'Cancel it', action('cancel', { booking_id: 'APT1' })],
 ])('a tap on a card sends the chosen %s as an action', async (_name, card, label, expected) => {
   answers = [cards({ ...FLOW, ...card })];
@@ -439,24 +455,36 @@ test.each([
   expect(lists > before).toBe(!!reloads);
 });
 
-test('the appointment list shows whose appointment it is, and what happened to it', async () => {
-  const past = { ...APPOINTMENT, booking_id: 'APT2', status: 'CANCELLED' };
-  const list = [{ ...APPOINTMENT, patient_name: 'Child', department: 'Cardiology' }, past];
-  answers = [cards({ ...FLOW, type: 'appointment_list', appointments: list })];
+test.each([
+  ['narrow phone', 360, false],
+  ['wide screen', 800, true],
+])('the appointment table on a %s', async (_name, width, wide) => {
+  const size = { width, height: 700, scale: 2, fontScale: 1 };
+  const window = jest.spyOn(Dimensions, 'get').mockReturnValue(size);
+  answers = [cards({ ...FLOW, ...TABLE })];
   await open();
   await send('my appointments');
-  expect(screen.getByText('Child · Cardiology · APT1')).toBeTruthy();
-  expect(screen.getByText('APT2 · Cancelled')).toBeTruthy();
+  expect(screen.getAllByText('Child').length).toBeGreaterThan(0);
+  expect(screen.getAllByText('Fri 18 Dec 2026 · 09:00')).toHaveLength(2);
+  expect(screen.getByText('APT2')).toBeTruthy();
+  expect(!!screen.queryByText('Booking ID')).toBe(wide);
+  expect(screen.getByText('Confirmed')).toHaveStyle({ color: '#166534' });
+  expect(screen.getByText('Cancelled')).toHaveStyle({ color: '#374151' });
+  expect(button('Cancel APT1')).toBeEnabled();
+  expect(screen.queryByRole('button', { name: /APT2/ })).toBeNull();
+  window.mockRestore();
 });
 
 test('rescheduling in the chat can have a reason, and the appointment can be kept', async () => {
   const buttons = [{ type: 'confirm', title: 'Confirm' }, { type: 'keep', title: 'Keep appointment' }];
   answers = [
-    cards({ ...FLOW, type: 'confirm_booking', mode: 'reschedule', ...BOOKING, old_date: '2026-12-17', old_time: '11:00', buttons }),
+    cards({ ...FLOW, type: 'confirm_booking', mode: 'reschedule', ...BOOKING, old_date: '2026-12-17', old_time: '11:00', old_doctor_name: 'Dr. Before', buttons }),
   ];
   await open();
   await send('a');
-  expect(screen.getByText('Thu 17 Dec 2026 · 11:00')).toBeTruthy();
+  for (const text of ['Old', 'Thu 17 Dec 2026', 'Dr. Before', 'New', 'Fri 18 Dec 2026', 'Dr. Test']) {
+    expect(screen.getByText(text)).toBeTruthy();
+  }
   expect(button('Keep appointment')).toBeEnabled();
   await fireEvent.changeText(screen.getByLabelText(/^Reason for the change/), ' Travelling ');
   await tap('Confirm');

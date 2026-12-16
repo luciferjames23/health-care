@@ -312,8 +312,13 @@ class ConfirmBookingCardOut(_CardOut):
     department: Optional[str] = None
     date: str
     time: str
+    # Only for a change: what it is now, next to the new details.
     old_date: Optional[str] = None
     old_time: Optional[str] = None
+    old_doctor_name: Optional[str] = None
+    old_department: Optional[str] = None
+    old_label: Optional[str] = None
+    new_label: Optional[str] = None
     reason: Optional[str] = None
     insurance: Optional[str] = None
     consultation_fee: Optional[float] = None
@@ -322,6 +327,7 @@ class ConfirmBookingCardOut(_CardOut):
 
 class BookingConfirmedCardOut(_CardOut):
     type: Literal["booking_confirmed"]
+    title: Optional[str] = None  # when an appointment was changed, not booked
     booking_id: str
     patient_name: str
     patient_relationship: Optional[str] = None
@@ -341,11 +347,29 @@ class CardAppointmentOut(BaseModel):
     date: Optional[str] = None
     time: Optional[str] = None
     status: Optional[str] = None
+    status_label: Optional[str] = None  # in the chat's language
 
 
-class AppointmentListCardOut(_CardOut):
-    type: Literal["appointment_list"]
-    appointments: List[CardAppointmentOut]
+class AppointmentRowOut(CardAppointmentOut):
+    buttons: List[CardButtonOut] = []
+
+
+class AppointmentColumnsOut(BaseModel):
+    """The names of the columns, in the chat's language."""
+    when: str
+    doctor: str
+    department: str
+    status: str
+    booking_id: str
+
+
+class AppointmentTableCardOut(_CardOut):
+    """The appointments of one patient. A tap on a button of a row sends its booking_id."""
+    type: Literal["appointment_table"]
+    title: str
+    patient_name: Optional[str] = None  # only when the account has more than one patient
+    columns: AppointmentColumnsOut
+    appointments: List[AppointmentRowOut]
 
 
 class AppointmentActionsCardOut(_CardOut):
@@ -381,7 +405,7 @@ class RecordSummaryCardOut(_CardOut):
 
 ChatCardOut = Annotated[
     Union[DoctorListCardOut, SlotPickerCardOut, ConfirmBookingCardOut, BookingConfirmedCardOut,
-          AppointmentListCardOut, AppointmentActionsCardOut, FileCardOut, RecordSummaryCardOut],
+          AppointmentTableCardOut, AppointmentActionsCardOut, FileCardOut, RecordSummaryCardOut],
     Field(discriminator="type"),
 ]
 

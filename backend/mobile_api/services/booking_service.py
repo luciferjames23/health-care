@@ -7,7 +7,7 @@ import hashlib
 import json
 import logging
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import appointment_service
 from mobile_api.errors import (
@@ -140,41 +140,54 @@ def _save_insurance(booking_id: str, insurance: str) -> None:
         logger.error("Insurance answer not saved: %s", type(error).__name__)
 
 
+def _once(phone: str, key: Optional[str], request: List[Any], work: Callable[[Any], str]) -> Tuple[str, bool]:
+    """(booking id, whether `work` ran now). `work` gets the cursor and returns the booking id. A repeat with
+    the same key gets the first result. Without a key it always runs."""
+    request_hash = hashlib.sha256(json.dumps(request).encode()).hexdigest()
+    utc_now = datetime.now(timezone.utc)
+    expired_before = utc_now - IDEMPOTENCY_TTL
+    with db.transaction() as cur:
+        if key is None:
+            return work(cur), True
+        # Held until the booking is recorded, so a simultaneous retry waits here and then finds it.
+        repo.lock_phone(cur, phone)
+        earlier = repo.idempotency_get(cur, phone, key, expired_before)
+        if earlier is not None:
+            if earlier["request_hash"] != request_hash:
+                raise MobileError(422, VALIDATION_ERROR, "idempotency_key: was already used for another booking")
+            return earlier["booking_id"], False
+        booking_id = work(cur)
+        repo.idempotency_put(cur, phone, key, request_hash, booking_id, utc_now, expired_before)
+        return booking_id, True
+
+
 def book(phone: str, patient_id: int, doctor_id: int, day: date, at: str, reason: Optional[str],
          idempotency_key: str, insurance: Optional[str] = None) -> Tuple[Dict[str, Any], bool]:
     """Returns (appointment, created). Repeating a request with the same key returns the first booking.
     `insurance`: INSURED, SELF_PAY or NOT_SURE; only the chat asks for it."""
     patient_scope.assert_patient_access(phone, patient_id)
-    request_hash = hashlib.sha256(
-        json.dumps([patient_id, doctor_id, day.isoformat(), at, reason]).encode()).hexdigest()
-    utc_now = datetime.now(timezone.utc)
-    expired_before = utc_now - IDEMPOTENCY_TTL
 
-    with db.transaction() as cur:
-        # Held until the booking is recorded, so a simultaneous retry waits here and then finds it.
-        repo.lock_phone(cur, phone)
-        earlier = repo.idempotency_get(cur, phone, idempotency_key, expired_before)
-        if earlier is not None:
-            if earlier["request_hash"] != request_hash:
-                raise MobileError(422, VALIDATION_ERROR, "idempotency_key: was already used for another booking")
-            booking_id, created = earlier["booking_id"], False
-        else:
-            _reject_past(day, at)
-            doctor = doctor_service.bookable_doctor(cur, doctor_id)
-            booking_id = _call(
-                appointment_service.book_appointment,
-                patient_id=patient_id, doctor_id=doctor_id, department_id=doctor["department_id"],
-                date_str=day.isoformat(), time_str=at, patient_reason=reason,
-                booking_source=BOOKING_SOURCE, strict=True,
-                sync_billing=False,  # nothing was paid in the app, so do not record a payment
-            )["booking_id"]
-            repo.idempotency_put(cur, phone, idempotency_key, request_hash, booking_id, utc_now, expired_before)
-            created = True
+    def work(cur):
+        return _book(cur, patient_id, doctor_id, day, at, reason)
+
+    booking_id, created = _once(phone, idempotency_key, [patient_id, doctor_id, day.isoformat(), at, reason], work)
     if created:
         doctor_service.forget_available_dates(doctor_id)
     if insurance:  # also on a repeat: the first attempt can have stopped before this
         _save_insurance(booking_id, insurance)
     return get_appointment(phone, booking_id), created
+
+
+def _book(cur, patient_id: int, doctor_id: int, day: date, at: str, reason: Optional[str], **options: Any) -> str:
+    _reject_past(day, at)
+    doctor = doctor_service.bookable_doctor(cur, doctor_id)
+    return _call(
+        appointment_service.book_appointment,
+        patient_id=patient_id, doctor_id=doctor_id, department_id=doctor["department_id"],
+        date_str=day.isoformat(), time_str=at, patient_reason=reason,
+        booking_source=BOOKING_SOURCE, strict=True,
+        sync_billing=False,  # nothing was paid in the app, so do not record a payment
+        **options)["booking_id"]
 
 
 def cancel(phone: str, booking_id: str, reason: str) -> Dict[str, Any]:
@@ -189,17 +202,44 @@ def cancel(phone: str, booking_id: str, reason: str) -> Dict[str, Any]:
     return get_appointment(phone, booking_id)
 
 
-def reschedule(phone: str, booking_id: str, day: date, at: str, reason: str,
-               doctor_id: Optional[int] = None) -> Dict[str, Any]:
-    with db.transaction() as cur:
+def reschedule(phone: str, booking_id: str, day: date, at: str, reason: str, doctor_id: Optional[int] = None,
+               idempotency_key: Optional[str] = None) -> Dict[str, Any]:
+    changed = set()
+
+    def work(cur):
         row = _load(cur, phone, booking_id)
         if not _is_open(row, _now_local()):
             raise MobileError(*_CANNOT_RESCHEDULE)
         _reject_past(day, at)
         target = doctor_id or row["doctor_id"]
         doctor_service.bookable_doctor(cur, target)
-    _call(appointment_service.reschedule_appointment, row["booking_id"], day.isoformat(), at, reason,
-          new_doctor_id=doctor_id)
-    for doctor in {row["doctor_id"], target}:
+        _call(appointment_service.reschedule_appointment, row["booking_id"], day.isoformat(), at, reason,
+              new_doctor_id=doctor_id)
+        changed.update((row["doctor_id"], target))
+        return row["booking_id"]
+
+    _once(phone, idempotency_key, ["reschedule", booking_id, day.isoformat(), at, doctor_id], work)
+    for doctor in changed:
         doctor_service.forget_available_dates(doctor)
     return get_appointment(phone, booking_id)
+
+
+def change_doctor(phone: str, booking_id: str, doctor_id: int, day: date, at: str, reason: str,
+                  idempotency_key: str) -> Dict[str, Any]:
+    """Books with the other doctor and cancels the old appointment, both or neither. The new one keeps the
+    reason for the visit and the insurance status. `reason`: why the old one is cancelled."""
+    changed = set()
+
+    def work(cur):
+        row = _load(cur, phone, booking_id)
+        if not _is_open(row, _now_local()):
+            raise MobileError(*_CANNOT_RESCHEDULE)
+        new_id = _book(cur, row["patient_id"], doctor_id, day, at, row["reason"],
+                       replaces_booking_id=row["booking_id"], replace_reason=reason)
+        changed.update((row["doctor_id"], doctor_id))
+        return new_id
+
+    new_id, _ = _once(phone, idempotency_key, ["change_doctor", booking_id, doctor_id, day.isoformat(), at], work)
+    for doctor in changed:
+        doctor_service.forget_available_dates(doctor)
+    return get_appointment(phone, new_id)
