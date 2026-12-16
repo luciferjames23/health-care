@@ -15,6 +15,8 @@ export const colors = {
 
 interface ActionButtonProps {
   title: string;
+  /** Smaller, below the title. Both wrap when they are long. */
+  subtitle?: string;
   onPress: () => void;
   /** Shows a spinner and disables the button. */
   busy?: boolean;
@@ -25,6 +27,7 @@ interface ActionButtonProps {
 
 export function ActionButton({
   title,
+  subtitle,
   onPress,
   busy = false,
   secondary = false,
@@ -34,14 +37,21 @@ export function ActionButton({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={title}
+      accessibilityLabel={subtitle ? `${title}, ${subtitle}` : title}
       accessibilityState={{ disabled: blocked, busy }}
       disabled={blocked}
       onPress={onPress}
       style={({ pressed }) => [styles.button, secondary && styles.secondary, (pressed || blocked) && styles.dimmed]}
     >
       {busy && <ActivityIndicator color={secondary ? colors.primary : '#FFFFFF'} />}
-      <Text style={[styles.buttonText, secondary && styles.secondaryText]}>{title}</Text>
+      {subtitle ? (
+        <View style={styles.buttonLines}>
+          <Text style={[styles.buttonText, secondary && styles.secondaryText]}>{title}</Text>
+          <Text style={[styles.buttonSubtitle, secondary && styles.buttonSubtitleSecondary]}>{subtitle}</Text>
+        </View>
+      ) : (
+        <Text style={[styles.buttonText, secondary && styles.secondaryText]}>{title}</Text>
+      )}
     </Pressable>
   );
 }
@@ -142,6 +152,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   buttonText: { color: '#FFFFFF', fontSize: 16, fontWeight: '600' },
+  buttonLines: { flexShrink: 1, gap: 2 },
+  buttonSubtitle: { color: '#FFFFFF', fontSize: 12 },
+  buttonSubtitleSecondary: { color: colors.muted },
   secondary: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.primary },
   secondaryText: { color: colors.primary },
   dimmed: { opacity: 0.6 },

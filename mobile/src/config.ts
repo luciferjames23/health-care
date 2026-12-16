@@ -9,7 +9,7 @@ const raw = (process.env.EXPO_PUBLIC_API_BASE_URL ?? '')
 export const API_BASE_URL = !raw || raw.endsWith(API_PREFIX) ? raw : raw + API_PREFIX;
 
 /** Shown in development only, to tell which version a phone has loaded. Change it with each test round. */
-export const DEV_BUILD = '9';
+export const DEV_BUILD = '10';
 
 /** For the sign-in screen in development: what is wrong with the URL, else only its host name. */
 export const API_URL_STATUS = describeUrl(raw);

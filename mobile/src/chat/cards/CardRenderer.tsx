@@ -264,9 +264,12 @@ function AppointmentActions({ card, disabled, choose }: CardProps<AppointmentAct
 function FileDetails({ card }: { card: FileCard }) {
   return (
     <View style={styles.card}>
-      {!!card.date && <Text style={styles.label}>{formatDate(card.date, true)}</Text>}
+      {/* The button of a PDF has the date already. */}
+      {!!card.date && card.media_type.startsWith('image/') && (
+        <Text style={styles.label}>{formatDate(card.date, true)}</Text>
+      )}
       {!!card.note && <Text style={styles.note}>{card.note}</Text>}
-      <FileButton file={{ type: card.media_type, url: card.url, name: card.name }} />
+      <FileButton file={{ type: card.media_type, url: card.url, name: card.name }} date={card.date} />
     </View>
   );
 }

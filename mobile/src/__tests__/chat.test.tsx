@@ -2,12 +2,13 @@ import { act, fireEvent, screen } from '@testing-library/react-native';
 import { AxiosError, type AxiosAdapter, type AxiosResponse } from 'axios';
 import { router } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
+import { Platform } from 'react-native';
 
 import { api } from '../api/client';
 import { deleteChatFiles } from '../chat/openFile';
 import { getChatLanguage, saveChatLanguage } from '../storage/chatLanguage';
 import { clearSelectedPatientId } from '../storage/selectedPatient';
-import { saveTokens } from '../storage/tokens';
+import { clearTokens, saveTokens } from '../storage/tokens';
 import chatCards from '../testUtils/chatCards.json';
 import { routes } from '../testUtils/routes';
 
@@ -24,6 +25,17 @@ jest.mock('expo-secure-store', () => {
 });
 
 const mockFiles = { written: [] as unknown[], previewed: [] as unknown[], deleted: 0, exists: false };
+const mockView = jest.fn();
+const mockShare = jest.fn();
+const mockCanShare = jest.fn();
+jest.mock('expo-intent-launcher', () => ({ startActivityAsync: async (...args: unknown[]) => mockView(...args) }));
+jest.mock('expo-sharing', () => ({
+  isAvailableAsync: async () => mockCanShare(),
+  shareAsync: async (...args: unknown[]) => mockShare(...args),
+}));
+jest.mock('expo-file-system/legacy', () => ({
+  getContentUriAsync: async (uri: string) => uri.replace('file:///', 'content://'),
+}));
 jest.mock('expo-file-system', () => ({
   Paths: { cache: 'cache' },
   Directory: class {
@@ -160,6 +172,9 @@ beforeEach(async () => {
   sent = [];
   histories = [];
   fileAnswers = [];
+  mockView.mockReset();
+  mockShare.mockReset();
+  mockCanShare.mockReset().mockReturnValue(true);
   Object.assign(mockFiles, { written: [], previewed: [], deleted: 0, exists: false });
   api.defaults.adapter = server;
   await clearSelectedPatientId();
@@ -337,33 +352,114 @@ test('switching patient shows only their history, also when an answer arrives la
   expect(screen.queryByText('Question of child')).toBeNull();
 });
 
-const FILE = { type: 'application/pdf', name: 'Summary.pdf', url: '/chat/files/link' };
+const NAME = 'Discharge_Summary_DS-0012.pdf';
+const PDF_BUTTON = `Discharge summary, ${NAME}`;
+const FILE = { type: 'application/pdf', name: NAME, url: '/chat/files/link' };
+const PDF_BYTES = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]).buffer;
+const NOT_DOWNLOADED = 'The file could not be downloaded, please try again';
+const download =
+  (content: ArrayBuffer, status = 200): Answer =>
+  async (config) =>
+    reply(config, status, content);
 
-test('a file is downloaded with the session and shown, and can be deleted', async () => {
+/** Opens the chat with the button of a PDF. */
+async function openWithPdf(os: typeof Platform.OS, ...downloads: Answer[]) {
+  jest.replaceProperty(Platform, 'OS', os);
   answers = [answer('Here', [], { attachments: [FILE] })];
-  fileAnswers = [
-    async (config) => {
+  fileAnswers = downloads;
+  await open();
+  await send('my file');
+}
+
+describe('PDF files', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  test('Android: downloaded with the session, opened by another app, and can be deleted', async () => {
+    await openWithPdf('android', async (config) => {
       expect(config.headers.get('Authorization')).toBe('Bearer test');
-      return reply(config, 200, new ArrayBuffer(3));
-    },
-  ];
-  await open();
-  await send('my file');
-  await tap('Open Summary.pdf');
-  expect(mockFiles.written).toEqual([['Summary.pdf', 3]]);
-  expect(mockFiles.previewed).toEqual([['Summary.pdf', { mimeType: 'application/pdf', title: 'Summary.pdf' }]]);
-  deleteChatFiles();
-  expect(mockFiles.exists).toBe(false);
-});
+      return reply(config, 200, PDF_BYTES);
+    });
+    await tap(PDF_BUTTON);
+    expect(mockFiles.written).toEqual([[NAME, 5]]);
+    expect(mockView.mock.calls).toEqual([
+      ['android.intent.action.VIEW', { data: `content://cache/${NAME}`, flags: 1, type: 'application/pdf' }],
+    ]);
+    expect(mockShare).not.toHaveBeenCalled();
+    deleteChatFiles();
+    expect(mockFiles.exists).toBe(false);
+  });
 
-test('an expired file link says so', async () => {
-  answers = [answer('Here', [], { attachments: [FILE] })];
-  fileAnswers = [fail(404, 'NOT_FOUND')];
-  await open();
-  await send('my file');
-  await tap('Open Summary.pdf');
-  expect(screen.getByText('This file link has expired. Please ask for the file again.')).toBeTruthy();
-  expect(mockFiles.previewed).toEqual([]);
+  test('iOS: shown in Quick Look', async () => {
+    await openWithPdf('ios', download(PDF_BYTES));
+    await tap(PDF_BUTTON);
+    expect(mockFiles.previewed).toEqual([[NAME, { mimeType: 'application/pdf', title: NAME }]]);
+    expect(mockView).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['a failed download', fail(500, 'INTERNAL'), NOT_DOWNLOADED],
+    ['a status other than 200', download(PDF_BYTES, 206), NOT_DOWNLOADED],
+    ['an empty file', download(new ArrayBuffer(0)), NOT_DOWNLOADED],
+    ['content that is not a PDF', download(new Uint8Array([0x3c, 0x68, 0x74, 0x6d, 0x6c]).buffer), NOT_DOWNLOADED],
+    ['an expired link', fail(404, 'NOT_FOUND'), 'This file link has expired. Please ask for the file again.'],
+    ['no connection', offline, 'No connection, try again'],
+  ])('%s is explained and nothing is saved or opened', async (_name, failure, message) => {
+    await openWithPdf('android', failure, download(PDF_BYTES));
+    await tap(PDF_BUTTON);
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(mockFiles.written).toEqual([]);
+    expect(mockView).not.toHaveBeenCalled();
+    expect(mockShare).not.toHaveBeenCalled();
+    await tap(PDF_BUTTON);
+    expect(mockView).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(message)).toBeNull();
+  });
+
+  test('without an app for PDFs the share sheet opens, or the app says what to install', async () => {
+    mockView.mockRejectedValue(new Error('no activity'));
+    await openWithPdf('android', download(PDF_BYTES), download(PDF_BYTES), download(PDF_BYTES));
+    const install = 'Install a PDF reader such as Google Drive or Adobe Acrobat Reader to open this file.';
+    await tap(PDF_BUTTON);
+    expect(mockShare.mock.calls).toEqual([
+      [`file:///cache/${NAME}`, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: NAME }],
+    ]);
+    expect(screen.queryByText(install)).toBeNull();
+    mockShare.mockRejectedValueOnce(new Error('failed'));
+    await tap(PDF_BUTTON);
+    expect(screen.getByText(install)).toBeTruthy();
+    mockCanShare.mockReturnValue(false);
+    await tap(PDF_BUTTON);
+    expect(screen.getByText(install)).toBeTruthy();
+    expect(mockShare).toHaveBeenCalledTimes(2);
+  });
+
+  test('a double tap downloads and opens the file once', async () => {
+    const slow = delayed(download(PDF_BYTES));
+    await openWithPdf('android', slow.waiting, download(PDF_BYTES));
+    const onPress = button(PDF_BUTTON);
+    // Both taps come before the button is drawn as disabled.
+    await act(async () => {
+      void fireEvent.press(onPress);
+      void fireEvent.press(onPress);
+    });
+    await settle();
+    expect(button(PDF_BUTTON)).toBeDisabled();
+    expect(button(PDF_BUTTON)).toBeBusy();
+    expect(fileAnswers).toHaveLength(1);
+    await slow.finish();
+    expect(mockView).toHaveBeenCalledTimes(1);
+    expect(button(PDF_BUTTON)).toBeEnabled();
+  });
+
+  test('a file that arrives after signing out is not kept', async () => {
+    const slow = delayed(download(PDF_BYTES));
+    await openWithPdf('android', slow.waiting);
+    await tap(PDF_BUTTON);
+    await clearTokens();
+    await slow.finish();
+    expect(mockFiles.written).toEqual([]);
+    expect(mockView).not.toHaveBeenCalled();
+  });
 });
 
 const FLOW = { flow_id: 5, version: 2 };
@@ -473,7 +569,7 @@ const CANNOT_SHOW = /cannot be shown|No appointments to show/;
 
 // The backend's tests check that this list has every type it can send.
 test.each(Object.entries(chatCards))('the app can draw a %s card, also from the history', async (type, card) => {
-  const known = { file: 'Open Summary.pdf', record_summary: 'Item A' }[type] ?? /Dr\. Test/;
+  const known = { file: /^Discharge summary/, record_summary: 'Item A' }[type] ?? /Dr\. Test/;
   historyAnswers = [async (c) => reply(c, 200, [{ id: 1, role: 'assistant', text: 'Old', cards: [{ type, ...card }] }])];
   answers = [cards({ type, ...card })];
   await open();
@@ -515,16 +611,18 @@ test('rescheduling in the chat can have a reason, and the appointment can be kep
 test('file and record cards are shown', async () => {
   answers = [
     cards(
-      { type: 'file', kind: 'discharge', name: 'Summary.pdf', media_type: 'application/pdf', url: '/chat/files/link' },
+      { type: 'file', kind: 'discharge', name: NAME, media_type: 'application/pdf', url: '/chat/files/link', date: '2026-10-13' },
       { type: 'record_summary', section: 'diagnoses', title: 'Diagnoses', items: [{ label: 'Item A', value: 'Primary' }] },
     ),
   ];
-  fileAnswers = [async (config) => reply(config, 200, new ArrayBuffer(3))];
+  fileAnswers = [download(PDF_BYTES)];
   await open();
   await send('a');
   expect(screen.getByText('Item A')).toBeTruthy();
-  await tap('Open Summary.pdf');
-  expect(mockFiles.written).toEqual([['Summary.pdf', 3]]);
+  expect(screen.getByText('Discharge summary, 13 Oct 2026')).toBeTruthy();
+  expect(screen.getByText(NAME)).toBeTruthy();
+  await tap(`Discharge summary, 13 Oct 2026, ${NAME}`);
+  expect(mockFiles.written).toEqual([[NAME, 5]]);
 });
 
 test('an X-ray is shown inside the app and deleted when it is closed', async () => {
