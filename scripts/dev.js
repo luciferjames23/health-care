@@ -68,11 +68,15 @@ function startServices() {
   for (const script of serviceScripts) {
     const service = spawn(
       commandShell,
-      ["/d", "/s", "/c", `call ${script}`],
+      // Absolute path: when NoDefaultCurrentDirectoryInExePath is set (VS Code / some shells
+      // set it), cmd.exe does not search the current directory, so a bare `call script.bat`
+      // fails with "not recognized" and the launcher stops both services.
+      ["/d", "/s", "/c", `"call "${path.join(rootDirectory, script)}""`],
       {
         cwd: rootDirectory,
         stdio: "inherit",
         windowsHide: true,
+        windowsVerbatimArguments: true,
       },
     );
 
