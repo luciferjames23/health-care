@@ -29,6 +29,14 @@ class SlotUnavailableError(AppointmentError):
 class InvalidStatusTransitionError(AppointmentError):
     pass
 
+def _notify_app(kind, appointment_id):
+    """Push notification to the patient's mobile app, after the change is committed. Never raises."""
+    try:
+        from mobile_api.services import push_notifications
+        push_notifications.appointment_changed(kind, appointment_id)
+    except Exception as e:
+        print(f"[PUSH_WARNING] Push notification not started: {type(e).__name__}")
+
 # --- Validation Helpers ---
 
 def validate_patient(cur, patient_id, strict=False):
@@ -360,6 +368,7 @@ def book_appointment(patient_id, doctor_id, department_id, date_str, time_str, p
         # Commit transaction
         conn.commit()
         print(f"[BOOKING_TRANSACTION] Successfully committed appointment ID {appt_id} (Booking ID: {booking_id}) to PostgreSQL database.")
+        _notify_app("APPOINTMENT_RESCHEDULED" if replaces_booking_id else "BOOKING_CONFIRMED", appt_id)
 
         # Ensure canonical outpatient bill and payment synchronization
         try:
@@ -623,8 +632,9 @@ def get_patient_appointments(patient_id, time_filter: str = "ALL"):
         cur.close()
         conn.close()
 
-def _cancel_row(cur, booking_id, reason, cancelled_by_user_id=None):
-    """Cancels in the caller's transaction, which commits or rolls back. Returns the patient's id."""
+def _cancel_row(cur, booking_id, reason, cancelled_by_user_id=None, cancelled_ids=None):
+    """Cancels in the caller's transaction, which commits or rolls back. Returns the patient's id.
+    cancelled_ids: a list that gets the appointment's id."""
     if not reason or not reason.strip():
         raise AppointmentError("A cancellation reason is mandatory.", "CANCELLATION_REASON_REQUIRED")
 
@@ -640,6 +650,8 @@ def _cancel_row(cur, booking_id, reason, cancelled_by_user_id=None):
         raise EntityNotFoundError(f"Appointment with booking ID {booking_id} not found.", "APPOINTMENT_NOT_FOUND")
         
     appt_id, patient_id, doctor_id, department_id, appt_date, appt_time, status = row
+    if cancelled_ids is not None:
+        cancelled_ids.append(appt_id)
     
     # Validate cancelled_by_user_id exists
     if cancelled_by_user_id:
@@ -702,10 +714,12 @@ def cancel_appointment(booking_id, reason, cancelled_by_user_id=None):
     cur = conn.cursor()
     
     try:
-        _cancel_row(cur, booking_id, reason, cancelled_by_user_id)
+        cancelled_ids = []
+        _cancel_row(cur, booking_id, reason, cancelled_by_user_id, cancelled_ids)
 
         # Commit transaction
         conn.commit()
+        _notify_app("APPOINTMENT_CANCELLED", cancelled_ids[0])
         
         return {
             "success": True,
@@ -864,6 +878,7 @@ def reschedule_appointment(booking_id, new_date_str, new_time_str, reason, resch
         
         # Commit transaction
         conn.commit()
+        _notify_app("APPOINTMENT_RESCHEDULED", appt_id)
         
         return {
             "success": True,

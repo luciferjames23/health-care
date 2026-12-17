@@ -3,7 +3,7 @@ import re
 from datetime import date
 from typing import Annotated, List, Literal, Optional, Union
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, StrictBool, model_validator
 
 
 class ErrorOut(BaseModel):
@@ -81,10 +81,22 @@ class AccountOut(BaseModel):
     phone_last4: str  # the full number never leaves the server
     language: LanguageCode
     can_edit_self: bool  # ALLOW_SELF_IDENTITY_EDIT
+    notifications_enabled: bool  # appointment push notifications; default true
 
 
 class AccountUpdateIn(BaseModel):
-    language: LanguageCode
+    """Only the settings that are sent are changed. At least one is needed."""
+    language: Optional[LanguageCode] = None
+    notifications_enabled: Optional[StrictBool] = None
+
+    @model_validator(mode="after")
+    def _something_and_no_nulls(self):
+        if not self.model_fields_set:
+            raise ValueError("send language or notifications_enabled")
+        for name in self.model_fields_set:
+            if getattr(self, name) is None:
+                raise ValueError(f"{name} cannot be null")
+        return self
 
 
 # ─── Patients (contract #6-9) ────────────────────────────────────────────────

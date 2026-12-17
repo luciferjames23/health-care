@@ -10,6 +10,7 @@ import { colors } from '../../components/ui';
 import { EmergencyButton } from '../../hospital/EmergencyButton';
 import { HospitalProvider } from '../../hospital/HospitalContext';
 import { isRtl } from '../../i18n/strings';
+import { NotificationOpener, PushSetup } from '../../notifications/PushSetup';
 import { PatientProvider } from '../../patients/PatientContext';
 
 function tabIcon(name: ComponentProps<typeof Ionicons>['name']) {
@@ -102,6 +103,8 @@ export default function TabsLayout() {
                 <Tabs.Screen name="help" options={{ href: null, headerShown: false, popToTopOnBlur: true }} />
                 <Tabs.Screen name="profile" options={{ href: null, headerShown: false, popToTopOnBlur: true }} />
               </Tabs>
+              <PushSetup />
+              <NotificationOpener />
             </Direction>
           </AppointmentChangesProvider>
         </HospitalProvider>

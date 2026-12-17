@@ -1,7 +1,7 @@
 import Constants from 'expo-constants';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
-import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Linking, Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { useAccount } from '../../../account/AccountContext';
 import type { Patient } from '../../../api/types';
@@ -9,6 +9,7 @@ import { useAuth } from '../../../auth/AuthContext';
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import { LanguagePicker } from '../../../components/LanguagePicker';
 import { ActionButton, colors, Detail, LoadState, Row } from '../../../components/ui';
+import { askPermission, permission, pushSupported, registerPush, unregisterPush } from '../../../notifications/push';
 import { ageText, GENDERS, MAX_DEPENDENTS, relationshipLabel, toGender } from '../../../patients/family';
 import { usePatients } from '../../../patients/PatientContext';
 import { LANGUAGE_NAMES } from '../../../storage/chatLanguage';
@@ -89,6 +90,7 @@ export default function ProfileScreen() {
       <View style={styles.gap} />
       <Row title={t('language')} subtitle={LANGUAGE_NAMES[language]} onPress={() => setDialog('language')} />
       {!languageSaved && !accountBusy && accountError && <Text style={styles.muted}>{t('languageNotSaved')}</Text>}
+      <NotificationsSwitch />
       <ActionButton title={t('signOut')} onPress={() => setDialog('signOut')} secondary />
       <Text style={styles.version}>
         {t('version', { version: Constants.expoConfig?.version ?? '-', build: buildNumber() })}
@@ -134,6 +136,68 @@ function MobileNumber() {
   );
 }
 
+/** On: the server setting is on and the phone allows notifications. */
+function NotificationsSwitch() {
+  const { t, notificationsEnabled, saveNotifications } = useAccount();
+  const [allowed, setAllowed] = useState<Awaited<ReturnType<typeof permission>> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    void permission().then(setAllowed);
+  }, []);
+
+  const supported = pushSupported();
+  const on = !!notificationsEnabled && (!supported || allowed === 'granted');
+  const change = async (next: boolean) => {
+    setBusy(true);
+    setFailed(false);
+    try {
+      if (next && supported && allowed !== 'granted') {
+        // The patient asks for it here, so the phone's question may be shown even after an earlier "Not now".
+        const granted = await askPermission();
+        setAllowed(await permission());
+        if (!granted) return;
+      }
+      await saveNotifications(next);
+      if (next) await registerPush();
+      else await unregisterPush();
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <View style={styles.switchRow}>
+      <View style={styles.switchText}>
+        <Text style={styles.switchTitle}>{t('notifications')}</Text>
+        {!supported && <Text style={styles.muted}>{t('notificationsUnavailable')}</Text>}
+        {supported && allowed === 'denied' && (
+          <>
+            <Text style={styles.muted}>{t('notificationsBlocked')}</Text>
+            <Text accessibilityRole="link" style={styles.link} onPress={() => void Linking.openSettings()}>
+              {t('openSettings')}
+            </Text>
+          </>
+        )}
+        {failed && <Text style={styles.error}>{t('notificationsNotSaved')}</Text>}
+      </View>
+      {busy || notificationsEnabled === null ? (
+        <ActivityIndicator accessibilityLabel="Loading" />
+      ) : (
+        <Switch
+          accessibilityLabel={t('notifications')}
+          value={on}
+          disabled={supported && allowed === 'denied' && !on}
+          onValueChange={(next) => void change(next)}
+        />
+      )}
+    </View>
+  );
+}
+
 function SignOutDialog({ onClose }: { onClose: () => void }) {
   const { t } = useAccount();
   const { signOut } = useAuth();
@@ -165,4 +229,8 @@ const styles = StyleSheet.create({
   spinner: { alignSelf: 'flex-start' },
   gap: { height: 12 },
   version: { marginTop: 12, color: colors.muted, textAlign: 'center' },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 8, backgroundColor: colors.card },
+  switchText: { flex: 1, gap: 4 },
+  switchTitle: { color: colors.text, fontSize: 16, fontWeight: '600' },
+  link: { color: colors.primary, fontWeight: '600' },
 });

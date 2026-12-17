@@ -24,6 +24,10 @@ interface AccountState {
   phoneLast4: string | null;
   /** Null until it is known. */
   canEditSelf: boolean | null;
+  /** Appointment push notifications, on the server. Null until it is known. */
+  notificationsEnabled: boolean | null;
+  /** Saves the setting on the server. Rejects when it could not be saved. */
+  saveNotifications: (enabled: boolean) => Promise<void>;
   busy: boolean;
   error: AppError | null;
   /** Never rejects: failures end up in `error`. */
@@ -42,6 +46,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const [languageSaved, setLanguageSaved] = useState(true);
   const [phoneLast4, setPhoneLast4] = useState<string | null>(null);
   const [canEditSelf, setCanEditSelf] = useState<boolean | null>(null);
+  const [notificationsEnabled, setNotificationsEnabled] = useState<boolean | null>(null);
 
   const open = useRef(true); // false after signing out
   const stored = useRef<Promise<void> | null>(null);
@@ -70,6 +75,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
           if (!open.current) return;
           setPhoneLast4(data.phone_last4);
           setCanEditSelf(!!data.can_edit_self);
+          setNotificationsEnabled(data.notifications_enabled !== false);
           if (unsent.current !== sent) continue; // another language was chosen meanwhile: send that one too
           if (!isLanguage(data.language)) return;
           unsent.current = null;
@@ -111,11 +117,22 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     [reload],
   );
 
+  const saveNotifications = useCallback(async (enabled: boolean) => {
+    const { data } = await api.put<Account>('/account', { notifications_enabled: enabled });
+    if (open.current) setNotificationsEnabled(data.notifications_enabled !== false);
+  }, []);
+
   const t = useCallback<Translate>((key, values) => translate(language, key, values), [language]);
 
   const value = useMemo(
-    () => ({ language, setLanguage, languageSaved, t, phoneLast4, canEditSelf, busy, error, reload }),
-    [language, setLanguage, languageSaved, t, phoneLast4, canEditSelf, busy, error, reload],
+    () => ({
+      language, setLanguage, languageSaved, t, phoneLast4, canEditSelf, notificationsEnabled, saveNotifications, busy,
+      error, reload,
+    }),
+    [
+      language, setLanguage, languageSaved, t, phoneLast4, canEditSelf, notificationsEnabled, saveNotifications, busy,
+      error, reload,
+    ],
   );
   return <AccountContext.Provider value={value}>{children}</AccountContext.Provider>;
 }

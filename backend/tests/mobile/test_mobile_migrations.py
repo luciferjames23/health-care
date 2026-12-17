@@ -1,4 +1,4 @@
-"""Static checks for the mobile migrations 050-061 (no database needed).
+"""Static checks for the mobile migrations 050-062 (no database needed).
 
 The SQL itself was verified against a throwaway PostgreSQL 17 instance: tables with
 migration-style CHECKs get widened under the same name, tables without CHECKs are left
@@ -26,6 +26,7 @@ FILES = {
     "059": "059_mobile_chat_cards.sql",
     "060": "060_mobile_patient_changes.sql",
     "061": "061_mobile_callback_requests.sql",
+    "062": "062_mobile_push_notifications.sql",
 }
 
 
@@ -46,10 +47,10 @@ def columns(sql, table):
 
 def test_files_exist_and_sort_after_existing_migrations():
     sql_files = sorted(f for f in os.listdir(MIGRATIONS_DIR) if f.endswith(".sql"))
-    assert sql_files[-12:] == list(FILES.values())
+    assert sql_files[-13:] == list(FILES.values())
 
 
-@pytest.mark.parametrize("key", ["050", "051", "052", "054", "055", "056", "057", "059", "060", "061"])
+@pytest.mark.parametrize("key", ["050", "051", "052", "054", "055", "056", "057", "059", "060", "061", "062"])
 def test_table_migrations_are_idempotent(key):
     sql = sql_only(read(key))
     creates = re.findall(r"CREATE\s+(?:UNIQUE\s+)?(TABLE|INDEX)\s+(IF NOT EXISTS)?", sql, re.I)
@@ -122,3 +123,13 @@ def test_053_only_widens_existing_constraints():
     assert sql.count("ADD CONSTRAINT") == 1
     # missing tables/columns are skipped, not errors
     assert "to_regclass('public.' || spec.tbl)" in sql
+
+
+def test_062_push_notifications_shape():
+    sql = sql_only(read("062"))
+    log = columns(sql, "notification_log")
+    assert list(log) == ["id", "booking_id", "kind", "sent_at", "CONSTRAINT"]
+    assert log["CONSTRAINT"] == "CONSTRAINT uq_notification_log_booking_kind UNIQUE (booking_id, kind)"
+    settings = columns(sql, "mobile_account_settings")
+    assert settings["notifications_enabled"] == "notifications_enabled BOOLEAN NOT NULL DEFAULT TRUE"
+    assert list(columns(sql, "mobile_push_tickets")) == ["ticket_id", "token", "created_at"]

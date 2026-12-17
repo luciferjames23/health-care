@@ -668,3 +668,130 @@ def device_revoke(cur, phone: str, token: str, now) -> bool:
         (now, token, phone),
     )
     return cur.rowcount > 0
+
+
+def device_delete(cur, token: str) -> None:
+    """The push service says the app is gone from that phone: the token will never work again."""
+    cur.execute("DELETE FROM mobile_device_tokens WHERE token = %s", (token,))
+
+
+# ─── mobile_account_settings ─────────────────────────────────────────────────
+
+def account_settings_get(cur, phone: str) -> Optional[Dict[str, Any]]:
+    """None when the account never changed a setting: the defaults apply."""
+    cur.execute("SELECT notifications_enabled FROM mobile_account_settings WHERE phone = %s", (phone,))
+    return _row(cur, cur.fetchone())
+
+
+def account_settings_set_notifications(cur, phone: str, enabled: bool, now) -> None:
+    cur.execute(
+        """
+        INSERT INTO mobile_account_settings (phone, notifications_enabled, updated_at) VALUES (%s, %s, %s)
+        ON CONFLICT (phone) DO UPDATE SET
+            notifications_enabled = EXCLUDED.notifications_enabled, updated_at = EXCLUDED.updated_at
+        """,
+        (phone, enabled, now),
+    )
+
+
+# ─── push notifications ──────────────────────────────────────────────────────
+
+_PUSH_APPOINTMENT_SELECT = """
+    SELECT a.booking_id, a.patient_id, a.appointment_date AS date, a.appointment_time AS time, a.status,
+           a.created_at, d.last_name AS doctor_last_name, d.display_name AS doctor_display_name
+    FROM appointments a
+    LEFT JOIN doctors d ON d.id = a.doctor_id
+"""
+
+
+def push_appointment(cur, appointment_id: int) -> Optional[Dict[str, Any]]:
+    """Only what a notification may show: no patient name and no reason for the visit."""
+    cur.execute(f"{_PUSH_APPOINTMENT_SELECT} WHERE a.id = %s AND a.booking_id IS NOT NULL", (appointment_id,))
+    return _row(cur, cur.fetchone())
+
+
+def push_reminder_candidates(cur, after, until) -> List[Dict[str, Any]]:
+    """CONFIRMED appointments from `after` (exclusive) to `until` (inclusive). Both are naive
+    hospital-local times, like the stored date and time."""
+    cur.execute(
+        f"""{_PUSH_APPOINTMENT_SELECT}
+        WHERE UPPER(COALESCE(a.status, '')) = 'CONFIRMED' AND a.booking_id IS NOT NULL
+          AND a.appointment_time IS NOT NULL
+          AND (a.appointment_date::date + a.appointment_time) > %s
+          AND (a.appointment_date::date + a.appointment_time) <= %s
+        ORDER BY a.appointment_date, a.appointment_time, a.id""",
+        (after, until),
+    )
+    return _all(cur)
+
+
+def push_targets(cur, patient_id: int) -> List[Dict[str, Any]]:
+    """Active push tokens of accounts whose number is the patient's, or a guardian's (3 levels up),
+    and that did not switch notifications off. The caller still checks each account's access."""
+    cur.execute(
+        """
+        WITH RECURSIVE owners AS (
+            SELECT id, guardian_patient_id, phone, whatsapp_number, guardian_phone, 0 AS depth
+            FROM patients WHERE id = %s
+            UNION ALL
+            SELECT p.id, p.guardian_patient_id, p.phone, p.whatsapp_number, p.guardian_phone, o.depth + 1
+            FROM patients p JOIN owners o ON p.id = o.guardian_patient_id
+            WHERE o.depth < 3
+        ),
+        numbers AS (
+            SELECT DISTINCT RIGHT(REGEXP_REPLACE(v.n, '[^0-9]', '', 'g'), 10) AS last10
+            FROM owners, LATERAL (VALUES (phone), (whatsapp_number), (guardian_phone)) AS v(n)
+            WHERE LENGTH(REGEXP_REPLACE(COALESCE(v.n, ''), '[^0-9]', '', 'g')) >= 10
+        )
+        SELECT t.phone, t.token
+        FROM mobile_device_tokens t
+        LEFT JOIN mobile_account_settings s ON s.phone = t.phone
+        WHERE t.revoked_at IS NULL AND COALESCE(s.notifications_enabled, TRUE)
+          AND RIGHT(REGEXP_REPLACE(t.phone, '[^0-9]', '', 'g'), 10) IN (SELECT last10 FROM numbers)
+        ORDER BY t.id
+        """,
+        (patient_id,),
+    )
+    return _all(cur)
+
+
+def notification_claim(cur, booking_id: str, kind: str, now) -> bool:
+    """True for the one caller that may send this notification. Commit before sending."""
+    cur.execute(
+        "INSERT INTO notification_log (booking_id, kind, sent_at) VALUES (%s, %s, %s) "
+        "ON CONFLICT (booking_id, kind) DO NOTHING RETURNING id",
+        (booking_id, kind, now),
+    )
+    return cur.fetchone() is not None
+
+
+def notification_forget(cur, booking_id: str, kinds: List[str]) -> None:
+    """After a reschedule: the reminders are due again, for the new time."""
+    cur.execute("DELETE FROM notification_log WHERE booking_id = %s AND kind = ANY(%s)", (booking_id, list(kinds)))
+
+
+def push_tickets_add(cur, tickets: List[tuple], now) -> None:
+    """tickets: (ticket id, token)."""
+    for ticket_id, token in tickets:
+        cur.execute(
+            "INSERT INTO mobile_push_tickets (ticket_id, token, created_at) VALUES (%s, %s, %s) "
+            "ON CONFLICT (ticket_id) DO NOTHING",
+            (ticket_id, token, now),
+        )
+
+
+def push_tickets_due(cur, sent_before, limit: int) -> List[Dict[str, Any]]:
+    cur.execute(
+        "SELECT ticket_id, token FROM mobile_push_tickets WHERE created_at <= %s ORDER BY created_at LIMIT %s",
+        (sent_before, limit),
+    )
+    return _all(cur)
+
+
+def push_tickets_delete(cur, ticket_ids: List[str]) -> None:
+    cur.execute("DELETE FROM mobile_push_tickets WHERE ticket_id = ANY(%s)", (list(ticket_ids),))
+
+
+def push_tickets_expire(cur, sent_before) -> None:
+    """Expo keeps receipts for 24 hours: older tickets can no longer be checked."""
+    cur.execute("DELETE FROM mobile_push_tickets WHERE created_at < %s", (sent_before,))

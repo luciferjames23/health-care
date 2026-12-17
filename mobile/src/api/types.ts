@@ -48,6 +48,8 @@ export interface Account {
   language: ChatLanguage;
   /** The hospital can switch off changing your own name, date of birth and gender. */
   can_edit_self: boolean;
+  /** Appointment push notifications. Missing from older servers: then on. */
+  notifications_enabled?: boolean;
 }
 
 // Patients

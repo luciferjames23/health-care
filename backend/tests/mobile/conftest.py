@@ -81,3 +81,20 @@ def client(fake_db, clock, whatsapp, mobile_env):
     app = FastAPI()
     app.include_router(router)
     return TestClient(app, raise_server_exceptions=False)
+
+
+@pytest.fixture(autouse=True)
+def push_events(monkeypatch):
+    """Tests never reach the Expo push service. Appointment changes are recorded as (kind, appointment id)
+    instead of being sent in a background thread."""
+    import requests
+    from mobile_api.services import push_notifications
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("a test tried to call the real push service")
+
+    monkeypatch.setattr(requests, "post", refuse)
+    recorded = []
+    monkeypatch.setattr(push_notifications, "appointment_changed", lambda kind, appointment_id:
+                        recorded.append((kind, appointment_id)))
+    return recorded

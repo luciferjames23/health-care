@@ -16,4 +16,4 @@ def get_account(phone: str = Depends(get_current_account)):
 
 @router.put("/account", response_model=AccountOut)
 def update_account(body: AccountUpdateIn, phone: str = Depends(get_current_account)):
-    return account_service.set_language(phone, body.language)
+    return account_service.update_account(phone, body.language, body.notifications_enabled)

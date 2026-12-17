@@ -32,7 +32,8 @@ class Clock:
 
 
 class FakeDB:
-    _TABLES = ("patients", "patient_changes", "callbacks", "escalations", "otps", "refresh_tokens", "appointments", "notifications", "audit", "_ids")
+    _TABLES = ("patients", "patient_changes", "callbacks", "escalations", "otps", "refresh_tokens", "appointments", "notifications", "audit", "_ids",
+               "devices", "account_settings", "notification_log", "push_tickets")
 
     def __init__(self):
         self.patients = []
@@ -47,6 +48,9 @@ class FakeDB:
         self.appointments = []
         self.idempotency = {}
         self.devices = {}
+        self.account_settings = {}  # phone -> {"notifications_enabled": bool}
+        self.notification_log = {}  # (booking id, kind) -> sent at
+        self.push_tickets = {}  # ticket id -> {"token", "created_at"}
         self.conversations = []
         self.messages = []
         self.cards = {}
@@ -309,6 +313,72 @@ class FakeDB:
         row["revoked_at"] = row["revoked_at"] or now
         return True
 
+    def device_delete(self, cur, token):
+        self.devices.pop(token, None)
+
+    # ── account settings ──
+    def account_settings_get(self, cur, phone):
+        row = self.account_settings.get(phone)
+        return dict(row) if row else None
+
+    def account_settings_set_notifications(self, cur, phone, enabled, now):
+        self.account_settings[phone] = {"notifications_enabled": enabled, "updated_at": now}
+
+    # ── push notifications ──
+    def _push_row(self, a):
+        doctor = next((d for d in self.doctors if d["id"] == a["doctor_id"]), {})
+        return {"booking_id": a["booking_id"], "patient_id": a["patient_id"], "date": a["date"], "time": a["time"],
+                "status": a["status"], "created_at": a.get("created_at"),
+                "doctor_last_name": doctor.get("last_name"), "doctor_display_name": doctor.get("name")}
+
+    def push_appointment(self, cur, appointment_id):
+        return next((self._push_row(a) for a in self.appointments if a["id"] == appointment_id), None)
+
+    def push_reminder_candidates(self, cur, after, until):
+        rows = [a for a in self.appointments
+                if (a["status"] or "").upper() == "CONFIRMED" and a["time"] is not None
+                and after < datetime.combine(a["date"], a["time"]) <= until]
+        rows.sort(key=lambda a: (a["date"], a["time"], a["id"]))
+        return [self._push_row(a) for a in rows]
+
+    def push_targets(self, cur, patient_id):
+        by_id = {p["id"]: p for p in self.patients}
+        numbers, current, depth = set(), by_id.get(patient_id), 0
+        while current is not None and depth <= 3:
+            for key in ("phone", "whatsapp_number", "guardian_phone"):
+                digits = re.sub(r"\D", "", current.get(key) or "")
+                if len(digits) >= 10:
+                    numbers.add(digits[-10:])
+            current, depth = by_id.get(current.get("guardian_patient_id")), depth + 1
+        return [{"phone": row["phone"], "token": token} for token, row in self.devices.items()
+                if row["revoked_at"] is None and last10(row["phone"]) in numbers
+                and self.account_settings.get(row["phone"], {}).get("notifications_enabled", True)]
+
+    def notification_claim(self, cur, booking_id, kind, now):
+        if (booking_id, kind) in self.notification_log:
+            return False
+        self.notification_log[(booking_id, kind)] = now
+        return True
+
+    def notification_forget(self, cur, booking_id, kinds):
+        for kind in kinds:
+            self.notification_log.pop((booking_id, kind), None)
+
+    def push_tickets_add(self, cur, tickets, now):
+        for ticket_id, token in tickets:
+            self.push_tickets.setdefault(ticket_id, {"token": token, "created_at": now})
+
+    def push_tickets_due(self, cur, sent_before, limit):
+        rows = sorted(self.push_tickets.items(), key=lambda item: item[1]["created_at"])
+        return [{"ticket_id": k, "token": v["token"]} for k, v in rows if v["created_at"] <= sent_before][:limit]
+
+    def push_tickets_delete(self, cur, ticket_ids):
+        for ticket_id in ticket_ids:
+            self.push_tickets.pop(ticket_id, None)
+
+    def push_tickets_expire(self, cur, sent_before):
+        self.push_tickets = {k: v for k, v in self.push_tickets.items() if v["created_at"] >= sent_before}
+
     # ── chat ──
     def chat_active(self, cur, code_prefix):
         rows = [c for c in self.conversations
@@ -570,6 +640,9 @@ REPO_FUNCTIONS = [
     "chat_active", "chat_close", "chat_create", "chat_last_message_id", "chat_messages_after", "chat_hide",
     "departments_bookable", "symptom_terms", "flow_get", "flow_save",
     "chat_add", "chat_history", "chat_save_cards", "chat_cards", "appointment_owners", "appointment_booking_ids", "device_upsert", "device_revoke",
+    "device_delete", "account_settings_get", "account_settings_set_notifications", "push_appointment",
+    "push_reminder_candidates", "push_targets", "notification_claim", "notification_forget", "push_tickets_add",
+    "push_tickets_due", "push_tickets_delete", "push_tickets_expire",
 ]
 
 

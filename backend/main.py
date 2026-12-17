@@ -329,6 +329,13 @@ def on_startup():
         logging.getLogger("uvicorn").warning("Queue scheduler on startup: %s", e)
 
     try:
+        from services.push_reminder_scheduler import start_push_reminder_scheduler
+        start_push_reminder_scheduler(app)
+    except Exception as e:
+        import logging
+        logging.getLogger("uvicorn").warning("Push reminder scheduler on startup: %s", type(e).__name__)
+
+    try:
         from db.init_clinical_tables import init_clinical_tables
         init_clinical_tables()
     except Exception as e:

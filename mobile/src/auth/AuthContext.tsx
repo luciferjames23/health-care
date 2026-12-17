@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { api, setSessionExpiredHandler } from '../api/client';
 import type { OtpVerifyResult, Patient } from '../api/types';
 import { deleteChatFiles } from '../chat/openFile';
+import { unregisterPush } from '../notifications/push';
 import { clearLanguage } from '../storage/chatLanguage';
 import { clearSelectedPatientId } from '../storage/selectedPatient';
 import { clearTokens, getTokens, saveTokens } from '../storage/tokens';
@@ -63,6 +64,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (refresh_token) await api.post('/auth/logout', { refresh_token }, { timeout: 5000 });
       return refresh_token;
     };
+    // While still signed in: this phone stops getting the account's notifications.
+    await unregisterPush();
     try {
       // Best effort: signing out must also work offline.
       const revoked = await revoke();

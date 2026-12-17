@@ -44,3 +44,7 @@ yarn-error.*
 .env
 .env.*
 !.env.example
+
+# Firebase config for push: an EAS file variable, never in git
+google-services.json
+GoogleService-Info.plist
