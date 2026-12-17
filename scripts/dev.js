@@ -2,18 +2,53 @@ const { spawn, spawnSync } = require("node:child_process");
 const net = require("node:net");
 const path = require("node:path");
 
+const fs = require("node:fs");
+
 const rootDirectory = path.resolve(__dirname, "..");
+const backendDirectory = path.join(rootDirectory, "backend");
+const frontendDirectory = path.join(rootDirectory, "frontend");
 const commandShell = process.env.ComSpec || "cmd.exe";
 const isWindows = process.platform === "win32";
-const serviceScripts = ["start_backend.bat", "start_frontend.bat"];
+
+// The backend's virtual environment interpreter (backend/venv or backend/.venv).
+function findBackendPython() {
+  const relative = isWindows ? path.join("Scripts", "python.exe") : path.join("bin", "python");
+  for (const venv of ["venv", ".venv"]) {
+    const candidate = path.join(backendDirectory, venv, relative);
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+// How each service is started. npm is a .cmd shim on Windows, so it runs through cmd.exe.
+function serviceDefinitions(python) {
+  return [
+    {
+      name: "backend",
+      cwd: backendDirectory,
+      command: python,
+      args: ["-m", "uvicorn", "main:app", "--reload", "--host", "0.0.0.0", "--port", "8000"],
+      verbatim: false,
+    },
+    {
+      name: "frontend",
+      cwd: frontendDirectory,
+      command: isWindows ? commandShell : "npm",
+      args: isWindows ? ["/d", "/s", "/c", "\"npm run dev\""] : ["run", "dev"],
+      verbatim: isWindows,
+    },
+  ];
+}
 // Ports the services bind; both must be free before starting. `owner` recognises this
 // project's own dev server, so a leftover from an earlier session can be stopped safely.
 const servicePorts = [
   { port: 8000, name: "backend (uvicorn)", owner: /uvicorn\s+main:app\b/i },
   { port: 5173, name: "frontend (vite)", owner: /\bvite\b/i },
 ];
-// The cmd.exe wrappers this script starts; part of a leftover tree when still alive.
-const wrapperPattern = /start_(backend|frontend)\.bat/i;
+// The npm / cmd.exe wrappers this script starts; part of a leftover tree when still alive.
+const wrapperPattern = /\bnpm(-cli\.js)?"?\s+run\s+dev\b/i;
 const services = new Set();
 let stopping = false;
 let exitCode = 0;
@@ -64,26 +99,19 @@ function isPortInUse(port) {
   });
 }
 
-function startServices() {
-  for (const script of serviceScripts) {
-    const service = spawn(
-      commandShell,
-      // Absolute path: when NoDefaultCurrentDirectoryInExePath is set (VS Code / some shells
-      // set it), cmd.exe does not search the current directory, so a bare `call script.bat`
-      // fails with "not recognized" and the launcher stops both services.
-      ["/d", "/s", "/c", `"call "${path.join(rootDirectory, script)}""`],
-      {
-        cwd: rootDirectory,
-        stdio: "inherit",
-        windowsHide: true,
-        windowsVerbatimArguments: true,
-      },
-    );
+function startServices(definitions) {
+  for (const definition of definitions) {
+    const service = spawn(definition.command, definition.args, {
+      cwd: definition.cwd,
+      stdio: "inherit",
+      windowsHide: true,
+      windowsVerbatimArguments: definition.verbatim,
+    });
 
     services.add(service);
 
     service.on("error", (error) => {
-      console.error(`Failed to start ${script}: ${error.message}`);
+      console.error(`Failed to start ${definition.name}: ${error.message}`);
       stop(1);
     });
 
@@ -92,7 +120,7 @@ function startServices() {
 
       if (!stopping) {
         console.error(
-          `${script} exited${signal ? ` due to ${signal}` : ` with code ${code}`}.`,
+          `${definition.name} exited${signal ? ` due to ${signal}` : ` with code ${code}`}.`,
         );
         stop(code || 1);
       } else if (services.size === 0) {
@@ -173,6 +201,16 @@ async function freePort({ port, name, owner }) {
 
 async function main() {
   const problems = [];
+  const python = findBackendPython();
+  if (!python) {
+    problems.push(
+      "  - no Python virtual environment in backend/venv or backend/.venv " +
+        "(create one: cd backend && python -m venv venv && venv\\Scripts\\pip install -r requirements.txt)",
+    );
+  }
+  if (!fs.existsSync(path.join(frontendDirectory, "node_modules"))) {
+    problems.push("  - frontend dependencies are not installed (run: cd frontend && npm install)");
+  }
   for (const servicePort of servicePorts) {
     const problem = await freePort(servicePort);
     if (problem) {
@@ -183,13 +221,13 @@ async function main() {
     console.error(
       "Cannot start:\n" +
         `${problems.join("\n")}\n` +
-        "Close that program (or run stop.bat), then run `npm run dev` again.",
+        "Fix the above, then run `npm run dev` again.",
     );
     process.exitCode = 1;
     return;
   }
 
-  startServices();
+  startServices(serviceDefinitions(python));
 }
 
 process.on("SIGINT", () => stop(130));
