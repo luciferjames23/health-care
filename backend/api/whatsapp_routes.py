@@ -450,10 +450,12 @@ def process_and_send_reply(session_code: str, sender_num: str, message_id: str, 
 
         t_send_start = time.monotonic()
         print(f"[TRACE_WH] [DISPATCHING_RESPONSE] wamid={message_id} | intent={agent_res.get('intent')} | type={agent_res.get('interactive_type')}")
+        # Payment link (Razorpay): CTA URL button, text fallback, optional follow-up buttons.
+        payment_res = _send_payment_link(sender_num, agent_res) if agent_res.get("payment_link") else None
         # New-patient registration: native WhatsApp form when enabled; otherwise (or if it
         # cannot be sent) the chat registration prompt below, whose state is already set.
         flow_sent = None
-        flow_opts = agent_res.get("registration_flow")
+        flow_opts = agent_res.get("registration_flow") if payment_res is None else None
         if flow_opts:
             opts = flow_opts if isinstance(flow_opts, dict) else {}
             reply_lang = agent_res.get("language", "ENGLISH")
@@ -465,7 +467,9 @@ def process_and_send_reply(session_code: str, sender_num: str, message_id: str, 
                 # Visible WARNING + conversational registration; its prompt replaces the form text.
                 reason = f"form send failed ({flow_sent.get('reason')}: {flow_sent.get('error') or 'n/a'})"
                 agent_res = registration_flow_service.fallback_to_chat_registration(session_code, reply_lang, reason)
-        if flow_sent and flow_sent.get("success"):
+        if payment_res is not None:
+            send_res = payment_res
+        elif flow_sent and flow_sent.get("success"):
             send_res = flow_sent
         elif agent_res.get("interactive_type") == "flow":
             send_res = whatsapp_client.send_registration_flow_message(
@@ -716,10 +720,54 @@ def process_voice_reply(session_id: str, from_number: str, msg_id: str, audio_da
         print(f"[VOICE_PERF] wamid={msg_id} outcome={outcome} {stages} total={total_ms}ms")
 
 
+def _send_payment_link(sender_num: str, agent_res: dict) -> Optional[dict]:
+    """
+    Delivers an agent reply that carries a payment link:
+
+        agent_res["payment_link"] = {
+            "url": "https://rzp.io/...",          # required, https only
+            "display_text": "Pay ₹800",           # CTA button label (cut to 20 chars)
+            "body": "...",                        # optional, defaults to agent_res["response"]
+            "follow_up": {"text": "...", "buttons": [...]},   # optional second message
+        }
+
+    Sends a CTA URL message; if that fails, a plain text message with the URL in it. Then
+    the follow-up message, if any. Returns the result of the link message, or None when
+    payment_link is unusable (the caller then delivers the reply the usual way).
+    """
+    link = agent_res.get("payment_link")
+    if not isinstance(link, dict):
+        return None
+    url = link.get("url")
+    if not (isinstance(url, str) and url.startswith("https://")):
+        print("[PAYMENT_LINK] payment_link without a valid https url; sending the reply without it")
+        return None
+
+    body = link.get("body") or agent_res.get("response") or ""
+    display_text = link.get("display_text") or "Pay now"
+    send_res = whatsapp_client.send_cta_url_message(sender_num, body, display_text, url)
+    if not send_res.get("success"):
+        print(f"[PAYMENT_LINK] CTA message failed ({send_res.get('error')}); sending the link as text")
+        text = f"{body}\n\n{display_text}: {url}" if body else f"{display_text}: {url}"
+        send_res = whatsapp_client.send_text_message(sender_num, text)
+
+    follow_up = link.get("follow_up")
+    if isinstance(follow_up, dict) and follow_up.get("text"):
+        if follow_up.get("buttons"):
+            whatsapp_client.send_button_message(sender_num, follow_up["text"], follow_up["buttons"])
+        else:
+            whatsapp_client.send_text_message(sender_num, follow_up["text"])
+    return send_res
+
+
 def _send_agent_response(sender_num: str, agent_res: dict) -> dict:
     """Delivers an agent reply (text or interactive buttons/list) like process_and_send_reply does."""
     if not agent_res or not agent_res.get("response"):
         return {}
+    if agent_res.get("payment_link"):
+        payment_res = _send_payment_link(sender_num, agent_res)
+        if payment_res is not None:
+            return payment_res
     if agent_res.get("interactive_buttons"):
         agent_res = response_validator.normalize_interactive_type(agent_res)
         list_title, sec_title = resolve_context_aware_interactive_titles(agent_res)

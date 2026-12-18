@@ -746,6 +746,53 @@ def send_flow_message(
         return {"success": False, "error": str(e)}
 
 
+CTA_DISPLAY_TEXT_MAX = 20  # Meta limit for the CTA URL button label
+
+
+def send_cta_url_message(to_number: str, body: str, display_text: str, url: str) -> dict:
+    """
+    Sends an interactive CTA URL message: body text plus one button that opens `url`
+    (e.g. a payment link). Like send_flow_message, it never substitutes another message
+    on failure: it returns {"success": False, "error": ...} so the caller decides the fallback.
+    """
+    to_number = clean_whatsapp_number(to_number)
+    if not (isinstance(url, str) and url.startswith("https://")):
+        return {"success": False, "error": "CTA URL must be an https:// link"}
+    label = (str(display_text or "").strip() or "Open")[:CTA_DISPLAY_TEXT_MAX]
+    payload = {
+        "messaging_product": "whatsapp",
+        "recipient_type": "individual",
+        "to": to_number,
+        "type": "interactive",
+        "interactive": {
+            "type": "cta_url",
+            "body": {"text": str(body or "")[:1024]},
+            "action": {
+                "name": "cta_url",
+                "parameters": {"display_text": label, "url": url},
+            },
+        },
+    }
+
+    if is_mock_mode():
+        log_outbound_simulation("cta_url", to_number, payload)
+        return {"success": True, "message_id": f"wam.mock_cta_{uuid.uuid4().hex[:12]}", "simulated": True}
+
+    api_url = f"{get_api_url()}/{get_phone_number_id()}/messages"
+    headers = {"Authorization": f"Bearer {get_access_token()}", "Content-Type": "application/json"}
+    try:
+        res = get_http_session().post(api_url, json=payload, headers=headers, timeout=10)
+        if not res.ok:
+            parse_and_log_meta_error(res)
+            return {"success": False, "error": get_meta_error_message(res), "status_code": res.status_code}
+        resp_data = res.json()
+        msg_id = (resp_data.get("messages") or [{}])[0].get("id")
+        return {"success": True, "status": "ACCEPTED", "message_id": msg_id, "response": resp_data}
+    except Exception as e:
+        print(f"[WhatsApp] send_cta_url_message error: {type(e).__name__}")
+        return {"success": False, "error": str(e)}
+
+
 def send_audio_message(to_number: str, audio_data_uri_or_path: str) -> dict:
     """
     Send audio/voice message.
