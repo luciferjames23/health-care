@@ -3143,6 +3143,19 @@ RAZORPAY_STATUS_BUTTON = {"id": "btn_pay_status", "title": "Check status"}
 RAZORPAY_CANCEL_BUTTON = {"id": "btn_pay_cancel", "title": "Cancel"}
 
 
+RAZORPAY_DESK_ONLY_TEXT = "Online payment for this is coming soon. Please pay at the hospital desk."
+
+
+def payment_prompt_wording(link_available: bool) -> tuple:
+    """(title, closing note) of the prompt shown after a payment method is picked.
+    link_available: False for bills and reschedule balances, which have no payment link yet."""
+    if not payment_gateway_service.is_razorpay_enabled():
+        return "Mock Payment", "This is a demo payment for the Hospital Patient Desk.\nNo real payment will be processed."
+    if link_available:
+        return "Payment", "Tap Pay to continue. You'll get a secure payment link next."
+    return "Payment", RAZORPAY_DESK_ONLY_TEXT
+
+
 def _razorpay_reply(conversation_code: str, state: dict, current_lang: str, resp: str, buttons: list, intent: str = "BOOK_APPOINTMENT") -> dict:
     """Saves the state, logs the reply and returns it in the usual shape."""
     state["interactive_buttons"] = buttons
@@ -3339,7 +3352,7 @@ def handle_razorpay_pay(conversation_code: str, state: dict, current_lang: str, 
     if is_bill or state.get("is_balance_payment") or state.get("modifying_booking_id"):
         return _razorpay_reply(
             conversation_code, state, current_lang,
-            "Online payment for this is coming soon. Please pay at the hospital desk.",
+            RAZORPAY_DESK_ONLY_TEXT,
             [language_service.get_translated_button("btn_main_menu", current_lang)],
             intent="BILLING_AND_PAYMENTS" if is_bill else "RESCHEDULE_APPOINTMENT"
         )
@@ -6065,8 +6078,9 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                 state["payment_amount"] = fee_val
                 state["conversation_state"] = "MOCK_PAYMENT_PROMPT"
 
+                prompt_title, prompt_note = payment_prompt_wording(link_available=False)
                 resp = (
-                    f"💳 *Mock Payment*\n\n"
+                    f"💳 *{prompt_title}*\n\n"
                     f"Patient: {p_name}\n"
                     f"Patient ID: {p_code}\n\n"
                     f"Bill Reference:\n{b_num}\n\n"
@@ -6074,8 +6088,7 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                     f"Outstanding Amount:\n{fee_str}\n\n"
                     f"Amount:\n{fee_str}\n\n"
                     f"Payment Method:\n{display_name}\n\n"
-                    f"This is a demo payment for the Hospital Patient Desk.\n"
-                    f"No real payment will be processed."
+                    f"{prompt_note}"
                 )
                 pay_prompt_buttons = [
                     {"id": "btn_pay_exec", "title": f"Pay {fee_str}"},
@@ -6173,16 +6186,16 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
             state["payment_amount"] = fee_val
             state["conversation_state"] = "MOCK_PAYMENT_PROMPT"
 
+            prompt_title, prompt_note = payment_prompt_wording(link_available=not state.get("is_balance_payment"))
             resp = (
-                f"💳 *Mock Payment*\n\n"
+                f"💳 *{prompt_title}*\n\n"
                 f"Doctor: {doc_info['name']}\n"
                 f"Department: {doc_info['department']}\n"
                 f"Date: {appt_date}\n"
                 f"Time: {format_time_12h(appt_time)}\n\n"
                 f"Amount: {fee_str}\n"
                 f"Payment Method: {display_name}\n\n"
-                f"This is a demo payment for the Hospital Patient Desk.\n"
-                f"No real payment will be processed."
+                f"{prompt_note}"
             )
             pay_prompt_buttons = [
                 {"id": "btn_pay_exec", "title": f"Pay {fee_str}"},

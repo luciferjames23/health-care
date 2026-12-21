@@ -566,6 +566,40 @@ def test_method_screen_still_updates_a_row_without_a_link(env):
     assert env.db.payments[pid]["payment_method"] == "GPAY" and len(env.db.payments) == 1
 
 
+APPOINTMENT_PROMPT = (
+    "💳 *{title}*\n\nDoctor: Dr. Rao\nDepartment: Cardiology\nDate: 2030-01-15\nTime: 10:30 AM\n\n"
+    "Amount: ₹800\nPayment Method: GPay\n\n{note}"
+)
+BILL_PROMPT = (
+    "💳 *{title}*\n\nPatient: Asha K\nPatient ID: PAT0007\n\nBill Reference:\nB9\n\n"
+    "Payment Type:\nHospital Bill\n\nOutstanding Amount:\n₹4,850\n\nAmount:\n₹4,850\n\n"
+    "Payment Method:\nGPay\n\n{note}"
+)
+MOCK_NOTE = "This is a demo payment for the Hospital Patient Desk.\nNo real payment will be processed."
+LINK_NOTE = "Tap Pay to continue. You'll get a secure payment link next."
+
+
+@pytest.mark.parametrize("mode,extra,expected", [
+    ("mock", {}, APPOINTMENT_PROMPT.format(title="Mock Payment", note=MOCK_NOTE)),
+    ("razorpay", {}, APPOINTMENT_PROMPT.format(title="Payment", note=LINK_NOTE)),
+    ("mock", {"payment_context": "BILL_PAYMENT"}, BILL_PROMPT.format(title="Mock Payment", note=MOCK_NOTE)),
+    ("razorpay", {"payment_context": "BILL_PAYMENT"}, BILL_PROMPT.format(title="Payment", note=DESK_TEXT)),
+    ("mock", {"is_balance_payment": True, "modifying_booking_id": "APT55"},
+     APPOINTMENT_PROMPT.format(title="Mock Payment", note=MOCK_NOTE)),
+    ("razorpay", {"is_balance_payment": True, "modifying_booking_id": "APT55"},
+     APPOINTMENT_PROMPT.format(title="Payment", note=DESK_TEXT)),
+])
+def test_method_screen_wording(env, monkeypatch, mode, extra, expected):
+    monkeypatch.setattr(Config, "PAYMENT_MODE", mode)
+    monkeypatch.setattr(agent, "resolve_patient_info",
+                        lambda **k: {"patient_id": 7, "name": "Asha K", "patient_code": "PAT0007"})
+    monkeypatch.setattr(agent, "get_or_create_patient_bill", lambda *a: (9, "B9", 4850.0, "UNPAID"))
+    monkeypatch.setattr(agent, "calculate_bill_payments", lambda *a: 0.0)
+    monkeypatch.setattr(agent, "calculate_appointment_balance", lambda *a: (1600.0, 800.0, 800.0))
+    env.start(**extra)
+    assert env.press("btn_pay_gpay")["response"] == expected
+
+
 # ─── Bills and reschedule balances ────────────────────────────────────────────
 
 @pytest.mark.parametrize("btn", ["btn_pay_exec", "btn_pay_desk"])
