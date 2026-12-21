@@ -9,6 +9,7 @@ from decimal import Decimal
 from unittest.mock import MagicMock
 
 import pytest
+import requests
 
 from config.config import Config
 from services import payment_gateway_service as pgs
@@ -381,3 +382,62 @@ def test_cancel_when_razorpay_down(store, rzp, caplog):
         pgs.cancel_payment_link(3)
     assert "dummysecret" not in str(exc.value) and "dummysecret" not in caplog.text
     assert store[3]["gateway_status"] == "link_created"
+
+
+def test_duplicate_reference_recovered_link_expired_at_razorpay(store, rzp):
+    # Creation timed out earlier but reached Razorpay; the retry comes after the expiry.
+    rzp.payment_link.create.side_effect = BadRequestError("reference_id already exists")
+    rzp.payment_link.all.return_value = {"payment_links": [_link(link_id="plink_EARLIER", status="expired")]}
+    with pytest.raises(pgs.PaymentLinkExpiredError):
+        pgs.create_payment_link_for_payment(1)
+    assert store[1]["gateway_link_id"] is None
+
+
+@pytest.mark.parametrize("status", ["link_cancelled", "link_expired"])
+def test_closed_link_is_not_reused(store, rzp, status):
+    store[1].update(gateway_link_id="plink_OLD", gateway_link_url=LINK_URL, gateway_status=status,
+                    gateway_link_expires_at=NOW + timedelta(minutes=10))
+    with pytest.raises(pgs.PaymentLinkExpiredError):
+        pgs.create_payment_link_for_payment(1)
+
+
+# ─── Timeout (real Razorpay SDK client, HTTP transport replaced) ──────────────
+
+def _duplicate_reference_response():
+    res = requests.Response()
+    res.status_code = 400
+    res._content = b'{"error": {"code": "BAD_REQUEST_ERROR", "description": "reference_id already exists"}}'
+    return res
+
+
+@pytest.mark.parametrize("call,pid,first_response,http_calls", [
+    (lambda: pgs.create_payment_link_for_payment(1), 1, None, 1),
+    (lambda: pgs.create_payment_link_for_payment(1), 1, _duplicate_reference_response, 2),  # lookup times out
+    (lambda: pgs.cancel_payment_link(3), 3, None, 2),                                       # cancel, then fetch
+    (lambda: pgs.create_order_for_payment(1), 1, None, 1),
+    (lambda: pgs.get_payment_status(4, refresh=True), 4, None, 1),
+], ids=["link-create", "link-lookup", "link-cancel", "order-create", "order-fetch"])
+def test_timeout_leaves_row_unchanged_and_releases_lock(store, monkeypatch, caplog, call, pid, first_response, http_calls):
+    pytest.importorskip("razorpay")
+    store[4] = _row(4, gateway="razorpay", gateway_order_id="order_X")
+    timeouts = []
+
+    def fake_send(self, request, **kwargs):
+        timeouts.append(kwargs["timeout"])
+        if first_response and len(timeouts) == 1:
+            return first_response()
+        raise requests.exceptions.ReadTimeout("secret response content")
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", fake_send)
+    before = dict(store[pid])
+
+    with pytest.raises(pgs.RazorpayGatewayError) as exc:
+        call()
+
+    assert timeouts == [10] * http_calls
+    assert "secret" not in str(exc.value) and "secret" not in caplog.text
+    assert len(str(exc.value)) < 100 and exc.value.__cause__ is None
+    assert store[pid] == before
+    conn = store["_conns"][-1]
+    assert conn.commits == 0 and conn.closed
+    if not pid == 4:  # order fetch is read only and holds no lock
+        assert conn.rollbacks >= 1  # transaction ended: the FOR UPDATE row lock is released

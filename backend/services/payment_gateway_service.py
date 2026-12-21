@@ -8,7 +8,9 @@ or change payment_status: those belong to the caller and to later steps.
 Security: keys, full gateway responses, phone numbers and medical details are never
 logged or sent to Razorpay. Order notes carry only internal references.
 """
+import json
 import logging
+import random
 import time
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP, InvalidOperation
@@ -104,7 +106,7 @@ _PAYMENT_COLUMNS = """
     p.id, p.payment_reference, p.patient_id, p.appointment_id, p.bill_id,
     p.amount, p.currency, p.payment_status,
     p.gateway, p.gateway_order_id, p.gateway_payment_id, p.gateway_status,
-    p.gateway_link_id, p.gateway_link_url, p.gateway_link_expires_at,
+    p.gateway_link_id, p.gateway_link_url, p.gateway_link_expires_at, p.checkout_context,
     a.booking_id, pt.patient_code
 """
 
@@ -296,6 +298,8 @@ def _as_utc(value):
 
 
 def _link_is_reusable(row: dict) -> bool:
+    if row.get("gateway_status") in ("link_cancelled", "link_expired"):
+        return False
     expires_at = _as_utc(row.get("gateway_link_expires_at"))
     if not row.get("gateway_link_url") or expires_at is None:
         return False
@@ -384,6 +388,11 @@ def _recover_link_by_reference(client, payment_id: int, reference_id: str, amoun
         parsed = _valid_link(link, reference_id=reference_id)
         if not parsed:
             continue
+        if link.get("status") == "expired":
+            # E.g. creation timed out on our side and the patient retried much later.
+            raise PaymentLinkExpiredError(
+                f"The payment link for payment {payment_id} has expired; start a new payment."
+            )
         if link.get("status") != "created" or link.get("amount") != amount_paise:
             logger.warning("Existing Razorpay payment link %s for payment %s is not reusable", parsed[0], payment_id)
             raise RazorpayGatewayError(
@@ -563,3 +572,90 @@ def cancel_payment_link(payment_id: int) -> dict:
         raise
     finally:
         conn.close()
+
+
+# ─── Checkout rows (WhatsApp bot) ──────────────────────────────────────────────
+# Database only: none of these call Razorpay or mark a payment as paid.
+
+def _run(fn):
+    """Run fn(cur) in its own transaction; roll back and re-raise on any error."""
+    conn = db_config.get_db_connection()
+    try:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            result = fn(cur)
+        conn.commit()
+        return result
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def _context_json(checkout_context: dict) -> str:
+    return json.dumps(checkout_context, default=str)
+
+
+def get_checkout_payment(payment_id: int):
+    """The payment row including checkout_context, or None. For internal use: unlike
+    get_payment_status, the result holds patient details and must not go to API clients."""
+    return _run(lambda cur: _fetch_payment(cur, payment_id))
+
+
+def create_pending_payment(patient_id: int, amount, payment_method: str, checkout_context: dict) -> dict:
+    """Insert a new PENDING payment for a booking that does not exist yet."""
+    reference = f"PAY{datetime.now().strftime('%Y%m%d%H%M%S')}{random.randint(1000, 9999)}"
+
+    def insert(cur):
+        cur.execute(
+            """
+            INSERT INTO payments (payment_reference, patient_id, amount, currency, payment_method, payment_status, checkout_context, payment_date, payer_type, created_at, updated_at)
+            VALUES (%s, %s, %s, 'INR', %s, 'PENDING', %s::jsonb, CURRENT_TIMESTAMP, 'PATIENT', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+            RETURNING id
+            """,
+            (reference, patient_id, amount, payment_method, _context_json(checkout_context)),
+        )
+        return cur.fetchone()["id"]
+
+    return {"payment_id": _run(insert), "payment_reference": reference}
+
+
+def save_checkout_context(payment_id: int, checkout_context: dict) -> None:
+    """Store what the webhook needs to finish the booking. PENDING payments only."""
+    def update(cur):
+        cur.execute(
+            """
+            UPDATE payments
+            SET checkout_context = %s::jsonb, updated_at = CURRENT_TIMESTAMP
+            WHERE id = %s AND payment_status = 'PENDING'
+            """,
+            (_context_json(checkout_context), payment_id),
+        )
+        if cur.rowcount != 1:
+            raise PaymentNotPendingError(f"Payment {payment_id} is no longer PENDING.")
+
+    _run(update)
+
+
+def mark_link_expired(payment_id: int) -> None:
+    """Record that the row's link expired. payment_status is not changed."""
+    _run(lambda cur: cur.execute(
+        """
+        UPDATE payments
+        SET gateway_status = 'link_expired', updated_at = CURRENT_TIMESTAMP
+        WHERE id = %s AND payment_status = 'PENDING' AND gateway_status IS DISTINCT FROM 'link_cancelled'
+        """,
+        (payment_id,),
+    ))
+
+
+def mark_payment_cancelled(payment_id: int) -> None:
+    """Cancel a PENDING payment. Cancel its link first (cancel_payment_link)."""
+    _run(lambda cur: cur.execute(
+        """
+        UPDATE payments
+        SET payment_status = 'CANCELLED', updated_at = CURRENT_TIMESTAMP
+        WHERE id = %s AND payment_status = 'PENDING'
+        """,
+        (payment_id,),
+    ))

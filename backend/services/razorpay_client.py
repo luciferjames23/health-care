@@ -6,9 +6,22 @@ or included in error messages.
 """
 import logging
 
+import requests
+
 from config.config import Config
 
 logger = logging.getLogger(__name__)
+
+RAZORPAY_TIMEOUT_SECONDS = 10  # connect and read timeout, applied to every SDK call
+
+
+class _TimeoutSession(requests.Session):
+    """The Razorpay SDK sends every call through its session and sets no timeout itself."""
+
+    def request(self, method, url, **kwargs):
+        if kwargs.get("timeout") is None:
+            kwargs["timeout"] = RAZORPAY_TIMEOUT_SECONDS
+        return super().request(method, url, **kwargs)
 
 
 class RazorpayConfigError(RuntimeError):
@@ -32,4 +45,4 @@ def get_razorpay_client():
 
     mode = "TEST" if key_id.startswith("rzp_test_") else "LIVE"
     logger.info("Razorpay client initialised (mode=%s)", mode)
-    return razorpay.Client(auth=(key_id, key_secret))
+    return razorpay.Client(session=_TimeoutSession(), auth=(key_id, key_secret))
