@@ -1,4 +1,4 @@
-"""Staff APIs for Razorpay payment orders (Test Mode). No webhook or payment links here."""
+"""Staff APIs for Razorpay payment orders (Test Mode). The webhook is in razorpay_webhook.py."""
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.auth_helper import get_current_user
