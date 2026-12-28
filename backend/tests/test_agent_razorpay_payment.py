@@ -460,16 +460,83 @@ def test_mock_mode_method_cancel_and_change(env, monkeypatch):
 
 # ─── Check status ─────────────────────────────────────────────────────────────
 
-def test_status_pending_changes_nothing(env):
+PENDING_TEXT = "We haven't received your payment yet. Once it's done, you'll get a confirmation here."
+CONFIRMING_TEXT = ("We've received your payment and are confirming your appointment. "
+                   "We'll message you here once it's confirmed.")
+
+
+@pytest.mark.parametrize("link_status", ["created", "expired", None])
+def test_status_pending_changes_nothing(env, link_status):
     env.start()
     env.press("btn_pay_exec")
     before, writes = copy.deepcopy(env.db.payments), len(env.db.writes)
-    calls = len(env.rzp.mock_calls)
+    env.rzp.reset_mock()
+    env.rzp.payment_link.fetch.return_value = {"id": "plink_T1", "status": link_status}
     res = env.press("btn_pay_status")
-    assert res["response"] == "We haven't received your payment yet. Once it's done, you'll get a confirmation here."
+    assert res["response"] == PENDING_TEXT
     assert env.db.payments == before and len(env.db.writes) == writes
-    assert len(env.rzp.mock_calls) == calls  # database only
+    # Only a read-only fetch of this payment's link.
+    assert [c[0] for c in env.rzp.mock_calls] == ["payment_link.fetch"]
+    env.rzp.payment_link.fetch.assert_called_once_with("plink_T1")
     env.assert_nothing_confirmed()
+
+
+def test_status_pending_but_paid_at_razorpay_changes_nothing(env):
+    env.start()
+    env.press("btn_pay_exec")
+    before, writes = copy.deepcopy(env.db.payments), len(env.db.writes)
+    env.rzp.reset_mock()
+    env.rzp.payment_link.fetch.return_value = {"id": "plink_T1", "status": "paid"}
+    res = env.press("btn_pay_status")
+    assert res["response"] == CONFIRMING_TEXT
+    assert _ids(res["interactive_buttons"]) == ["btn_pay_status"]
+    assert env.db.payments == before and len(env.db.writes) == writes
+    assert [c[0] for c in env.rzp.mock_calls] == ["payment_link.fetch"]
+    env.assert_nothing_confirmed()
+
+
+@pytest.mark.parametrize("error", [requests.exceptions.ReadTimeout("t"), RuntimeError("boom")])
+def test_status_razorpay_unreachable_falls_back_to_database(env, error):
+    env.start()
+    env.press("btn_pay_exec")
+    before = copy.deepcopy(env.db.payments)
+    env.rzp.payment_link.fetch.side_effect = error
+    assert env.press("btn_pay_status")["response"] == PENDING_TEXT
+    assert env.db.payments == before
+
+
+def test_status_pending_without_link_does_not_call_razorpay(env):
+    env.start()
+    assert env.press("btn_pay_status")["response"] == PENDING_TEXT
+    assert env.rzp.mock_calls == []
+
+
+def test_status_success_with_failed_booking_mentions_refund(env):
+    pid = env.start()
+    env.db.payments[pid].update(payment_status="SUCCESS", gateway_link_id="plink_X", booking_status="FAILED")
+    res = env.press("btn_pay_status")
+    assert "no longer available" in res["response"] and "refund" in res["response"]
+    assert env.db.writes == [] and env.rzp.mock_calls == []
+
+
+def test_cancel_after_paid_link_uses_confirming_wording(env):
+    pid = env.start()
+    env.press("btn_pay_exec")
+    env.rzp.payment_link.cancel.side_effect = RuntimeError("paid")
+    env.rzp.payment_link.fetch.return_value = {"status": "paid"}
+    assert env.press("btn_pay_cancel")["response"] == CONFIRMING_TEXT
+    assert env.db.payments[pid]["payment_status"] == "PENDING"
+
+
+def test_cancel_after_success_and_booking_shows_confirmation(env, monkeypatch):
+    pid = env.start()
+    env.db.payments[pid].update(payment_status="SUCCESS", gateway_link_id="plink_X", booking_id="APT100", appointment_id=55)
+    monkeypatch.setattr(agent, "fetch_appointment_details_by_booking_id", lambda b: {
+        "booking_id": b, "appointment_date": DATE, "appointment_time": "10:30:00", "status": "CONFIRMED",
+        "patient_reason": "chest pain", "patient_name": "Asha K", "doctor_name": "Dr. Rao", "department_name": "Cardiology"})
+    res = env.press("btn_pay_cancel")
+    assert "Appointment Confirmed" in res["response"] and "APT100" in res["response"]
+    assert env.db.payments[pid]["payment_status"] == "SUCCESS" and env.rzp.mock_calls == []
 
 
 def test_status_success_shows_confirmation(env, monkeypatch):
@@ -489,7 +556,7 @@ def test_status_success_shows_confirmation(env, monkeypatch):
 def test_status_success_without_booking_does_not_claim_confirmation(env):
     pid = env.start()
     env.db.payments[pid].update(payment_status="SUCCESS", gateway_link_id="plink_X")
-    assert "not confirmed yet" in env.press("btn_pay_status")["response"]
+    assert env.press("btn_pay_status")["response"] == CONFIRMING_TEXT
     assert env.db.writes == []
 
 

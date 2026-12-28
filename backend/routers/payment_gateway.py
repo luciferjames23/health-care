@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.auth_helper import get_current_user
 from services import payment_gateway_service as pgs
+from services import razorpay_booking_service
 
 router = APIRouter(prefix="/api/payments", tags=["Payment gateway"])
 
@@ -29,6 +30,14 @@ def _to_http(err: pgs.PaymentGatewayError) -> HTTPException:
         if isinstance(err, cls):
             return HTTPException(status_code=code, detail=str(err))
     return HTTPException(status_code=500, detail="Payment gateway error.")
+
+
+@router.post("/razorpay/reconcile-bookings")
+def reconcile_razorpay_bookings(user: dict = Depends(require_staff_user)):
+    """Book paid Razorpay payments whose appointment was not booked (same as the background job)."""
+    if not pgs.is_razorpay_enabled():
+        raise HTTPException(status_code=409, detail="Razorpay payments are disabled (PAYMENT_MODE is not 'razorpay').")
+    return razorpay_booking_service.reconcile_paid_unbooked_payments()
 
 
 @router.post("/{payment_id}/razorpay-order")

@@ -311,6 +311,13 @@ def on_startup():
         logging.getLogger("uvicorn").warning("Queue scheduler on startup: %s", e)
 
     try:
+        from services.razorpay_reconcile_scheduler import start_razorpay_reconcile_scheduler
+        start_razorpay_reconcile_scheduler(app)
+    except Exception as e:
+        import logging
+        logging.getLogger("uvicorn").warning("Razorpay reconcile job on startup: %s", e)
+
+    try:
         from db.init_clinical_tables import init_clinical_tables
         init_clinical_tables()
     except Exception as e:

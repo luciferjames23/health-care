@@ -3172,12 +3172,28 @@ def _razorpay_link_failed_reply(conversation_code: str, state: dict, current_lan
     )
 
 
+RAZORPAY_PAID_CONFIRMING_TEXT = (
+    "We've received your payment and are confirming your appointment. "
+    "We'll message you here once it's confirmed."
+)
+
+
 def _razorpay_paid_waiting_reply(conversation_code: str, state: dict, current_lang: str) -> dict:
     """Razorpay has the money, but the booking has not been completed on our side."""
     return _razorpay_reply(
         conversation_code, state, current_lang,
-        "We've received your payment. Your appointment is not confirmed yet. We'll message you here once it is.",
+        RAZORPAY_PAID_CONFIRMING_TEXT,
         [dict(RAZORPAY_STATUS_BUTTON)]
+    )
+
+
+def _razorpay_booking_failed_reply(conversation_code: str, state: dict, current_lang: str) -> dict:
+    """Paid, but the appointment could not be booked (payments.booking_status = FAILED)."""
+    return _razorpay_reply(
+        conversation_code, state, current_lang,
+        "We received your payment, but the slot you chose is no longer available, so your appointment "
+        "could not be booked. The hospital will contact you to arrange a refund.",
+        [{"id": "btn_book_appt", "title": "Book Appointment"}, language_service.get_translated_button("btn_main_menu", current_lang)]
     )
 
 
@@ -3287,6 +3303,8 @@ def razorpay_row_is_locked(payment_id) -> bool:
 def _razorpay_success_reply(conversation_code: str, state: dict, current_lang: str, row: dict) -> dict:
     """The normal confirmation text for a payment already marked SUCCESS. Read only."""
     appt = fetch_appointment_details_by_booking_id(row["booking_id"]) if row.get("booking_id") else None
+    if not appt and str(row.get("booking_status") or "").upper() == "FAILED":
+        return _razorpay_booking_failed_reply(conversation_code, state, current_lang)
     if not appt or str(appt.get("status") or "").upper() in ("CANCELLED", "RESCHEDULED"):
         return _razorpay_paid_waiting_reply(conversation_code, state, current_lang)
     resp = language_service.format_booking_success_card({
@@ -3309,7 +3327,11 @@ def _razorpay_success_reply(conversation_code: str, state: dict, current_lang: s
 
 
 def handle_razorpay_status(conversation_code: str, state: dict, current_lang: str) -> dict:
-    """btn_pay_status: reports what our database says. Never changes or confirms a payment."""
+    """
+    btn_pay_status: reports what our database says. While the payment is PENDING the link is
+    also checked at Razorpay (read-only), so a payment whose webhook has not arrived yet is
+    acknowledged. Never changes or confirms a payment.
+    """
     pay_id = state.get("payment_id")
     try:
         status = payment_gateway_service.get_payment_status(pay_id) if pay_id else {}
@@ -3328,6 +3350,8 @@ def handle_razorpay_status(conversation_code: str, state: dict, current_lang: st
     if row:
         return _razorpay_success_reply(conversation_code, state, current_lang, row)
     if pay_status == "PENDING":
+        if status.get("gateway_link_id") and payment_gateway_service.fetch_payment_link_status(pay_id) == "paid":
+            return _razorpay_paid_waiting_reply(conversation_code, state, current_lang)
         return _razorpay_reply(
             conversation_code, state, current_lang,
             "We haven't received your payment yet. Once it's done, you'll get a confirmation here.",

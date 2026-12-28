@@ -5,13 +5,14 @@ Verifies the signature, records each event once in razorpay_webhook_events and a
 to the matching `payments` row. The event row and the payment change share one transaction:
 if processing fails, both roll back and Razorpay's retry starts from scratch.
 
-Booking confirmation does not happen here: see on_payment_confirmed().
+The appointment is booked after the commit: see on_payment_confirmed().
 
 Security: the secret, signature, payload and customer details are never logged or stored.
 """
 import hashlib
 import hmac
 import logging
+import threading
 
 import psycopg2.extras
 
@@ -42,14 +43,26 @@ class WebhookNotConfiguredError(Exception):
     """RAZORPAY_WEBHOOK_SECRET is not set."""
 
 
+def _book_paid_payment(payment_id: int) -> None:
+    try:
+        from services import razorpay_booking_service
+        razorpay_booking_service.on_payment_confirmed(payment_id)
+    except Exception as e:
+        logger.error("Booking after payment %s failed (%s); the reconcile job will retry", payment_id, type(e).__name__)
+
+
 def on_payment_confirmed(payment_id: int) -> None:
     """
-    Hook for the next task: confirm the booking or appointment for a paid payment.
+    Called once, after the SUCCESS update is committed: books the appointment saved with the
+    payment (razorpay_booking_service.on_payment_confirmed).
 
-    Called once, after the SUCCESS update is committed. Razorpay will not send the event
-    again if this fails, so the implementation must be able to recover by itself.
+    Runs in a background thread so the webhook answers Razorpay quickly (booking and the
+    WhatsApp message can take several seconds). Razorpay will not send the event again, so
+    if this thread fails or the process stops, reconcile_paid_unbooked_payments() books it.
     """
-    logger.info("Payment %s confirmed", payment_id)
+    logger.info("Payment %s confirmed; booking started", payment_id)
+    threading.Thread(target=_book_paid_payment, args=(payment_id,), daemon=True,
+                     name=f"razorpay-booking-{payment_id}").start()
 
 
 # ─── Signature ─────────────────────────────────────────────────────────────────

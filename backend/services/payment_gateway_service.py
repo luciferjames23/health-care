@@ -107,7 +107,7 @@ _PAYMENT_COLUMNS = """
     p.amount, p.currency, p.payment_status,
     p.gateway, p.gateway_order_id, p.gateway_payment_id, p.gateway_status,
     p.gateway_link_id, p.gateway_link_url, p.gateway_link_expires_at, p.checkout_context,
-    a.booking_id, pt.patient_code
+    p.booking_status, a.booking_id, pt.patient_code
 """
 
 
@@ -507,6 +507,33 @@ def create_payment_link_for_payment(payment_id: int, expire_minutes: int = DEFAU
         raise
     finally:
         conn.close()
+
+
+def fetch_payment_link_status(payment_id: int):
+    """
+    Read-only: the payment link's status at Razorpay ('created', 'paid', 'expired', ...), or
+    None when the payment has no link or Razorpay cannot be reached (10-second timeout).
+    Nothing is written to the database.
+    """
+    if not is_razorpay_enabled():
+        return None
+    conn = db_config.get_db_connection()
+    try:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            row = _fetch_payment(cur, payment_id)
+        conn.rollback()
+    finally:
+        conn.close()
+    link_id = (row or {}).get("gateway_link_id")
+    if not link_id:
+        return None
+    try:
+        link = _get_client().payment_link.fetch(link_id)
+    except Exception as e:
+        logger.warning("Razorpay payment link fetch failed for payment %s (%s)", payment_id, type(e).__name__)
+        return None
+    status = link.get("status") if isinstance(link, dict) else None
+    return status if isinstance(status, str) else None
 
 
 def cancel_payment_link(payment_id: int) -> dict:

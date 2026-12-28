@@ -216,10 +216,13 @@ def generate_booking_id(cur):
             return b_id
     raise AppointmentError("Failed to generate a unique booking ID.", "BOOKING_ID_GENERATION_FAILED")
 
-def book_appointment(patient_id, doctor_id, department_id, date_str, time_str, patient_reason=None, booking_source="ADMIN", created_by_user_id=None, payment_id=None):
+def book_appointment(patient_id, doctor_id, department_id, date_str, time_str, patient_reason=None, booking_source="ADMIN", created_by_user_id=None, payment_id=None, sync_billing=True):
     """
     Creates an appointment. Runs all validation checks transactionally
     and utilizes row-level locking + unique index validation.
+
+    sync_billing=False skips ensure_appointment_bill_and_payment, for a caller that holds a
+    lock on the payments row and runs the bill sync itself once the lock is released.
     """
     # Standard source validation
     valid_sources = {"WHATSAPP", "WHATSAPP_TEXT", "WHATSAPP_VOICE", "WHATSAPP_AI", "ADMIN", "DOCTOR", "PHONE", "WALK_IN", "WALK-IN", "WEB_PORTAL", "WEB PORTAL"}
@@ -347,17 +350,18 @@ def book_appointment(patient_id, doctor_id, department_id, date_str, time_str, p
         print(f"[BOOKING_TRANSACTION] Successfully committed appointment ID {appt_id} (Booking ID: {booking_id}) to PostgreSQL database.")
 
         # Ensure canonical outpatient bill and payment synchronization
-        try:
-            import services.patient_360_service as p360
-            # payment_id: the payment that paid for this booking (WhatsApp payment flow) is
-            # linked instead of a new payment row being created. The bill amount comes from
-            # the doctor's consultation fee on record.
-            p360.ensure_appointment_bill_and_payment(
-                appointment_id=appt_id,
-                payment_id=payment_id
-            )
-        except Exception as sync_err:
-            print(f"[BILLING_SYNC_WARNING] Error synchronizing appointment bill: {sync_err}")
+        if sync_billing:
+            try:
+                import services.patient_360_service as p360
+                # payment_id: the payment that paid for this booking (WhatsApp payment flow) is
+                # linked instead of a new payment row being created. The bill amount comes from
+                # the doctor's consultation fee on record.
+                p360.ensure_appointment_bill_and_payment(
+                    appointment_id=appt_id,
+                    payment_id=payment_id
+                )
+            except Exception as sync_err:
+                print(f"[BILLING_SYNC_WARNING] Error synchronizing appointment bill: {sync_err}")
 
         # Dispatch email alert to doctor and confirmation email to patient after DB commit
         def _send_async_emails():
