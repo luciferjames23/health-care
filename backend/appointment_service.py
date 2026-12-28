@@ -230,7 +230,9 @@ def book_appointment(patient_id, doctor_id, department_id, date_str, time_str, p
     Creates an appointment. Runs all validation checks transactionally
     and utilizes row-level locking + unique index validation.
     strict=True rejects an unknown patient_id instead of creating a stub patient.
-    sync_billing=False skips the settled bill and SUCCESS payment, for bookings nobody has paid for yet.
+    sync_billing=False skips ensure_appointment_bill_and_payment (for unpaid bookings, or
+    for a caller that holds a lock on the payments row and runs the bill sync itself once
+    the lock is released).
     replaces_booking_id: an appointment of the same patient that is cancelled in the same transaction, for
     replace_reason. Both happen or neither does. The new one keeps its insurance status.
     """
@@ -371,8 +373,8 @@ def book_appointment(patient_id, doctor_id, department_id, date_str, time_str, p
         _notify_app("APPOINTMENT_RESCHEDULED" if replaces_booking_id else "BOOKING_CONFIRMED", appt_id)
 
         # Ensure canonical outpatient bill and payment synchronization
-        try:
-            if sync_billing:
+        if sync_billing:
+            try:
                 import services.patient_360_service as p360
                 # payment_id: the payment that paid for this booking (WhatsApp payment flow) is
                 # linked instead of a new payment row being created. The bill amount comes from
@@ -381,8 +383,8 @@ def book_appointment(patient_id, doctor_id, department_id, date_str, time_str, p
                     appointment_id=appt_id,
                     payment_id=payment_id
                 )
-        except Exception as sync_err:
-            print(f"[BILLING_SYNC_WARNING] Error synchronizing appointment bill: {sync_err}")
+            except Exception as sync_err:
+                print(f"[BILLING_SYNC_WARNING] Error synchronizing appointment bill: {sync_err}")
 
         # Dispatch email alert to doctor and confirmation email to patient after DB commit
         def _send_async_emails():

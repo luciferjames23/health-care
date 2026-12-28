@@ -51,6 +51,7 @@ def app_with(*routers):
 NO_BLANKET_LOGIN = {
     "mobile_api_router",             # own tokens, see tests/mobile/test_auth_required.py
     "proto_whatsapp_routes.router",  # Meta webhook, protected by its signature
+    "razorpay_webhook_router",       # Razorpay webhook, protected by X-Razorpay-Signature
     "proto_auth_routes.router",      # login and forgot-password; /users and /profile checked below
     "patient_portal_router",         # require_patient_auth on every route
     "ag21_management_router",        # require_management on every route

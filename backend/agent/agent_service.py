@@ -28,6 +28,7 @@ import agent.grounding_validator as grounding_validator
 import agent.conversation_stages as conversation_stages
 import agent.reason_for_visit as reason_for_visit
 import services.appointment_payments as appointment_payments
+import services.payment_gateway_service as payment_gateway_service
 import services.registration_flow_service as registration_flow_service
 import agent.feedback_agent as feedback_agent
 from utils.phone_utils import get_phone_query_condition, get_phone_query_params, normalize_phone, extract_whatsapp_number, to_canonical_e164, parse_and_normalize_phone
@@ -3298,6 +3299,381 @@ def handle_feedback_workflow(
     return {"response": resp, "intent": "FEEDBACK", "language": current_lang, "interactive_buttons": buttons}
 
 
+# ─── Razorpay checkout (PAYMENT_MODE=razorpay) ────────────────────────────────
+# These handlers only create, resend or cancel a payment link and read payment status.
+# They never book an appointment or mark a payment SUCCESS: that happens only after a
+# verified Razorpay webhook. In mock mode none of them run.
+
+RAZORPAY_LINK_WORDING = "Your slot is not confirmed until payment is received. We'll message you here once it is."
+RAZORPAY_STATUS_BUTTON = {"id": "btn_pay_status", "title": "Check status"}
+RAZORPAY_CANCEL_BUTTON = {"id": "btn_pay_cancel", "title": "Cancel"}
+
+
+RAZORPAY_DESK_ONLY_TEXT = "Online payment for this is coming soon. Please pay at the hospital desk."
+
+
+def payment_prompt_wording(link_available: bool) -> tuple:
+    """(title, closing note) of the prompt shown after a payment method is picked.
+    link_available: False for bills and reschedule balances, which have no payment link yet."""
+    if not payment_gateway_service.is_razorpay_enabled():
+        return "Mock Payment", "This is a demo payment for the Hospital Patient Desk.\nNo real payment will be processed."
+    if link_available:
+        return "Payment", "Tap Pay to continue. You'll get a secure payment link next."
+    return "Payment", RAZORPAY_DESK_ONLY_TEXT
+
+
+def _razorpay_reply(conversation_code: str, state: dict, current_lang: str, resp: str, buttons: list, intent: str = "BOOK_APPOINTMENT") -> dict:
+    """Saves the state, logs the reply and returns it in the usual shape."""
+    state["interactive_buttons"] = buttons
+    state_manager.save_conversation_state(conversation_code, state)
+    log_message_to_db(conversation_code, "AI_AGENT", resp, current_lang, intent, state)
+    return {"response": resp, "intent": intent, "language": current_lang, "interactive_buttons": buttons}
+
+
+def _razorpay_link_failed_reply(conversation_code: str, state: dict, current_lang: str) -> dict:
+    return _razorpay_reply(
+        conversation_code, state, current_lang,
+        "We couldn't create a payment link right now. Your slot is not booked yet.",
+        [{"id": "btn_pay_exec", "title": "Try again"}, dict(RAZORPAY_CANCEL_BUTTON)]
+    )
+
+
+RAZORPAY_PAID_CONFIRMING_TEXT = (
+    "We've received your payment and are confirming your appointment. "
+    "We'll message you here once it's confirmed."
+)
+
+
+def _razorpay_paid_waiting_reply(conversation_code: str, state: dict, current_lang: str) -> dict:
+    """Razorpay has the money, but the booking has not been completed on our side."""
+    return _razorpay_reply(
+        conversation_code, state, current_lang,
+        RAZORPAY_PAID_CONFIRMING_TEXT,
+        [dict(RAZORPAY_STATUS_BUTTON)]
+    )
+
+
+def _razorpay_booking_failed_reply(conversation_code: str, state: dict, current_lang: str) -> dict:
+    """Paid, but the appointment could not be booked (payments.booking_status = FAILED)."""
+    return _razorpay_reply(
+        conversation_code, state, current_lang,
+        "We received your payment, but the slot you chose is no longer available, so your appointment "
+        "could not be booked. The hospital will contact you to arrange a refund.",
+        [{"id": "btn_book_appt", "title": "Book Appointment"}, language_service.get_translated_button("btn_main_menu", current_lang)]
+    )
+
+
+def _to_24h_time(time_value) -> str:
+    """'10:30 AM' / '10:30:00' -> '10:30'. Unrecognised values are returned unchanged."""
+    text = str(time_value or "").strip()
+    for fmt in ("%I:%M %p", "%I:%M%p", "%H:%M:%S", "%H:%M"):
+        try:
+            return datetime.datetime.strptime(text.upper(), fmt).strftime("%H:%M")
+        except ValueError:
+            continue
+    return text
+
+
+def _build_checkout_context(conversation_code: str, state: dict, doc_id, doc_info: dict) -> dict:
+    """Booking details the webhook needs to book after payment. Stored in payments only."""
+    entities = state.get("entities") or {}
+    app_for = entities.get("appointment_for") or state.get("booking_for")
+    dep_name = state.get("dependent_name") or entities.get("patient_name_override")
+    is_dependent = bool(dep_name and (app_for in ["CHILD", "FAMILY_MEMBER"] or state.get("dependent_name") is not None))
+    dependent = None
+    if is_dependent:
+        dependent = {
+            "patient_id": state.get("dependent_patient_id"),
+            "name": dep_name,
+            "date_of_birth": entities.get("date_of_birth") or state.get("dependent_dob"),
+            "gender": entities.get("gender") or state.get("dependent_gender"),
+            "email": entities.get("email"),
+            "relationship": entities.get("relationship") or state.get("patient_relationship") or "CHILD"
+        }
+    return {
+        "type": "NEW_APPOINTMENT",
+        "conversation_code": conversation_code,
+        "language": state.get("language") or "ENGLISH",
+        "patient_id": state.get("patient_id") or state.get("selected_patient_id"),
+        "dependent": dependent,
+        "doctor_id": int(doc_id) if doc_id else None,
+        "department_id": entities.get("department_id") or doc_info.get("department_id"),
+        "appointment_date": str(entities.get("appointment_date") or ""),
+        "appointment_time": _to_24h_time(entities.get("appointment_time")),
+        "reason": entities.get("reason") or "General Consultation"
+    }
+
+
+def _is_same_booking(saved: Optional[dict], current: dict) -> bool:
+    """True unless the row was saved for another patient, doctor, date or time."""
+    if not saved:
+        return True
+    if any(saved.get(k) != current.get(k) for k in ("patient_id", "doctor_id", "appointment_date", "appointment_time")):
+        return False
+    return (saved.get("dependent") or {}).get("name") == (current.get("dependent") or {}).get("name")
+
+
+def _razorpay_release_link(payment_id: int) -> str:
+    """Cancels the payment's link at Razorpay. Returns 'RELEASED', 'PAID' or 'FAILED'."""
+    try:
+        payment_gateway_service.cancel_payment_link(payment_id)
+        return "RELEASED"
+    except payment_gateway_service.PaymentLinkAlreadyPaidError:
+        return "PAID"
+    except Exception as e:
+        print(f"[RAZORPAY_CANCEL_ERR] payment={payment_id} error={type(e).__name__}")
+        return "FAILED"
+
+
+def razorpay_block_cancel(conversation_code: str, state: dict, current_lang: str) -> Optional[dict]:
+    """
+    Runs before a payment row is marked CANCELLED (Change Payment / Cancel). Cancels the
+    row's payment link first. Returns a reply when the row must NOT be cancelled, else None.
+    """
+    pay_id = state.get("payment_id")
+    if not pay_id:
+        return None
+    try:
+        row = payment_gateway_service.get_checkout_payment(pay_id)
+    except Exception as e:
+        print(f"[RAZORPAY_CANCEL_ERR] payment={pay_id} lookup error={type(e).__name__}")
+        outcome = "FAILED"
+    else:
+        if not row or not row.get("gateway_link_id"):
+            return None
+        if str(row.get("payment_status") or "").upper() == "SUCCESS":
+            return _razorpay_success_reply(conversation_code, state, current_lang, row)
+        outcome = _razorpay_release_link(pay_id)
+
+    if outcome == "RELEASED":
+        return None
+    if outcome == "PAID":
+        return _razorpay_paid_waiting_reply(conversation_code, state, current_lang)
+    return _razorpay_reply(
+        conversation_code, state, current_lang,
+        "We couldn't cancel your payment link right now, so your payment has not been cancelled. Please try again in a moment.",
+        [{"id": "btn_pay_cancel", "title": "Try cancel again"}, dict(RAZORPAY_STATUS_BUTTON)]
+    )
+
+
+def razorpay_row_is_locked(payment_id) -> bool:
+    """True when a payment row has (or may have) a payment link and so must not be edited."""
+    try:
+        row = payment_gateway_service.get_checkout_payment(payment_id)
+    except Exception as e:
+        print(f"[RAZORPAY_LOOKUP_ERR] payment={payment_id} error={type(e).__name__}")
+        return True
+    return bool(row and row.get("gateway_link_id"))
+
+
+def _razorpay_success_reply(conversation_code: str, state: dict, current_lang: str, row: dict) -> dict:
+    """The normal confirmation text for a payment already marked SUCCESS. Read only."""
+    appt = fetch_appointment_details_by_booking_id(row["booking_id"]) if row.get("booking_id") else None
+    if not appt and str(row.get("booking_status") or "").upper() == "FAILED":
+        return _razorpay_booking_failed_reply(conversation_code, state, current_lang)
+    if not appt or str(appt.get("status") or "").upper() in ("CANCELLED", "RESCHEDULED"):
+        return _razorpay_paid_waiting_reply(conversation_code, state, current_lang)
+    resp = language_service.format_booking_success_card({
+        "payment_reference": row.get("payment_reference"),
+        "transaction_reference": row.get("gateway_payment_id"),
+        "patient_name": appt.get("patient_name"),
+        "patient_code": row.get("patient_code"),
+        "reason": appt.get("patient_reason"),
+        "department": appt.get("department_name"),
+        "doctor": appt.get("doctor_name"),
+        "date": str(appt.get("appointment_date") or ""),
+        "time": format_time_12h(str(appt.get("appointment_time") or "")[:5]),
+        "booking_id": appt.get("booking_id")
+    }, current_lang)
+    return _razorpay_reply(conversation_code, state, current_lang, resp, [
+        language_service.get_translated_button("btn_my_appts", current_lang),
+        language_service.get_translated_button("btn_my_reports", current_lang),
+        language_service.get_translated_button("btn_hosp_info", current_lang)
+    ])
+
+
+def handle_razorpay_status(conversation_code: str, state: dict, current_lang: str) -> dict:
+    """
+    btn_pay_status: reports what our database says. While the payment is PENDING the link is
+    also checked at Razorpay (read-only), so a payment whose webhook has not arrived yet is
+    acknowledged. Never changes or confirms a payment.
+    """
+    pay_id = state.get("payment_id")
+    try:
+        status = payment_gateway_service.get_payment_status(pay_id) if pay_id else {}
+        pay_status = str(status.get("payment_status") or "").upper()
+        row = payment_gateway_service.get_checkout_payment(pay_id) if pay_status == "SUCCESS" else None
+    except payment_gateway_service.PaymentNotFoundError:
+        pay_status, row = "", None
+    except Exception as e:
+        print(f"[RAZORPAY_STATUS_ERR] payment={pay_id} error={type(e).__name__}")
+        return _razorpay_reply(
+            conversation_code, state, current_lang,
+            "We couldn't check your payment right now. Please try again in a moment.",
+            [dict(RAZORPAY_STATUS_BUTTON), dict(RAZORPAY_CANCEL_BUTTON)]
+        )
+
+    if row:
+        return _razorpay_success_reply(conversation_code, state, current_lang, row)
+    if pay_status == "PENDING":
+        if status.get("gateway_link_id") and payment_gateway_service.fetch_payment_link_status(pay_id) == "paid":
+            return _razorpay_paid_waiting_reply(conversation_code, state, current_lang)
+        return _razorpay_reply(
+            conversation_code, state, current_lang,
+            "We haven't received your payment yet. Once it's done, you'll get a confirmation here.",
+            [{"id": "btn_pay_exec", "title": "Pay now"}, dict(RAZORPAY_STATUS_BUTTON), dict(RAZORPAY_CANCEL_BUTTON)]
+        )
+    return _razorpay_reply(
+        conversation_code, state, current_lang,
+        "There is no payment in progress.",
+        [{"id": "btn_book_appt", "title": "Book Appointment"}, language_service.get_translated_button("btn_main_menu", current_lang)]
+    )
+
+
+def handle_razorpay_pay(conversation_code: str, state: dict, current_lang: str, btn_id: str) -> dict:
+    """
+    btn_pay_exec / btn_pay_desk in razorpay mode. For a new appointment: saves the booking
+    details on the PENDING payment, creates (or reuses) its payment link and returns it.
+    The slot is not held and nothing is booked here.
+    """
+    # Hospital bills and reschedule balances cannot be paid online yet. The context is kept
+    # so that pressing Pay again cannot be mistaken for a new appointment.
+    is_bill = state.get("payment_context") == "BILL_PAYMENT"
+    if is_bill or state.get("is_balance_payment") or state.get("modifying_booking_id"):
+        return _razorpay_reply(
+            conversation_code, state, current_lang,
+            RAZORPAY_DESK_ONLY_TEXT,
+            [language_service.get_translated_button("btn_main_menu", current_lang)],
+            intent="BILLING_AND_PAYMENTS" if is_bill else "RESCHEDULE_APPOINTMENT"
+        )
+
+    if btn_id == "btn_pay_desk":
+        # The mock flow books immediately here; without a payment nothing may be booked.
+        return _razorpay_reply(
+            conversation_code, state, current_lang,
+            "Pay at the hospital desk is not available for WhatsApp bookings right now. Your slot is not booked yet. Please pay online to book it.",
+            [{"id": "btn_pay_exec", "title": "Pay now"}, dict(RAZORPAY_CANCEL_BUTTON)]
+        )
+
+    pay_id = state.get("payment_id")
+    try:
+        row = payment_gateway_service.get_checkout_payment(pay_id) if pay_id else None
+    except Exception as e:
+        print(f"[RAZORPAY_LINK_ERR] payment={pay_id} lookup error={type(e).__name__}")
+        return _razorpay_link_failed_reply(conversation_code, state, current_lang)
+    row_status = str((row or {}).get("payment_status") or "").upper()
+    if row_status == "SUCCESS" and row.get("gateway_link_id"):
+        return _razorpay_success_reply(conversation_code, state, current_lang, row)
+
+    entities = state.setdefault("entities", {})
+    doc_id = state.get("selected_doctor_id") or entities.get("doctor_id")
+    doc_info = resolve_doctor_details(int(doc_id)) if doc_id else {}
+    context = _build_checkout_context(conversation_code, state, doc_id, doc_info)
+    if not all(context[k] for k in ("patient_id", "doctor_id", "appointment_date", "appointment_time")):
+        return _razorpay_reply(
+            conversation_code, state, current_lang,
+            "Some booking details are missing, so we can't take a payment yet. Please book your appointment again.",
+            [{"id": "btn_book_appt", "title": "Book Appointment"}, language_service.get_translated_button("btn_main_menu", current_lang)]
+        )
+    appt_date, appt_time = context["appointment_date"], context["appointment_time"]
+    has_open_link = bool(row_status == "PENDING" and row.get("gateway_link_id"))
+
+    # The slot is not held, so check it on every press.
+    res_slots = tool_registry.tool_get_available_slots(conversation_code, context["doctor_id"], appt_date)
+    if not res_slots.get("success"):
+        return _razorpay_link_failed_reply(conversation_code, state, current_lang)
+    avail = res_slots.get("slots") or []
+    if appt_time not in avail:
+        prefix = f"Sorry, *{format_time_12h(appt_time)}* is no longer available on *{appt_date}*.\n\n"
+        if has_open_link:
+            # The patient must not pay for a slot that is gone.
+            outcome = _razorpay_release_link(pay_id)
+            if outcome == "PAID":
+                return _razorpay_paid_waiting_reply(conversation_code, state, current_lang)
+            if outcome == "RELEASED":
+                try:
+                    payment_gateway_service.mark_payment_cancelled(pay_id)
+                except Exception as e:
+                    print(f"[RAZORPAY_CANCEL_ERR] payment={pay_id} update error={type(e).__name__}")
+            else:
+                prefix += "Please don't use the earlier payment link.\n\n"
+        state["payment_id"] = None
+        state["payment_reference"] = None
+        entities["appointment_time"] = None
+        if avail:
+            res_p = build_verified_slot_selection_response(conversation_code, state, context["doctor_id"], doc_info, appt_date, avail, current_lang=current_lang)
+        else:
+            res_p = build_verified_date_selection_response(conversation_code, state, context["doctor_id"], doc_info, failed_date=appt_date, current_lang=current_lang)
+        res_p["response"] = prefix + res_p["response"]
+        return res_p
+
+    # A link belongs to one booking: when the details changed, close the old link first.
+    needs_new_row = row_status != "PENDING" or bool(row.get("bill_id") or row.get("appointment_id"))
+    if has_open_link and not needs_new_row and not _is_same_booking(row.get("checkout_context"), context):
+        outcome = _razorpay_release_link(pay_id)
+        if outcome == "PAID":
+            return _razorpay_paid_waiting_reply(conversation_code, state, current_lang)
+        if outcome == "FAILED":
+            return _razorpay_link_failed_reply(conversation_code, state, current_lang)
+        needs_new_row = True
+        try:
+            payment_gateway_service.mark_payment_cancelled(pay_id)
+        except Exception as e:
+            print(f"[RAZORPAY_CANCEL_ERR] payment={pay_id} update error={type(e).__name__}")
+
+    def start_new_payment():
+        created = payment_gateway_service.create_pending_payment(
+            patient_id=state.get("selected_patient_id") or state.get("dependent_patient_id") or context["patient_id"],
+            amount=doc_info.get("consultation_fee") or 800,
+            payment_method=state.get("payment_method") or "UPI",
+            checkout_context=context
+        )
+        state["payment_id"] = created["payment_id"]
+        state["payment_reference"] = created["payment_reference"]
+        return created["payment_id"]
+
+    expired_notice = ""
+    try:
+        if needs_new_row:
+            pay_id = start_new_payment()
+        else:
+            payment_gateway_service.save_checkout_context(pay_id, context)
+        try:
+            link = payment_gateway_service.create_payment_link_for_payment(pay_id)
+        except payment_gateway_service.PaymentLinkExpiredError:
+            payment_gateway_service.mark_link_expired(pay_id)
+            pay_id = start_new_payment()
+            expired_notice = "Your previous payment link has expired, so here is a new one.\n\n"
+            link = payment_gateway_service.create_payment_link_for_payment(pay_id)
+    except Exception as e:
+        print(f"[RAZORPAY_LINK_ERR] payment={pay_id} error={type(e).__name__}")
+        return _razorpay_link_failed_reply(conversation_code, state, current_lang)
+
+    rupees, paise = divmod(link["amount_paise"], 100)
+    amount_str = f"{rupees}.{paise:02d}" if paise else str(rupees)
+    state["payment_status"] = "PENDING"
+    state["payment_amount"] = link["amount_paise"] / 100
+    state["conversation_state"] = "AWAITING_PAYMENT"
+    resp = (
+        f"{expired_notice}"
+        f"💳 *Payment for your appointment*\n\n"
+        f"Doctor: {doc_info.get('name', 'Doctor')}\n"
+        f"Date: {appt_date}\n"
+        f"Time: {format_time_12h(appt_time)}\n"
+        f"Amount: ₹{amount_str}\n\n"
+        f"{RAZORPAY_LINK_WORDING}"
+    )
+    follow_up_buttons = [dict(RAZORPAY_STATUS_BUTTON), dict(RAZORPAY_CANCEL_BUTTON)]
+    reply = _razorpay_reply(conversation_code, state, current_lang, resp, follow_up_buttons)
+    reply["payment_link"] = {
+        "url": link["gateway_link_url"],
+        "display_text": f"Pay Rs {amount_str}"[:20],
+        "body": resp,
+        "follow_up": {"text": "After paying, you can check the status here, or cancel.", "buttons": follow_up_buttons}
+    }
+    return reply
+
+
 def process_agent_message(conversation_code: str, patient_code: str, message_text: str, language_override: str = None, interactive_id: str = None, metadata: Optional[dict] = None) -> dict:
     """
     Core NLP Orchestration:
@@ -5851,6 +6227,10 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                 fee_str = f"₹{int(fee_val):,}" if (isinstance(fee_val, float) and fee_val.is_integer()) or isinstance(fee_val, int) else f"₹{fee_val:,.2f}"
                 pay_ref = state.get("payment_reference") or f"PAYBILL{datetime.datetime.now().strftime('%Y%m%d%H%M%S')}{random.randint(1000, 9999)}"
                 pay_db_id = state.get("payment_id")
+                if pay_db_id and payment_gateway_service.is_razorpay_enabled() and razorpay_row_is_locked(pay_db_id):
+                    # A row with a payment link is never edited or revived: start a new one.
+                    pay_db_id = None
+                    pay_ref = f"PAYBILL{datetime.datetime.now().strftime('%Y%m%d%H%M%S')}{random.randint(1000, 9999)}"
 
                 if pay_db_id:
                     conn = db_config.get_db_connection()
@@ -5893,8 +6273,9 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                 state["payment_amount"] = fee_val
                 state["conversation_state"] = "MOCK_PAYMENT_PROMPT"
 
+                prompt_title, prompt_note = payment_prompt_wording(link_available=False)
                 resp = (
-                    f"💳 *Mock Payment*\n\n"
+                    f"💳 *{prompt_title}*\n\n"
                     f"Patient: {p_name}\n"
                     f"Patient ID: {p_code}\n\n"
                     f"Bill Reference:\n{b_num}\n\n"
@@ -5902,8 +6283,7 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                     f"Outstanding Amount:\n{fee_str}\n\n"
                     f"Amount:\n{fee_str}\n\n"
                     f"Payment Method:\n{display_name}\n\n"
-                    f"This is a demo payment for the Hospital Patient Desk.\n"
-                    f"No real payment will be processed."
+                    f"{prompt_note}"
                 )
                 pay_prompt_buttons = [
                     {"id": "btn_pay_exec", "title": f"Pay {fee_str}"},
@@ -5955,6 +6335,10 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
             pat_id = state.get("selected_patient_id") or state.get("dependent_patient_id") or state.get("patient_id")
             pay_ref = state.get("payment_reference") or f"PAY{datetime.datetime.now().strftime('%Y%m%d%H%M%S')}{random.randint(1000, 9999)}"
             pay_db_id = state.get("payment_id")
+            if pay_db_id and payment_gateway_service.is_razorpay_enabled() and razorpay_row_is_locked(pay_db_id):
+                # A row with a payment link is never edited or revived: start a new one.
+                pay_db_id = None
+                pay_ref = f"PAY{datetime.datetime.now().strftime('%Y%m%d%H%M%S')}{random.randint(1000, 9999)}"
 
             if pay_db_id:
                 conn = db_config.get_db_connection()
@@ -5997,16 +6381,16 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
             state["payment_amount"] = fee_val
             state["conversation_state"] = "MOCK_PAYMENT_PROMPT"
 
+            prompt_title, prompt_note = payment_prompt_wording(link_available=not state.get("is_balance_payment"))
             resp = (
-                f"💳 *Mock Payment*\n\n"
+                f"💳 *{prompt_title}*\n\n"
                 f"Doctor: {doc_info['name']}\n"
                 f"Department: {doc_info['department']}\n"
                 f"Date: {appt_date}\n"
                 f"Time: {format_time_12h(appt_time)}\n\n"
                 f"Amount: {fee_str}\n"
                 f"Payment Method: {display_name}\n\n"
-                f"This is a demo payment for the Hospital Patient Desk.\n"
-                f"No real payment will be processed."
+                f"{prompt_note}"
             )
             pay_prompt_buttons = [
                 {"id": "btn_pay_exec", "title": f"Pay {fee_str}"},
@@ -6018,7 +6402,13 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
             log_message_to_db(conversation_code, "AI_AGENT", resp, current_lang, "BOOK_APPOINTMENT", state)
             return {"response": resp, "intent": "BOOK_APPOINTMENT", "language": current_lang, "interactive_buttons": pay_prompt_buttons}
 
+        elif btn_id == "btn_pay_status" and payment_gateway_service.is_razorpay_enabled():
+            return handle_razorpay_status(conversation_code, state, current_lang)
+
         elif btn_id in ["btn_pay_exec", "btn_pay_desk"]:
+            if payment_gateway_service.is_razorpay_enabled():
+                return handle_razorpay_pay(conversation_code, state, current_lang, btn_id)
+
             p_context = state.get("payment_context")
 
             if p_context == "BILL_PAYMENT":
@@ -6433,6 +6823,10 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                 return {"response": resp, "intent": "BOOK_APPOINTMENT", "language": current_lang, "interactive_buttons": buttons}
 
         elif btn_id == "btn_pay_change":
+            if payment_gateway_service.is_razorpay_enabled():
+                blocked = razorpay_block_cancel(conversation_code, state, current_lang)
+                if blocked:
+                    return blocked
             p_context = state.get("payment_context")
             pay_id = state.get("payment_id")
             if pay_id:
@@ -6773,6 +7167,10 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                 }
 
         elif btn_id == "btn_pay_cancel":
+            if payment_gateway_service.is_razorpay_enabled():
+                blocked = razorpay_block_cancel(conversation_code, state, current_lang)
+                if blocked:
+                    return blocked
             p_context = state.get("payment_context")
             pay_id = state.get("payment_id")
             if pay_id:

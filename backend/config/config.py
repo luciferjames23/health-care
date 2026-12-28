@@ -24,3 +24,10 @@ class Config:
     POSTGRES_USER = os.getenv("POSTGRES_USER", "")
     POSTGRES_PASSWORD = os.getenv("POSTGRES_PASSWORD", "")
 
+    # Razorpay (Test Mode keys start with rzp_test_). Never log the secrets.
+    RAZORPAY_KEY_ID = os.getenv("RAZORPAY_KEY_ID", "")
+    RAZORPAY_KEY_SECRET = os.getenv("RAZORPAY_KEY_SECRET", "")
+    RAZORPAY_WEBHOOK_SECRET = os.getenv("RAZORPAY_WEBHOOK_SECRET", "")
+
+    # Payment mode: 'mock' (default, existing MOCKTXN flow) or 'razorpay'.
+    PAYMENT_MODE = (os.getenv("PAYMENT_MODE", "mock") or "mock").strip().lower()

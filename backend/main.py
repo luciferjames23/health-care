@@ -237,7 +237,7 @@ async def global_exception_handler(request, exc):
 
 # Login policy. Every router below needs a signed-in hospital user; patient sessions get 403.
 # Public on purpose: /health, /api/v1/health, "/", /static, /api/mobile/v1/* (own auth),
-# /api/whatsapp/webhook, /api/auth/login and /api/auth/forgot-password/*.
+# /api/whatsapp/webhook, /api/razorpay/webhook (signature checked), /api/auth/login and /api/auth/forgot-password/*.
 # tests/test_route_protection.py fails if a router is mounted without a decision here.
 STAFF_ONLY = [Depends(require_staff)]
 SIGNED_IN = [Depends(get_current_user)]
@@ -334,6 +334,13 @@ def on_startup():
     except Exception as e:
         import logging
         logging.getLogger("uvicorn").warning("Push reminder scheduler on startup: %s", type(e).__name__)
+
+    try:
+        from services.razorpay_reconcile_scheduler import start_razorpay_reconcile_scheduler
+        start_razorpay_reconcile_scheduler(app)
+    except Exception as e:
+        import logging
+        logging.getLogger("uvicorn").warning("Razorpay reconcile job on startup: %s", e)
 
     try:
         from db.init_clinical_tables import init_clinical_tables
@@ -465,6 +472,10 @@ from routers.imaging_orders import router as imaging_orders_router
 app.include_router(imaging_orders_router, dependencies=STAFF_ONLY)
 from routers.service_billing import router as service_billing_router
 app.include_router(service_billing_router, dependencies=STAFF_ONLY)
+from routers.payment_gateway import router as payment_gateway_router
+app.include_router(payment_gateway_router, dependencies=STAFF_ONLY)
+from routers.razorpay_webhook import router as razorpay_webhook_router
+app.include_router(razorpay_webhook_router)  # public on purpose: authenticated by X-Razorpay-Signature
 from routers.diagnostic_preparation import router as diagnostic_preparation_router
 app.include_router(diagnostic_preparation_router, dependencies=STAFF_ONLY)
 from routers.radiology_clarifications import router as clarification_router
