@@ -47,7 +47,10 @@ def columns(sql, table):
 
 def test_files_exist_and_sort_after_existing_migrations():
     sql_files = sorted(f for f in os.listdir(MIGRATIONS_DIR) if f.endswith(".sql"))
-    assert sql_files[-13:] == list(FILES.values())
+    mobile_files = list(FILES.values())
+    start = sql_files.index(mobile_files[0])
+    assert sql_files[start:start + len(mobile_files)] == mobile_files
+    assert start > sql_files.index("049_create_whatsapp_flow_tokens.sql")
 
 
 @pytest.mark.parametrize("key", ["050", "051", "052", "054", "055", "056", "057", "059", "060", "061", "062"])
