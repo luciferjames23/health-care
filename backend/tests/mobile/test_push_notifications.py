@@ -370,3 +370,37 @@ def test_another_accounts_token_never_gets_the_appointment(hospital, expo):
     # The other account's number is not the patient's: nothing goes there even if the token is active.
     push.send_event(push.BOOKING_CONFIRMED, appointment(hospital)["id"])
     assert OTHER_TOKEN not in [m["to"] for m in expo.messages]
+
+
+def test_reminder_not_claimed_without_active_token(hospital, expo, now):
+    hospital.devices.clear()
+    appointment(hospital)
+    assert push.run_reminders(ist(2026, 12, 15, 11, 0)) == 0
+    assert hospital.notification_log == {}
+    assert expo.messages == []
+    hospital.device_upsert(None, PHONE, TOKEN, "android", "device-1", now.now)
+    assert push.run_reminders(ist(2026, 12, 15, 11, 5)) == 1
+    assert len(expo.messages) == 1
+
+
+def test_reminder_not_claimed_when_notifications_disabled(client, hospital, expo):
+    assert client.put("/api/mobile/v1/account", headers=auth(), json={"notifications_enabled": False}).status_code == 200
+    appointment(hospital)
+    assert push.run_reminders(ist(2026, 12, 15, 11, 0)) == 0
+    assert hospital.notification_log == {}
+    assert expo.messages == []
+    assert client.put("/api/mobile/v1/account", headers=auth(), json={"notifications_enabled": True}).status_code == 200
+    assert push.run_reminders(ist(2026, 12, 15, 11, 5)) == 1
+    assert len(expo.messages) == 1
+
+
+def test_reminder_claim_released_on_network_failure(hospital, expo, monkeypatch):
+    appointment(hospital)
+    def down(url, payload):
+        raise push_sender.PushUnavailable()
+    monkeypatch.setattr(push_sender, "_post", down)
+    assert push.run_reminders(ist(2026, 12, 15, 11, 0)) == 0
+    assert hospital.notification_log == {}
+    monkeypatch.setattr(push_sender, "_post", expo)
+    assert push.run_reminders(ist(2026, 12, 15, 11, 5)) == 1
+    assert len(expo.messages) == 1

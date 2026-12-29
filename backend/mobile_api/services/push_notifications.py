@@ -222,10 +222,22 @@ def run_reminders(now: Optional[datetime] = None) -> int:
         if kind is None:
             continue
         with db.transaction() as cur:
+            tokens = recipients(cur, appointment["patient_id"])
+            if not tokens:
+                continue
             if not repo.notification_claim(cur, appointment["booking_id"], kind, now):
                 continue  # sent before, or by another process
-            tokens = recipients(cur, appointment["patient_id"])
-        accepted += deliver([build_message(t, kind, appointment, today) for t in tokens])
+        messages = [build_message(t, kind, appointment, today) for t in tokens]
+        try:
+            sent = deliver(messages)
+        except Exception:
+            with db.transaction() as cur:
+                repo.notification_forget(cur, appointment["booking_id"], [kind])
+            raise
+        if sent == 0:
+            with db.transaction() as cur:
+                repo.notification_forget(cur, appointment["booking_id"], [kind])
+        accepted += sent
     return accepted
 
 
