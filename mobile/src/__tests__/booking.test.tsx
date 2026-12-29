@@ -133,7 +133,7 @@ test('a retry after a network failure repeats the same key and details; a new bo
   await chooseSlot();
   await tap('Confirm booking');
 
-  expect(screen.getByText('No connection, try again')).toBeTruthy();
+  expect(screen.getByText('Cannot reach the server. Check your internet connection and try again.')).toBeTruthy();
   expect(screen.getByText(/will not book twice/)).toBeTruthy();
   expect(screen.getByLabelText('Reason for the visit').props.editable).toBe(false);
 
@@ -206,7 +206,7 @@ test('without patients the confirm screen says why and can load them', async () 
   api.defaults.adapter = (config) => (config.url === '/patients' ? offline(config) : online(config));
   await open('/book');
   await chooseSlot();
-  expect(screen.getByText('No connection, try again')).toBeTruthy();
+  expect(screen.getByText('Cannot reach the server. Check your internet connection and try again.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Confirm booking' })).toBeNull();
 
   api.defaults.adapter = online;

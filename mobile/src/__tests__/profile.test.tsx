@@ -177,17 +177,17 @@ test('an account without family members', async () => {
 test('offline: an error and a retry, no crash', async () => {
   offline = () => true;
   await open();
-  expect(screen.getByText('No connection, try again')).toBeTruthy();
+  expect(screen.getByText('Cannot reach the server. Check your internet connection and try again.')).toBeTruthy();
 
   offline = (config) => config.url === '/account';
   await tap('Try again');
   expect(screen.getByText('PT00001')).toBeTruthy();
-  expect(screen.getByText('No connection, try again')).toBeTruthy(); // the mobile number
+  expect(screen.getByText('Cannot reach the server. Check your internet connection and try again.')).toBeTruthy(); // the mobile number
 
   offline = () => false;
   await tap('Try again');
   expect(screen.getByText('•••••• 3210')).toBeTruthy();
-  expect(screen.queryByText('No connection, try again')).toBeNull();
+  expect(screen.queryByText('Cannot reach the server. Check your internet connection and try again.')).toBeNull();
 });
 
 test('an expired access token is refreshed', async () => {
@@ -392,7 +392,7 @@ test('offline while saving: the message is shown, the form stays, and a retry wo
   await fireEvent.changeText(screen.getByLabelText('First name'), 'Renamed');
   offline = () => true;
   await tap('Save');
-  expect(screen.getByText('No connection, try again')).toBeTruthy();
+  expect(screen.getByText('Cannot reach the server. Check your internet connection and try again.')).toBeTruthy();
   expect(screen.getByLabelText('First name').props.value).toBe('Renamed');
   offline = () => false;
   await tap('Save');

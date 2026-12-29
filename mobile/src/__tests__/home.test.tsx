@@ -127,7 +127,7 @@ test('a network failure shows the message, keeps the list and the session, and c
   });
   await fireEvent.press(button());
 
-  expect(await screen.findByText('No connection, try again')).toBeTruthy();
+  expect(await screen.findByText('Cannot reach the server. Check your internet connection and try again.')).toBeTruthy();
   await expectReady();
   expect(screen.getByText('First - SELF')).toBeTruthy();
   expect(screen.queryByText(/^Updated/)).toBeNull();
@@ -135,7 +135,7 @@ test('a network failure shows the message, keeps the list and the session, and c
 
   await fireEvent.press(button());
   expect(await screen.findByText(/^Updated/)).toBeTruthy();
-  expect(screen.queryByText('No connection, try again')).toBeNull();
+  expect(screen.queryByText('Cannot reach the server. Check your internet connection and try again.')).toBeNull();
 });
 
 test('pull-to-refresh loads the patients and retries hospital details that failed', async () => {

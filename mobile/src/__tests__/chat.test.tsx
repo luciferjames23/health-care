@@ -193,10 +193,10 @@ test('loads the history, oldest first, with times', async () => {
 test('a history that fails to load can be loaded again', async () => {
   historyAnswers = [offline];
   await open();
-  expect(screen.getByText('No connection, try again')).toBeTruthy();
+  expect(screen.getByText('Cannot reach the server. Check your internet connection and try again.')).toBeTruthy();
   await tap('Try again');
   expect(screen.getByText('Old answer')).toBeTruthy();
-  expect(screen.queryByText('No connection, try again')).toBeNull();
+  expect(screen.queryByText('Cannot reach the server. Check your internet connection and try again.')).toBeNull();
 });
 
 test('sends text once, shows it as pending with "typing...", then the reply', async () => {
@@ -273,12 +273,12 @@ test('without a connection the typed text goes back to the box', async () => {
   answers = [offline];
   await open();
   await send('Hi');
-  expect(screen.getByText('No connection, try again')).toBeTruthy();
+  expect(screen.getByText('Cannot reach the server. Check your internet connection and try again.')).toBeTruthy();
   expect(input().props.value).toBe('Hi');
   expect(screen.queryByText('Hi')).toBeNull();
   await tap('Send');
   expect(screen.getByText('Default answer')).toBeTruthy();
-  expect(screen.queryByText('No connection, try again')).toBeNull();
+  expect(screen.queryByText('Cannot reach the server. Check your internet connection and try again.')).toBeNull();
 });
 
 test('without a connection, text typed meanwhile is not overwritten', async () => {
@@ -298,7 +298,7 @@ test('without a connection the quick replies come back', async () => {
   await open();
   await send('Hi');
   await tap('Timings');
-  expect(screen.getByText('No connection, try again')).toBeTruthy();
+  expect(screen.getByText('Cannot reach the server. Check your internet connection and try again.')).toBeTruthy();
   expect(button('Timings')).toBeTruthy();
 });
 
@@ -402,7 +402,7 @@ describe('PDF files', () => {
     ['an empty file', download(new ArrayBuffer(0)), NOT_DOWNLOADED],
     ['content that is not a PDF', download(new Uint8Array([0x3c, 0x68, 0x74, 0x6d, 0x6c]).buffer), NOT_DOWNLOADED],
     ['an expired link', fail(404, 'NOT_FOUND'), 'This file link has expired. Please ask for the file again.'],
-    ['no connection', offline, 'No connection, try again'],
+    ['no connection', offline, 'Cannot reach the server. Check your internet connection and try again.'],
   ])('%s is explained and nothing is saved or opened', async (_name, failure, message) => {
     await openWithPdf('android', failure, download(PDF_BYTES));
     await tap(PDF_BUTTON);

@@ -179,7 +179,7 @@ test('lists both scopes, for the patient chosen in the header', async () => {
 test('shows a load error with a retry; a failed pull-to-refresh keeps the list', async () => {
   once.set(UPCOMING, offline);
   await open();
-  expect(screen.getByText('No connection, try again')).toBeTruthy();
+  expect(screen.getByText('Cannot reach the server. Check your internet connection and try again.')).toBeTruthy();
   await tap('Try again');
   expect(screen.getByTestId('appointment-APT1')).toBeTruthy();
 
@@ -190,10 +190,10 @@ test('shows a load error with a retry; a failed pull-to-refresh keeps the list',
   };
   once.set(UPCOMING, offline);
   await pull();
-  expect(screen.getByText('No connection, try again')).toBeTruthy();
+  expect(screen.getByText('Cannot reach the server. Check your internet connection and try again.')).toBeTruthy();
   expect(screen.getByTestId('appointment-APT1')).toBeTruthy();
   await pull();
-  expect(screen.queryByText('No connection, try again')).toBeNull();
+  expect(screen.queryByText('Cannot reach the server. Check your internet connection and try again.')).toBeNull();
 });
 
 test('the buttons follow can_cancel and can_reschedule', async () => {
@@ -242,7 +242,7 @@ test('without a reason, and after a network failure, cancelling can be tried aga
   await tap('Cancel appointment');
   once.set(CANCEL, offline);
   await tap('Yes, cancel it');
-  expect(screen.getByText('No connection, try again')).toBeTruthy();
+  expect(screen.getByText('Cannot reach the server. Check your internet connection and try again.')).toBeTruthy();
 
   await tap('Yes, cancel it');
   expect(screen.getByText('Your appointment is cancelled.')).toBeTruthy();

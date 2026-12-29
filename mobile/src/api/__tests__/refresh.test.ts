@@ -75,7 +75,10 @@ test.each([
 
   const error = await api.get('/a').catch((e: unknown) => e);
 
-  expect(toApiError(error)).toEqual({ error_code: 'NETWORK_ERROR', message: 'No connection, try again' });
+  expect(toApiError(error)).toEqual({
+    error_code: 'NETWORK_ERROR',
+    message: 'Cannot reach the server. Check your internet connection and try again.',
+  });
   expect(await getTokens()).toEqual(OLD);
   expect(onExpired).not.toHaveBeenCalled();
 

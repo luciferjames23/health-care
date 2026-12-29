@@ -13,7 +13,8 @@ const MESSAGES: Record<string, string> = {
   OTP_EXPIRED: 'This code has expired. Tap "Resend code" to get a new one.',
   OTP_LOCKED: 'Too many wrong attempts. Tap "Resend code" to get a new one.',
   UNAUTHORIZED: 'Session expired. Please sign in again.',
-  NETWORK_ERROR: 'No connection, try again',
+  NETWORK_ERROR: 'Cannot reach the server. Check your internet connection and try again.',
+  INTERNAL_ERROR: 'Server error, please try again later.',
   SLOT_TAKEN: 'That time was just taken. Please choose another.',
   SLOT_IN_PAST: 'That time has already passed. Please choose another.',
   DOCTOR_UNAVAILABLE: 'The doctor is not available. Please choose another time or doctor.',
@@ -54,6 +55,7 @@ export function toApiError(error: unknown): AppError {
     }
     // Answered by the tunnel or a proxy because the backend is down.
     if (response.status >= 502 || response.headers['ngrok-error-code']) return networkError();
+    if (response.status === 500) return { error_code: 'INTERNAL_ERROR', message: MESSAGES.INTERNAL_ERROR };
   }
   return { error_code: 'UNKNOWN', message: UNKNOWN_MESSAGE };
 }
