@@ -252,7 +252,8 @@ def test_refresh_rotation(client, registered, whatsapp):
 def test_refresh_reuse_revokes_everything(client, registered, whatsapp, clock):
     first = login(client, whatsapp)
     second = refresh(client, first["refresh_token"]).json()
-    # attacker (or a buggy client) replays the rotated token
+    clock.advance(seconds=31)
+    # attacker (or a buggy client) replays the rotated token after the 30s grace window
     assert_error(refresh(client, first["refresh_token"]), 401, "UNAUTHORIZED")
     assert all(r["revoked_at"] is not None for r in registered.refresh_tokens)
     assert_error(refresh(client, second["refresh_token"]), 401, "UNAUTHORIZED")
@@ -263,8 +264,40 @@ def test_reuse_only_revokes_that_phone(client, registered, whatsapp, clock):
     other = login(client, whatsapp, "+919810009999")
     first = login(client, whatsapp)
     refresh(client, first["refresh_token"])
-    refresh(client, first["refresh_token"])  # reuse
+    clock.advance(seconds=31)
+    refresh(client, first["refresh_token"])  # reuse after grace window
     assert refresh(client, other["refresh_token"]).status_code == 200
+
+
+def test_refresh_retry_within_grace_window_returns_same_tokens(client, registered, whatsapp, clock):
+    first = login(client, whatsapp)
+    second = refresh(client, first["refresh_token"]).json()
+    clock.advance(seconds=15)
+    retry = refresh(client, first["refresh_token"])
+    assert retry.status_code == 200
+    assert retry.json() == second
+    assert refresh(client, second["refresh_token"]).status_code == 200
+
+
+def test_refresh_reuse_after_grace_window_revokes(client, registered, whatsapp, clock):
+    first = login(client, whatsapp)
+    second = refresh(client, first["refresh_token"]).json()
+    clock.advance(seconds=31)
+    assert_error(refresh(client, first["refresh_token"]), 401, "UNAUTHORIZED")
+    assert_error(refresh(client, second["refresh_token"]), 401, "UNAUTHORIZED")
+
+
+def test_refresh_grace_retry_does_not_affect_other_device(client, registered, whatsapp, clock):
+    device1 = login(client, whatsapp)
+    clock.advance(seconds=31)
+    request_otp(client)
+    device2 = verify(client, sent_code(whatsapp), device_id="device-2").json()
+    rotated1 = refresh(client, device1["refresh_token"]).json()
+    clock.advance(seconds=10)
+    retry1 = refresh(client, device1["refresh_token"])
+    assert retry1.status_code == 200
+    assert retry1.json() == rotated1
+    assert refresh(client, device2["refresh_token"]).status_code == 200
 
 
 def test_refresh_expired(client, registered, whatsapp, clock):

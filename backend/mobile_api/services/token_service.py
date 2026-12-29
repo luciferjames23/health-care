@@ -8,9 +8,10 @@ that phone (stolen-token detection).
 """
 import hashlib
 import secrets
+import threading
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 from api.auth_helper import decode_token, encode_token
 from mobile_api.errors import NOT_REGISTERED, UNAUTHORIZED, MobileError
@@ -18,8 +19,12 @@ from mobile_api.services import db, patient_scope, repo
 
 ACCESS_TTL_SECONDS = 30 * 60
 REFRESH_TTL = timedelta(days=30)
+REFRESH_GRACE_WINDOW = timedelta(seconds=30)
 TOKEN_TYPE = "mobile_access"
 AUTH_METHOD = "mobile_otp"
+
+_grace_lock = threading.Lock()
+_grace_cache: Dict[Tuple[int, str], Tuple[datetime, int, Dict[str, Any]]] = {}
 
 
 def _now() -> datetime:
@@ -78,15 +83,48 @@ def _unauthorized(message: str = "Please sign in again") -> MobileError:
     return MobileError(401, UNAUTHORIZED, message)
 
 
+def _utc(dt: datetime) -> datetime:
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+
+
+def _cache_grace(old_id: int, old_hash: str, new_id: int, tokens: Dict[str, Any], now: datetime) -> None:
+    cutoff = now - REFRESH_GRACE_WINDOW
+    with _grace_lock:
+        expired = [k for k, (ts, _, _) in _grace_cache.items() if ts < cutoff]
+        for k in expired:
+            _grace_cache.pop(k, None)
+        _grace_cache[(old_id, old_hash)] = (now, new_id, dict(tokens))
+
+
+def _pop_or_get_grace(old_id: int, old_hash: str, replaced_by: int, now: datetime) -> Optional[Dict[str, Any]]:
+    with _grace_lock:
+        entry = _grace_cache.get((old_id, old_hash))
+        if entry is None:
+            return None
+        ts, new_id, tokens = entry
+        if new_id != replaced_by or now - ts > REFRESH_GRACE_WINDOW:
+            _grace_cache.pop((old_id, old_hash), None)
+            return None
+        return dict(tokens)
+
+
 def refresh(refresh_token: str) -> Dict[str, Any]:
     now = _now()
+    token_hash = hash_refresh_token(refresh_token or "")
     with db.transaction() as cur:
-        row = repo.refresh_get_for_update(cur, hash_refresh_token(refresh_token or ""))
+        row = repo.refresh_get_for_update(cur, token_hash)
         if row is None:
             raise _unauthorized()
         phone = row["phone"]
-        if row.get("revoked_at") is not None:
-            # Reuse of a rotated/revoked token: assume theft, end every session of this phone.
+        revoked_at = row.get("revoked_at")
+        if revoked_at is not None:
+            replaced_by = row.get("replaced_by")
+            if replaced_by is not None and (now - _utc(revoked_at)) <= REFRESH_GRACE_WINDOW:
+                cached = _pop_or_get_grace(row["id"], token_hash, replaced_by, now)
+                if cached is not None:
+                    return cached
+                raise MobileError(409, "TOKEN_ROTATED", "Session was just refreshed; please retry")
+            # Reuse of a rotated/revoked token outside the grace window: assume theft, end every session of this phone.
             repo.refresh_revoke_all(cur, phone, now)
             raise _unauthorized()
         if row["expires_at"] <= now:
@@ -100,6 +138,7 @@ def refresh(refresh_token: str) -> Dict[str, Any]:
 
         tokens, new_id = _issue_pair(cur, phone, account.primary_id, row.get("device_id"), now)
         repo.refresh_rotate(cur, row["id"], new_id, now)
+        _cache_grace(row["id"], token_hash, new_id, tokens, now)
         return tokens
 
 
