@@ -380,11 +380,9 @@ def request_otp(body: RequestOTPRequest):
             "email": target_email
         }
 
-        # Send via email (and print to console/log)
+        # Send via email
         if target_email:
             send_otp_email(target_email, display_name, otp_code)
-
-        print(f"\n[OTP GENERATED] For {username} ({target_phone} / {target_email}): OTP = {otp_code}\n")
 
         masked_phone = f"******{target_phone[-4:]}" if target_phone and len(target_phone) >= 4 else "registered phone"
         masked_email = f"***@{target_email.split('@')[-1]}" if target_email and "@" in target_email else "registered email"

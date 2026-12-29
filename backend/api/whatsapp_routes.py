@@ -354,7 +354,7 @@ def resolve_context_aware_interactive_titles(agent_res: dict) -> Tuple[str, str]
 def process_and_send_reply(session_code: str, sender_num: str, message_id: str, body_text: str, button_id: str = None, language_override: str = None):
     t_total_start = time.monotonic()
     masked_num = f"***{sender_num[-4:]}" if sender_num and len(sender_num) >= 4 else "****"
-    print(f"[TRACE_WH] [PROCESS_REPLY_ENTER] wamid={message_id} | session={session_code} | text='{body_text}' | button_id={button_id}")
+    print(f"[TRACE_WH] [PROCESS_REPLY_ENTER] wamid={message_id} | session={session_code} | text_len={len(body_text or '')} | button_id={button_id}")
 
     if message_id:
         with _processing_lock:
@@ -618,7 +618,8 @@ def process_voice_reply(session_id: str, from_number: str, msg_id: str, audio_da
     outcome = "error"
     media_id = audio_data.get("id")
     temp_audio_path = None
-    print(f"[VOICE_MESSAGE_RECEIVED] wamid={msg_id}, media_id={media_id}, from={from_number}")
+    masked_from = f"***{from_number[-4:]}" if from_number and len(from_number) >= 4 else "****"
+    print(f"[VOICE_MESSAGE_RECEIVED] wamid={msg_id}, media_id={media_id}, from={masked_from}")
 
     def _mark(stage: str, since: float) -> float:
         now = time.perf_counter()
@@ -654,7 +655,7 @@ def process_voice_reply(session_id: str, from_number: str, msg_id: str, audio_da
             _send_voice_fallback(session_id, from_number, msg_id, "NOT_UNDERSTOOD")
             return {"status": "error", "detail": "STT transcription failed"}
 
-        print(f"[VOICE_TRANSCRIPTION_COMPLETED] transcript='{transcript}', lang={detected_lang}")
+        print(f"[VOICE_TRANSCRIPTION_COMPLETED] media_id={media_id}, chars={len(transcript)}, lang={detected_lang}")
 
         # Log incoming VOICE message in DB
         agent_service.log_message_to_db(
@@ -1004,10 +1005,11 @@ def handle_whatsapp_webhook(payload: dict, background_tasks: Optional[Background
     if not from_number:
         return {"status": "ok", "detail": "Missing sender WaID"}
 
-    print(f"[WHATSAPP_MESSAGE_RECEIVED] wamid={msg_id}, type={msg_type}, from={from_number}")
+    masked_from = f"***{from_number[-4:]}" if from_number and len(from_number) >= 4 else "****"
+    print(f"[WHATSAPP_MESSAGE_RECEIVED] wamid={msg_id}, type={msg_type}, from={masked_from}")
 
     trace_id = f"tr_{uuid.uuid4().hex[:8]}"
-    print(f"[TRACE_WH] [WEBHOOK_HIT] trace_id={trace_id} | wamid={msg_id} | type={msg_type} | from={from_number}")
+    print(f"[TRACE_WH] [WEBHOOK_HIT] trace_id={trace_id} | wamid={msg_id} | type={msg_type} | from={masked_from}")
 
     # Layer 1 Idempotency Guard: Atomic PostgreSQL & In-Memory Claim at Entry Point
     if msg_id:
