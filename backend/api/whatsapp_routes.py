@@ -70,9 +70,11 @@ def ensure_idempotency_table_exists():
     global _idempotency_table_created
     if _idempotency_table_created:
         return
-    conn = db_config.get_db_connection()
-    cur = conn.cursor()
+    conn = None
+    cur = None
     try:
+        conn = db_config.get_db_connection()
+        cur = conn.cursor()
         cur.execute("""
             CREATE TABLE IF NOT EXISTS processed_inbound_wamids (
                 wamid VARCHAR(255) PRIMARY KEY,
@@ -84,8 +86,10 @@ def ensure_idempotency_table_exists():
     except Exception as e:
         print(f"[ERROR] Failed creating processed_inbound_wamids table: {e}")
     finally:
-        cur.close()
-        conn.close()
+        if cur is not None:
+            cur.close()
+        if conn is not None:
+            conn.close()
 
 
 def claim_inbound_wamid(msg_id: str) -> bool:
@@ -100,15 +104,14 @@ def claim_inbound_wamid(msg_id: str) -> bool:
     with _wamid_lock:
         if msg_id in _processed_test_wamids:
             return False
-        _processed_test_wamids.add(msg_id)
-        if len(_processed_test_wamids) > 5000:
-            _processed_test_wamids.clear()
 
     # 2. Atomic PostgreSQL claim
     ensure_idempotency_table_exists()
-    conn = db_config.get_db_connection()
-    cur = conn.cursor()
+    conn = None
+    cur = None
     try:
+        conn = db_config.get_db_connection()
+        cur = conn.cursor()
         cur.execute("""
             INSERT INTO processed_inbound_wamids (wamid, processed_at)
             VALUES (%s, CURRENT_TIMESTAMP)
@@ -116,13 +119,19 @@ def claim_inbound_wamid(msg_id: str) -> bool:
         """, (msg_id,))
         conn.commit()
         claimed = (cur.rowcount > 0)
+        with _wamid_lock:
+            if len(_processed_test_wamids) > 5000:
+                _processed_test_wamids.clear()
+            _processed_test_wamids.add(msg_id)
         return claimed
     except Exception as e:
         print(f"[ERROR] claim_inbound_wamid database execution error for {msg_id}: {e}")
         return True
     finally:
-        cur.close()
-        conn.close()
+        if cur is not None:
+            cur.close()
+        if conn is not None:
+            conn.close()
 
 
 def is_duplicate_message(msg_id: str) -> bool:
@@ -133,9 +142,11 @@ def is_duplicate_message(msg_id: str) -> bool:
         if msg_id in _processed_test_wamids:
             return True
     ensure_idempotency_table_exists()
-    conn = db_config.get_db_connection()
-    cur = conn.cursor()
+    conn = None
+    cur = None
     try:
+        conn = db_config.get_db_connection()
+        cur = conn.cursor()
         cur.execute("SELECT 1 FROM processed_inbound_wamids WHERE wamid = %s;", (msg_id,))
         if cur.fetchone() is not None:
             return True
@@ -148,8 +159,10 @@ def is_duplicate_message(msg_id: str) -> bool:
         print("Error checking message duplicate:", e)
         return False
     finally:
-        cur.close()
-        conn.close()
+        if cur is not None:
+            cur.close()
+        if conn is not None:
+            conn.close()
 
 
 def record_whatsapp_message_id(session_id: str, msg_id: str):

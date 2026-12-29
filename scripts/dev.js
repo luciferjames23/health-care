@@ -29,7 +29,26 @@ function serviceDefinitions(python) {
       name: "backend",
       cwd: backendDirectory,
       command: python,
-      args: ["-m", "uvicorn", "main:app", "--reload", "--host", "0.0.0.0", "--port", "8000"],
+      args: [
+        "-m",
+        "uvicorn",
+        "main:app",
+        "--reload",
+        "--reload-exclude",
+        "venv",
+        "--reload-exclude",
+        ".venv",
+        "--reload-exclude",
+        "scratch",
+        "--reload-exclude",
+        ".pytest_cache",
+        "--reload-exclude",
+        "__pycache__",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8000",
+      ],
       verbatim: false,
     },
     {
@@ -56,7 +75,7 @@ let exitCode = 0;
 // Each service runs as cmd.exe -> python/node. Killing only cmd.exe leaves uvicorn/vite
 // running as orphans that keep holding their ports, so the whole process tree is stopped.
 function killTree(service) {
-  if (!service.pid || service.exitCode !== null) {
+  if (!service.pid || service.exitCode !== null || service.signalCode !== null) {
     return;
   }
   if (isWindows) {
@@ -103,7 +122,7 @@ function startServices(definitions) {
   for (const definition of definitions) {
     const service = spawn(definition.command, definition.args, {
       cwd: definition.cwd,
-      stdio: "inherit",
+      stdio: ["ignore", "inherit", "inherit"],
       windowsHide: true,
       windowsVerbatimArguments: definition.verbatim,
     });
@@ -150,8 +169,15 @@ function processTable() {
       "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress"],
     { encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024 },
   );
-  const rows = JSON.parse(result.stdout || "[]");
-  return new Map((Array.isArray(rows) ? rows : [rows]).map((p) => [p.ProcessId, p]));
+  if (result.error || result.status !== 0 || !result.stdout) {
+    return new Map();
+  }
+  try {
+    const rows = JSON.parse(result.stdout);
+    return new Map((Array.isArray(rows) ? rows : [rows]).map((p) => [p.ProcessId, p]));
+  } catch {
+    return new Map();
+  }
 }
 
 // Finds the top of a leftover dev-server tree that owns `port`, or explains why not.
