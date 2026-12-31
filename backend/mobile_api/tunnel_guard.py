@@ -1,8 +1,8 @@
 """Tunnel guard: limit what is reachable through a public tunnel (ngrok / Cloudflare).
 
 When a request arrives with a Host or X-Forwarded-Host that ends with one of
-TUNNEL_HOST_SUFFIXES, only paths under TUNNEL_ALLOWED_PREFIXES are served;
-everything else gets a 404 JSON response. Requests addressed to localhost,
+TUNNEL_HOST_SUFFIXES, only paths under TUNNEL_ALLOWED_PREFIXES and the exact
+routes in TUNNEL_EXACT_ROUTES are served; everything else gets a 404 JSON response. Requests addressed to localhost,
 127.0.0.1 or a LAN address never match a tunnel suffix and pass untouched.
 
 Written as a pure ASGI middleware (not BaseHTTPMiddleware) so it does not
@@ -14,6 +14,10 @@ from typing import Iterable, List, Tuple
 
 DEFAULT_TUNNEL_HOST_SUFFIXES = ".ngrok-free.app,.ngrok-free.dev,.ngrok.io,.ngrok.app,.trycloudflare.com"
 DEFAULT_TUNNEL_ALLOWED_PREFIXES = "/api/mobile/v1,/api/whatsapp/webhook,/health"
+
+# Served for exactly this method and path, whatever TUNNEL_ALLOWED_PREFIXES says. The
+# Razorpay webhook has no login: its handler refuses any request without a valid signature.
+TUNNEL_EXACT_ROUTES = frozenset({("POST", "/api/razorpay/webhook")})
 
 _NOT_FOUND_BODY = json.dumps({"error_code": "NOT_FOUND", "message": "Not found"}).encode("utf-8")
 
@@ -75,6 +79,10 @@ def _path_allowed(path: str, prefixes: Tuple[str, ...]) -> bool:
     return False
 
 
+def _exact_route_allowed(scope) -> bool:
+    return scope.get("type") == "http" and (scope.get("method"), scope.get("path")) in TUNNEL_EXACT_ROUTES
+
+
 class TunnelGuardMiddleware:
     def __init__(self, app, host_suffixes: str = None, allowed_prefixes: str = None):
         self.app = app
@@ -95,7 +103,7 @@ class TunnelGuardMiddleware:
             await self.app(scope, receive, send)
             return
 
-        if _path_allowed(scope.get("path") or "", self.allowed_prefixes):
+        if _exact_route_allowed(scope) or _path_allowed(scope.get("path") or "", self.allowed_prefixes):
             await self.app(scope, receive, send)
             return
 

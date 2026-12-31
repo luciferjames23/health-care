@@ -1,4 +1,6 @@
 """Tests for mobile_api/tunnel_guard.py. Offline: uses a tiny app, never imports main.py (DB)."""
+import hashlib
+import hmac
 import os
 import sys
 
@@ -123,6 +125,70 @@ def test_env_overrides(monkeypatch):
     assert c.get("/health", headers={"Host": "a.example-tunnel.dev"}).status_code == 200
     # default suffixes no longer apply
     assert c.get("/api/appointments", headers={"Host": NGROK}).status_code == 200
+
+
+# ─── Razorpay webhook ────────────────────────────────────────────────────────
+
+WEBHOOK = "/api/razorpay/webhook"
+WEBHOOK_SECRET = "tunnel_test_secret"
+
+
+@pytest.fixture
+def payments(monkeypatch):
+    """The real webhook and staff payment routers behind the guard; event processing is replaced."""
+    from api.auth_helper import get_current_user
+    from config.config import Config
+    from routers import payment_gateway, razorpay_webhook
+
+    monkeypatch.delenv("TUNNEL_HOST_SUFFIXES", raising=False)
+    # As set in .env.example: the webhook must not depend on this list.
+    monkeypatch.setenv("TUNNEL_ALLOWED_PREFIXES", "/api/mobile/v1,/api/whatsapp/webhook,/health")
+    monkeypatch.setattr(Config, "RAZORPAY_WEBHOOK_SECRET", WEBHOOK_SECRET)
+    processed = []
+    monkeypatch.setattr(razorpay_webhook.webhook_service, "process_event",
+                        lambda event_id, payload: processed.append(event_id) or "processed")
+    app = FastAPI()
+    app.include_router(payment_gateway.router)
+    app.include_router(razorpay_webhook.router)
+    app.dependency_overrides[get_current_user] = lambda: {"role": "ADMIN"}
+    app.add_middleware(TunnelGuardMiddleware)
+    return TestClient(app, headers={"Host": NGROK}), processed
+
+
+def test_signed_razorpay_webhook_passes_the_tunnel(payments):
+    client, processed = payments
+    body = b'{"event": "payment_link.paid"}'
+    signature = hmac.new(WEBHOOK_SECRET.encode(), body, hashlib.sha256).hexdigest()
+    resp = client.post(WEBHOOK, content=body, headers={"X-Razorpay-Signature": signature, "X-Razorpay-Event-Id": "evt_1"})
+    assert resp.status_code == 200 and processed == ["evt_1"]
+
+
+@pytest.mark.parametrize("headers", [{}, {"X-Razorpay-Signature": ""}, {"X-Razorpay-Signature": "0" * 64}])
+def test_unsigned_razorpay_webhook_is_rejected_through_the_tunnel(payments, headers):
+    client, processed = payments
+    assert client.post(WEBHOOK, content=b"{}", headers=headers).status_code == 400
+    assert processed == []
+
+
+@pytest.mark.parametrize("method", ["GET", "PUT", "PATCH", "DELETE", "OPTIONS"])
+def test_razorpay_webhook_is_post_only_through_the_tunnel(payments, method):
+    client, processed = payments
+    assert_blocked(client.request(method, WEBHOOK))
+    assert client.head(WEBHOOK).status_code == 404
+    assert processed == []
+
+
+@pytest.mark.parametrize("method, path", [
+    ("POST", WEBHOOK + "/"), ("POST", WEBHOOK + "/x"), ("POST", WEBHOOK + "x"), ("POST", "/api/razorpay"),
+    ("POST", "/api/razorpay/other"),
+    ("POST", "/api/payments/1/razorpay-order"), ("GET", "/api/payments/1/status"),
+    ("POST", "/api/payments/razorpay/reconcile-bookings"), ("POST", "/api/payments/webhook"),
+    ("POST", "/api/payments"),
+])
+def test_other_payment_paths_stay_blocked_through_the_tunnel(payments, method, path):
+    client, processed = payments
+    assert_blocked(client.request(method, path))
+    assert processed == []
 
 
 def test_main_registers_guard():
