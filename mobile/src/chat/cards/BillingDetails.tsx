@@ -1,69 +1,49 @@
-import type { ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 
-import { useAccount } from '../../account/AccountContext';
 import type { BillingCard } from '../../api/types';
-import { StatusBadge } from '../../appointments/StatusBadge';
-import { colors } from '../../components/ui';
 import { formatDate } from '../../formatDate';
+import { useTranslate } from '../../i18n/LanguageContext';
 import type { Translate } from '../../i18n/strings';
+import { Card, Divider, palette, type, type IconName } from '../../ui';
+import { CardHeader } from './CardParts';
+import type { TableRow } from './columnWidths';
+import { DataTable } from './DataTable';
+
+const ICONS: Record<BillingCard['type'], IconName> = {
+  bill_table: 'receipt-outline',
+  balance_summary: 'wallet-outline',
+  payment_table: 'card-outline',
+  insurance_status: 'shield-checkmark-outline',
+};
 
 const day = (t: Translate, date?: string) => (date ? formatDate(t, date, true) : '-');
 
-interface TableRow {
-  cells: ReactNode[];
-  /** Below the cells, over the whole width. */
-  footer?: string;
-}
-
-/** Bills, the balance, payments or insurance, as a grid like the appointments. Nothing can be tapped. */
+/** Bills, the balance, payments or insurance, as a table like the appointments. Nothing can be tapped. */
 export function BillingDetails({ card }: { card: BillingCard }) {
-  const { t } = useAccount();
+  const t = useTranslate();
   const table = toTable(t, card);
   if (!table) {
     // From the history, where amounts are not kept.
     return (
-      <View style={[styles.table, styles.heading]}>
-        <Text style={styles.muted}>{t('billingNotKept', { count: card.row_count })}</Text>
-      </View>
+      <Card>
+        <CardHeader icon={ICONS[card.type]} title={t('billingNotKept', { count: card.row_count })} />
+      </Card>
     );
   }
   return (
-    <View style={styles.table}>
-      <View style={styles.heading}>
-        {!!card.patient_name && <Text style={styles.patient}>{card.patient_name}</Text>}
-        <Text style={styles.title}>{card.title}</Text>
-      </View>
-      {table.rows.length > 0 && (
-        <View style={[styles.cells, styles.header]}>
-          {table.header.map((title) => (
-            <Text key={title} style={[styles.cell, styles.column]}>
-              {title}
-            </Text>
-          ))}
-        </View>
-      )}
-      {table.rows.map(({ cells, footer }, index) => (
-        <View key={index} style={styles.row}>
-          <View style={styles.cells}>
-            {cells.map((cell, position) => (
-              <View key={position} style={styles.cell}>
-                {typeof cell === 'string' ? <Text style={styles.text}>{cell}</Text> : cell}
-              </View>
-            ))}
-          </View>
-          {!!footer && <Text style={styles.footer}>{footer}</Text>}
-        </View>
-      ))}
+    <Card>
+      <CardHeader icon={ICONS[card.type]} title={card.title ?? t('bills')} subtitle={card.patient_name} />
+      <DataTable {...table} />
       {card.type === 'insurance_status' && !!card.visits?.length && (
-        <View style={styles.row}>
-          <Text style={styles.column}>{card.visits_title}</Text>
+        <>
+          <Divider />
+          <Text style={styles.label}>{card.visits_title}</Text>
           {card.visits.map((visit, index) => (
             <Text key={index} style={styles.text}>{`${day(t, visit.date)}: ${visit.status_label}`}</Text>
           ))}
-        </View>
+        </>
       )}
-    </View>
+    </Card>
   );
 }
 
@@ -74,13 +54,9 @@ function toTable(t: Translate, card: BillingCard): { header: string[]; rows: Tab
       const { date, bill_no, description, amount, status } = card.columns;
       return {
         header: [date, description, amount, status],
-        rows: (card.bills ?? []).map((bill) => ({
-          cells: [
-            day(t, bill.date),
-            bill.description,
-            bill.amount,
-            <StatusBadge key="status" small status={bill.status} label={bill.status_label} />,
-          ],
+        rows: (card.bills ?? []).map((bill, index) => ({
+          key: String(index),
+          cells: [day(t, bill.date), bill.description, bill.amount, { status: bill.status, label: bill.status_label }],
           footer: `${bill_no}: ${bill.bill_no}`,
         })),
       };
@@ -89,14 +65,15 @@ function toTable(t: Translate, card: BillingCard): { header: string[]; rows: Tab
       const { total_due, unpaid_bills, oldest_unpaid } = card.columns;
       return {
         header: [total_due, unpaid_bills, oldest_unpaid],
-        rows: [{ cells: [card.total_due ?? '-', String(card.unpaid_bills ?? '-'), day(t, card.oldest_unpaid)] }],
+        rows: [{ key: 'balance', cells: [card.total_due ?? '-', String(card.unpaid_bills ?? '-'), day(t, card.oldest_unpaid)] }],
       };
     }
     case 'payment_table': {
       const { date, method, amount, reference } = card.columns;
       return {
         header: [date, method, amount, reference],
-        rows: (card.payments ?? []).map((payment) => ({
+        rows: (card.payments ?? []).map((payment, index) => ({
+          key: String(index),
           cells: [day(t, payment.date), payment.method, payment.amount, payment.reference ?? '-'],
           footer: payment.note,
         })),
@@ -106,12 +83,9 @@ function toTable(t: Translate, card: BillingCard): { header: string[]; rows: Tab
       const { provider, policy_no, status } = card.columns;
       return {
         header: [provider, policy_no, status],
-        rows: (card.policies ?? []).map((policy) => ({
-          cells: [
-            policy.provider,
-            policy.policy_no ?? '-',
-            <StatusBadge key="status" small status={policy.status} label={policy.status_label} />,
-          ],
+        rows: (card.policies ?? []).map((policy, index) => ({
+          key: String(index),
+          cells: [policy.provider, policy.policy_no ?? '-', { status: policy.status, label: policy.status_label }],
         })),
       };
     }
@@ -119,22 +93,6 @@ function toTable(t: Translate, card: BillingCard): { header: string[]; rows: Tab
 }
 
 const styles = StyleSheet.create({
-  table: {
-    overflow: 'hidden',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.card,
-  },
-  heading: { padding: 10, gap: 2 },
-  patient: { color: colors.text, fontSize: 17, fontWeight: '700' },
-  title: { color: colors.muted, fontSize: 15, fontWeight: '600' },
-  muted: { color: colors.muted },
-  header: { padding: 8, borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.background },
-  column: { color: colors.muted, fontSize: 12, fontWeight: '700' },
-  row: { padding: 8, gap: 8, borderTopWidth: 1, borderColor: colors.border },
-  cells: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
-  cell: { flex: 1 },
-  text: { color: colors.text, fontSize: 13 },
-  footer: { color: colors.muted, fontSize: 12 },
+  label: { ...type.small, color: palette.muted, fontWeight: '600' },
+  text: { ...type.body, color: palette.text },
 });

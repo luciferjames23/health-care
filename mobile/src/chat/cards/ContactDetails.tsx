@@ -1,16 +1,23 @@
 import { useRouter } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet } from 'react-native';
 
-import { useAccount } from '../../account/AccountContext';
 import type { ContactCard } from '../../api/types';
-import { ActionButton, colors, Detail } from '../../components/ui';
-import { numberText } from '../../i18n/strings';
 import { filled, openDialler, openMap, phoneNumber } from '../../hospital/contact';
+import { useLanguage } from '../../i18n/LanguageContext';
+import { numberText } from '../../i18n/strings';
+import { Button, Card, tones, type IconName } from '../../ui';
+import { CardHeader, SummaryRow } from './CardParts';
+
+const ICONS: Record<ContactCard['links'][number]['kind'], IconName> = {
+  call: 'call',
+  map: 'navigate-outline',
+  help: 'information-circle-outline',
+};
 
 /** Hospital information, the front desk or the emergency number. The buttons work on earlier cards too. */
 export function ContactDetails({ card }: { card: ContactCard }) {
   const router = useRouter();
-  const { t, language } = useAccount();
+  const { t, language } = useLanguage();
 
   const action = ({ kind, target }: ContactCard['links'][number]): (() => void) | null => {
     if (kind === 'help') return () => router.navigate('/help');
@@ -21,37 +28,31 @@ export function ContactDetails({ card }: { card: ContactCard }) {
   };
 
   return (
-    <View style={[styles.card, card.emergency && styles.emergency]}>
-      <Text style={[styles.title, card.emergency && styles.emergencyTitle]}>{card.title}</Text>
-      {card.rows.map(({ label, value }) => !!filled(value) && <Detail key={label} label={label} value={numberText(value, language)} />)}
+    <Card style={card.emergency && styles.emergency}>
+      <CardHeader
+        icon={card.emergency ? 'warning' : 'business-outline'}
+        title={card.title}
+        tone={card.emergency ? 'danger' : undefined}
+      />
+      {card.rows.map(({ label, value }) => !!filled(value) && <SummaryRow key={label} label={label} value={numberText(value, language)} />)}
       {card.links.map((link, index) => {
         const onPress = action(link);
         return (
           onPress && (
-            <ActionButton
+            <Button
               key={link.kind}
               title={link.title}
+              icon={ICONS[link.kind]}
               onPress={onPress}
-              secondary={index > 0 || link.kind === 'help'}
-              danger={card.emergency}
+              variant={card.emergency ? 'danger' : index > 0 || link.kind === 'help' ? 'secondary' : 'primary'}
             />
           )
         );
       })}
-    </View>
+    </Card>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    gap: 10,
-    padding: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.card,
-  },
-  emergency: { borderColor: colors.error },
-  title: { color: colors.text, fontSize: 16, fontWeight: '700' },
-  emergencyTitle: { color: colors.error },
+  emergency: { borderWidth: 2, borderColor: tones.danger.color, backgroundColor: '#FEF2F2' },
 });

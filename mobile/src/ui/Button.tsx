@@ -16,9 +16,20 @@ export interface ButtonProps {
   loading?: boolean;
   /** Disabled without a spinner, while another button's request is running. */
   disabled?: boolean;
+  /** When the title alone does not say what the button is for. */
+  accessibilityLabel?: string;
 }
 
-export function Button({ title, subtitle, onPress, variant = 'primary', icon, loading = false, disabled = false }: ButtonProps) {
+export function Button({
+  title,
+  subtitle,
+  onPress,
+  variant = 'primary',
+  icon,
+  loading = false,
+  disabled = false,
+  accessibilityLabel = subtitle ? `${title}, ${subtitle}` : title,
+}: ButtonProps) {
   const colors = useTheme();
   const blocked = loading || disabled;
   const filled = variant === 'primary' || variant === 'danger';
@@ -32,7 +43,7 @@ export function Button({ title, subtitle, onPress, variant = 'primary', icon, lo
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={subtitle ? `${title}, ${subtitle}` : title}
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: blocked, busy: loading }}
       disabled={blocked}
       onPress={onPress}

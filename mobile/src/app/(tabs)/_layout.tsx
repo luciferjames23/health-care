@@ -6,13 +6,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AccountProvider } from '../../account/AccountContext';
 import { AppointmentChangesProvider } from '../../appointments/ChangesContext';
-import { PatientSwitcher } from '../../components/PatientSwitcher';
-import { EmergencyButton } from '../../hospital/EmergencyButton';
 import { HospitalProvider } from '../../hospital/HospitalContext';
 import { useTranslate } from '../../i18n/LanguageContext';
 import { NotificationOpener, PushSetup } from '../../notifications/PushSetup';
 import { PatientProvider } from '../../patients/PatientContext';
-import { headerOptions, palette, space, useTheme } from '../../ui';
+import { palette, space, useTheme } from '../../ui';
 
 // Without the space below it that the phone keeps free.
 const TAB_BAR = 62;
@@ -44,15 +42,6 @@ function tabLabel(text: string) {
   };
 }
 
-function ChatHeaderRight() {
-  return (
-    <View style={styles.header}>
-      <EmergencyButton small />
-      <PatientSwitcher />
-    </View>
-  );
-}
-
 export default function TabsLayout() {
   const t = useTranslate();
   const { primary } = useTheme();
@@ -66,8 +55,7 @@ export default function TabsLayout() {
             <View style={styles.screen}>
               <Tabs
                 screenOptions={{
-                  ...headerOptions,
-                  headerRight: () => <PatientSwitcher />,
+                  headerShown: false, // every screen has its own
                   sceneStyle: { backgroundColor: palette.background },
                   tabBarActiveTintColor: primary,
                   tabBarInactiveTintColor: palette.muted,
@@ -81,10 +69,8 @@ export default function TabsLayout() {
                     tabBarLabel: tabLabel(t('home')),
                     tabBarAccessibilityLabel: t('home'),
                     tabBarIcon: tabIcon('home'),
-                    headerShown: false,
                   }}
                 />
-                {/* This one and the next have their own header too, with a back button. */}
                 <Tabs.Screen
                   name="book"
                   options={{
@@ -92,7 +78,6 @@ export default function TabsLayout() {
                     tabBarLabel: tabLabel(t('book')),
                     tabBarAccessibilityLabel: t('book'),
                     tabBarIcon: tabIcon('add-circle'),
-                    headerShown: false,
                   }}
                 />
                 <Tabs.Screen
@@ -102,7 +87,6 @@ export default function TabsLayout() {
                     tabBarLabel: tabLabel(t('tabAppointments')),
                     tabBarAccessibilityLabel: t('tabAppointments'),
                     tabBarIcon: tabIcon('calendar'),
-                    headerShown: false,
                   }}
                 />
                 <Tabs.Screen
@@ -112,12 +96,11 @@ export default function TabsLayout() {
                     tabBarLabel: tabLabel(t('chat')),
                     tabBarAccessibilityLabel: t('chat'),
                     tabBarIcon: tabIcon('chatbubble-ellipses'),
-                    headerRight: () => <ChatHeaderRight />,
                   }}
                 />
                 {/* Opened from Home, so without a button in the tab bar. */}
-                <Tabs.Screen name="help" options={{ href: null, headerShown: false, popToTopOnBlur: true }} />
-                <Tabs.Screen name="profile" options={{ href: null, headerShown: false, popToTopOnBlur: true }} />
+                <Tabs.Screen name="help" options={{ href: null, popToTopOnBlur: true }} />
+                <Tabs.Screen name="profile" options={{ href: null, popToTopOnBlur: true }} />
               </Tabs>
               <PushSetup />
               <NotificationOpener />
@@ -134,5 +117,4 @@ const styles = StyleSheet.create({
   tabBar: { paddingTop: space.xs, borderTopColor: palette.divider, backgroundColor: palette.card },
   tabLabel: { maxWidth: '100%', paddingHorizontal: 2, fontSize: 12, fontWeight: '500', textAlign: 'center' },
   tabLabelOpen: { fontWeight: '700' },
-  header: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: space.s, marginEnd: space.m },
 });

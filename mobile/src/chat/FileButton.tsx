@@ -3,15 +3,15 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { errorText, type AppError } from '../api/errors';
 import type { ChatAttachment } from '../api/types';
-import { ActionButton, colors } from '../components/ui';
 import { formatDay } from '../formatDate';
 import { useTranslate } from '../i18n/LanguageContext';
+import { Button, IconBubble, palette, space, type } from '../ui';
 import { ImageViewer } from './ImageViewer';
 import { deleteChatFiles, downloadFile, openPdf } from './openFile';
 
 interface FileButtonProps {
   file: ChatAttachment;
-  /** YYYY-MM-DD, part of the text on the button of a PDF. */
+  /** YYYY-MM-DD, part of the title of a PDF. */
   date?: string;
 }
 
@@ -44,16 +44,24 @@ export function FileButton({ file, date }: FileButtonProps) {
   };
 
   const kind = file.name.startsWith('Discharge_Summary') ? 'dischargeSummary' : 'pdfDocument';
-  const title = isImage ? t('openFile', { name: file.name }) : [t(kind), date && formatDay(t, date)].filter(Boolean).join(', ');
+  const title = isImage ? file.name : [t(kind), date && formatDay(t, date)].filter(Boolean).join(', ');
 
   return (
     <View style={styles.file}>
-      <ActionButton
-        title={title}
-        subtitle={isImage ? undefined : file.name}
+      <View style={styles.header}>
+        <IconBubble name={isImage ? 'image-outline' : 'document-text-outline'} size={20} />
+        <View style={styles.titles}>
+          <Text style={styles.title}>{title}</Text>
+          {!isImage && <Text style={styles.name}>{file.name}</Text>}
+        </View>
+      </View>
+      <Button
+        title={t('open')}
+        accessibilityLabel={t('openFile', { name: isImage ? title : `${title}, ${file.name}` })}
+        icon="open-outline"
+        variant="secondary"
         onPress={() => void open()}
-        busy={busy}
-        secondary
+        loading={busy}
       />
       {error && <Text style={styles.error}>{errorText(error, t)}</Text>}
       {image && <ImageViewer uri={image} title={file.name} onClose={close} />}
@@ -62,6 +70,10 @@ export function FileButton({ file, date }: FileButtonProps) {
 }
 
 const styles = StyleSheet.create({
-  file: { gap: 4, marginTop: 4 },
-  error: { color: colors.error },
+  file: { gap: space.m },
+  header: { flexDirection: 'row', alignItems: 'center', gap: space.m },
+  titles: { flex: 1 },
+  title: { ...type.strong, color: palette.text },
+  name: { ...type.small, color: palette.muted },
+  error: { ...type.small, color: palette.danger },
 });

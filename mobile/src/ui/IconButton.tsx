@@ -12,9 +12,13 @@ interface IconButtonProps {
   onPress: () => void;
   disabled?: boolean;
   color?: string;
+  /** On a round field in the primary colour. */
+  filled?: boolean;
+  /** Mirrors an icon that points to a side, for right-to-left languages. */
+  mirrored?: boolean;
 }
 
-export function IconButton({ icon, label, onPress, disabled = false, color }: IconButtonProps) {
+export function IconButton({ icon, label, onPress, disabled = false, color, filled = false, mirrored = false }: IconButtonProps) {
   const colors = useTheme();
   return (
     <Pressable
@@ -23,14 +27,20 @@ export function IconButton({ icon, label, onPress, disabled = false, color }: Ic
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.button, (pressed || disabled) && styles.dimmed]}
+      style={({ pressed }) => [styles.button, filled && { backgroundColor: colors.primary }, (pressed || disabled) && styles.dimmed]}
     >
-      <Ionicons name={icon} color={color ?? colors.primary} size={26} />
+      <Ionicons
+        name={icon}
+        color={color ?? (filled ? colors.onPrimary : colors.primary)}
+        size={filled ? 22 : 26}
+        style={mirrored && styles.mirrored}
+      />
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   button: { minWidth: TOUCH, minHeight: TOUCH, alignItems: 'center', justifyContent: 'center', borderRadius: radius.pill },
+  mirrored: { transform: [{ scaleX: -1 }] },
   dimmed: { opacity: 0.6 },
 });

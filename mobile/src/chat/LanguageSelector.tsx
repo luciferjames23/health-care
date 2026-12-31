@@ -4,7 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { useAccount } from '../account/AccountContext';
 import { LanguagePicker } from '../components/LanguagePicker';
 import { LANGUAGE_NAMES } from '../storage/chatLanguage';
-import { Chip, space } from '../ui';
+import { Chip } from '../ui';
 
 export function LanguageSelector() {
   const { language, t } = useAccount();
@@ -27,5 +27,6 @@ export function LanguageSelector() {
 }
 
 const styles = StyleSheet.create({
-  trigger: { alignSelf: 'flex-end', paddingHorizontal: space.l, paddingVertical: space.s },
+  // The name of the patient gives way.
+  trigger: { flexShrink: 0, maxWidth: '100%' },
 });

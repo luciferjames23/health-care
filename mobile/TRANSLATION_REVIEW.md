@@ -269,13 +269,24 @@ For developers: this file is made from `src/i18n/strings.ts`. Put corrections th
 | notSetUpMissing | This app is not set up correctly: the server address is missing. Please contact the hospital. | இந்தச் செயலி சரியாக அமைக்கப்படவில்லை: சேவையக முகவரி இல்லை. மருத்துவமனையைத் தொடர்பு கொள்ளவும். |
 | notSetUpNotSecure | This app is not set up correctly: the server address is not secure (it must start with https://). Please contact the hospital. | இந்தச் செயலி சரியாக அமைக்கப்படவில்லை: சேவையக முகவரி பாதுகாப்பானது அல்ல (https:// என்று தொடங்க வேண்டும்). மருத்துவமனையைத் தொடர்பு கொள்ளவும். |
 | chatLanguage | Chat language: {language} | அரட்டை மொழி: {language} |
-| noMessages | No messages yet. Ask the assistant a question. | இன்னும் செய்திகள் இல்லை. உதவியாளரிடம் கேள்வி கேளுங்கள். |
 | typing | typing... | தட்டச்சு செய்கிறது... |
 | message | Message | செய்தி |
-| typeMessage | Type a message | செய்தியைத் தட்டச்சு செய்யவும் |
+| typeMessage | Type a message | செய்தி எழுதவும் |
 | send | Send | அனுப்பு |
 | retry | Retry | மீண்டும் முயற்சி செய் |
 | sending | Sending... | அனுப்பப்படுகிறது... |
+| assistantName | Patient Desk Assistant | நோயாளர் உதவியாளர் |
+| online | online | ஆன்லைன் |
+| offline | No connection | இணைப்பு இல்லை |
+| chatWelcome | Hello! I can help you with appointments, records and bills. What do you need today? | வணக்கம்! அப்பாயிண்ட்மெண்ட்கள், பதிவுகள், பில்கள் பற்றி நான் உதவ முடியும். இன்று என்ன உதவி வேண்டும்? |
+| haveFever | I have a fever | எனக்குக் காய்ச்சல் உள்ளது |
+| myBills | My bills | என் பில்கள் |
+| myRecords | My records | என் பதிவுகள் |
+| yesterday | Yesterday | நேற்று |
+| scrollToLatest | Go to the latest message | கடைசிச் செய்திக்குச் செல் |
+| sent | Sent | அனுப்பப்பட்டது |
+| select | Select | தேர்ந்தெடு |
+| open | Open | திற |
 | dischargeSummary | Discharge summary | டிஸ்சார்ஜ் அறிக்கை |
 | pdfDocument | PDF document | PDF ஆவணம் |
 | openFile | Open {name} | {name} கோப்பைத் திற |
@@ -579,13 +590,24 @@ For developers: this file is made from `src/i18n/strings.ts`. Put corrections th
 | notSetUpMissing | This app is not set up correctly: the server address is missing. Please contact the hospital. | यह ऐप ठीक से सेट नहीं है: सर्वर का पता नहीं है। कृपया अस्पताल से संपर्क करें। |
 | notSetUpNotSecure | This app is not set up correctly: the server address is not secure (it must start with https://). Please contact the hospital. | यह ऐप ठीक से सेट नहीं है: सर्वर का पता सुरक्षित नहीं है (यह https:// से शुरू होना चाहिए)। कृपया अस्पताल से संपर्क करें। |
 | chatLanguage | Chat language: {language} | चैट की भाषा: {language} |
-| noMessages | No messages yet. Ask the assistant a question. | अभी कोई संदेश नहीं है। सहायक से सवाल पूछें। |
 | typing | typing... | लिख रहा है... |
 | message | Message | संदेश |
 | typeMessage | Type a message | संदेश लिखें |
 | send | Send | भेजें |
 | retry | Retry | फिर कोशिश करें |
 | sending | Sending... | भेजा जा रहा है... |
+| assistantName | Patient Desk Assistant | मरीज़ सहायता सहायक |
+| online | online | ऑनलाइन |
+| offline | No connection | कनेक्शन नहीं है |
+| chatWelcome | Hello! I can help you with appointments, records and bills. What do you need today? | नमस्ते! मैं अपॉइंटमेंट, रिकॉर्ड और बिल में आपकी मदद कर सकता हूँ। आज आपको क्या चाहिए? |
+| haveFever | I have a fever | मुझे बुखार है |
+| myBills | My bills | मेरे बिल |
+| myRecords | My records | मेरे रिकॉर्ड |
+| yesterday | Yesterday | कल (बीता हुआ) |
+| scrollToLatest | Go to the latest message | सबसे नए संदेश पर जाएँ |
+| sent | Sent | भेजा गया |
+| select | Select | चुनें |
+| open | Open | खोलें |
 | dischargeSummary | Discharge summary | डिस्चार्ज सारांश |
 | pdfDocument | PDF document | PDF दस्तावेज़ |
 | openFile | Open {name} | {name} खोलें |
@@ -889,13 +911,24 @@ For developers: this file is made from `src/i18n/strings.ts`. Put corrections th
 | notSetUpMissing | This app is not set up correctly: the server address is missing. Please contact the hospital. | ఈ యాప్ సరిగ్గా సెటప్ చేయబడలేదు: సర్వర్ చిరునామా లేదు. దయచేసి ఆసుపత్రిని సంప్రదించండి. |
 | notSetUpNotSecure | This app is not set up correctly: the server address is not secure (it must start with https://). Please contact the hospital. | ఈ యాప్ సరిగ్గా సెటప్ చేయబడలేదు: సర్వర్ చిరునామా సురక్షితం కాదు (https://తో మొదలవ్వాలి). దయచేసి ఆసుపత్రిని సంప్రదించండి. |
 | chatLanguage | Chat language: {language} | చాట్ భాష: {language} |
-| noMessages | No messages yet. Ask the assistant a question. | ఇంకా సందేశాలు లేవు. సహాయకుడిని ప్రశ్న అడగండి. |
 | typing | typing... | టైప్ చేస్తోంది... |
 | message | Message | సందేశం |
 | typeMessage | Type a message | సందేశాన్ని టైప్ చేయండి |
 | send | Send | పంపండి |
 | retry | Retry | మళ్లీ ప్రయత్నించండి |
 | sending | Sending... | పంపుతోంది... |
+| assistantName | Patient Desk Assistant | పేషెంట్ సహాయకుడు |
+| online | online | ఆన్‌లైన్ |
+| offline | No connection | కనెక్షన్ లేదు |
+| chatWelcome | Hello! I can help you with appointments, records and bills. What do you need today? | నమస్కారం! అపాయింట్‌మెంట్లు, రికార్డులు, బిల్లుల విషయంలో నేను సహాయం చేయగలను. ఈరోజు మీకు ఏమి కావాలి? |
+| haveFever | I have a fever | నాకు జ్వరం ఉంది |
+| myBills | My bills | నా బిల్లులు |
+| myRecords | My records | నా రికార్డులు |
+| yesterday | Yesterday | నిన్న |
+| scrollToLatest | Go to the latest message | తాజా సందేశానికి వెళ్ళండి |
+| sent | Sent | పంపబడింది |
+| select | Select | ఎంచుకోండి |
+| open | Open | తెరవండి |
 | dischargeSummary | Discharge summary | డిశ్చార్జ్ నివేదిక |
 | pdfDocument | PDF document | PDF పత్రం |
 | openFile | Open {name} | {name} తెరవండి |
@@ -1199,13 +1232,24 @@ For developers: this file is made from `src/i18n/strings.ts`. Put corrections th
 | notSetUpMissing | This app is not set up correctly: the server address is missing. Please contact the hospital. | ഈ ആപ്പ് ശരിയായി സജ്ജമാക്കിയിട്ടില്ല: സെർവർ വിലാസം ഇല്ല. ആശുപത്രിയുമായി ബന്ധപ്പെടുക. |
 | notSetUpNotSecure | This app is not set up correctly: the server address is not secure (it must start with https://). Please contact the hospital. | ഈ ആപ്പ് ശരിയായി സജ്ജമാക്കിയിട്ടില്ല: സെർവർ വിലാസം സുരക്ഷിതമല്ല (https:// എന്ന് തുടങ്ങണം). ആശുപത്രിയുമായി ബന്ധപ്പെടുക. |
 | chatLanguage | Chat language: {language} | ചാറ്റ് ഭാഷ: {language} |
-| noMessages | No messages yet. Ask the assistant a question. | ഇതുവരെ സന്ദേശങ്ങളില്ല. സഹായിയോട് ഒരു ചോദ്യം ചോദിക്കുക. |
 | typing | typing... | ടൈപ്പ് ചെയ്യുന്നു... |
 | message | Message | സന്ദേശം |
 | typeMessage | Type a message | സന്ദേശം ടൈപ്പ് ചെയ്യുക |
 | send | Send | അയയ്ക്കുക |
 | retry | Retry | വീണ്ടും ശ്രമിക്കുക |
 | sending | Sending... | അയയ്ക്കുന്നു... |
+| assistantName | Patient Desk Assistant | രോഗി സഹായി |
+| online | online | ഓൺലൈൻ |
+| offline | No connection | കണക്ഷൻ ഇല്ല |
+| chatWelcome | Hello! I can help you with appointments, records and bills. What do you need today? | നമസ്കാരം! അപ്പോയിന്റ്മെന്റുകൾ, രേഖകൾ, ബില്ലുകൾ എന്നിവയിൽ എനിക്ക് സഹായിക്കാൻ കഴിയും. ഇന്ന് എന്താണ് വേണ്ടത്? |
+| haveFever | I have a fever | എനിക്ക് പനിയുണ്ട് |
+| myBills | My bills | എന്റെ ബില്ലുകൾ |
+| myRecords | My records | എന്റെ രേഖകൾ |
+| yesterday | Yesterday | ഇന്നലെ |
+| scrollToLatest | Go to the latest message | ഏറ്റവും പുതിയ സന്ദേശത്തിലേക്ക് പോകുക |
+| sent | Sent | അയച്ചു |
+| select | Select | തിരഞ്ഞെടുക്കുക |
+| open | Open | തുറക്കുക |
 | dischargeSummary | Discharge summary | ഡിസ്ചാർജ് റിപ്പോർട്ട് |
 | pdfDocument | PDF document | PDF രേഖ |
 | openFile | Open {name} | {name} തുറക്കുക |
@@ -1509,13 +1553,24 @@ For developers: this file is made from `src/i18n/strings.ts`. Put corrections th
 | notSetUpMissing | This app is not set up correctly: the server address is missing. Please contact the hospital. | ಈ ಆ್ಯಪ್ ಸರಿಯಾಗಿ ಸಿದ್ಧವಾಗಿಲ್ಲ: ಸರ್ವರ್ ವಿಳಾಸವಿಲ್ಲ. ದಯವಿಟ್ಟು ಆಸ್ಪತ್ರೆಯನ್ನು ಸಂಪರ್ಕಿಸಿ. |
 | notSetUpNotSecure | This app is not set up correctly: the server address is not secure (it must start with https://). Please contact the hospital. | ಈ ಆ್ಯಪ್ ಸರಿಯಾಗಿ ಸಿದ್ಧವಾಗಿಲ್ಲ: ಸರ್ವರ್ ವಿಳಾಸ ಸುರಕ್ಷಿತವಾಗಿಲ್ಲ (https:// ನಿಂದ ಆರಂಭವಾಗಬೇಕು). ದಯವಿಟ್ಟು ಆಸ್ಪತ್ರೆಯನ್ನು ಸಂಪರ್ಕಿಸಿ. |
 | chatLanguage | Chat language: {language} | ಚಾಟ್ ಭಾಷೆ: {language} |
-| noMessages | No messages yet. Ask the assistant a question. | ಇನ್ನೂ ಸಂದೇಶಗಳಿಲ್ಲ. ಸಹಾಯಕರಿಗೆ ಪ್ರಶ್ನೆ ಕೇಳಿ. |
 | typing | typing... | ಟೈಪ್ ಮಾಡುತ್ತಿದೆ... |
 | message | Message | ಸಂದೇಶ |
 | typeMessage | Type a message | ಸಂದೇಶ ಟೈಪ್ ಮಾಡಿ |
 | send | Send | ಕಳುಹಿಸಿ |
 | retry | Retry | ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ |
 | sending | Sending... | ಕಳುಹಿಸಲಾಗುತ್ತಿದೆ... |
+| assistantName | Patient Desk Assistant | ರೋಗಿ ಸಹಾಯಕ |
+| online | online | ಆನ್‌ಲೈನ್ |
+| offline | No connection | ಸಂಪರ್ಕ ಇಲ್ಲ |
+| chatWelcome | Hello! I can help you with appointments, records and bills. What do you need today? | ನಮಸ್ಕಾರ! ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್‌ಗಳು, ದಾಖಲೆಗಳು ಮತ್ತು ಬಿಲ್‌ಗಳ ಬಗ್ಗೆ ನಾನು ಸಹಾಯ ಮಾಡಬಲ್ಲೆ. ಇಂದು ನಿಮಗೆ ಏನು ಬೇಕು? |
+| haveFever | I have a fever | ನನಗೆ ಜ್ವರ ಇದೆ |
+| myBills | My bills | ನನ್ನ ಬಿಲ್‌ಗಳು |
+| myRecords | My records | ನನ್ನ ದಾಖಲೆಗಳು |
+| yesterday | Yesterday | ನಿನ್ನೆ |
+| scrollToLatest | Go to the latest message | ಇತ್ತೀಚಿನ ಸಂದೇಶಕ್ಕೆ ಹೋಗಿ |
+| sent | Sent | ಕಳುಹಿಸಲಾಗಿದೆ |
+| select | Select | ಆಯ್ಕೆಮಾಡಿ |
+| open | Open | ತೆರೆಯಿರಿ |
 | dischargeSummary | Discharge summary | ಡಿಸ್ಚಾರ್ಜ್ ವರದಿ |
 | pdfDocument | PDF document | PDF ದಾಖಲೆ |
 | openFile | Open {name} | {name} ತೆರೆಯಿರಿ |
@@ -1819,13 +1874,24 @@ For developers: this file is made from `src/i18n/strings.ts`. Put corrections th
 | notSetUpMissing | This app is not set up correctly: the server address is missing. Please contact the hospital. | یہ ایپ درست طور پر سیٹ نہیں ہے: سرور کا پتہ موجود نہیں۔ براہ کرم ہسپتال سے رابطہ کریں۔ |
 | notSetUpNotSecure | This app is not set up correctly: the server address is not secure (it must start with https://). Please contact the hospital. | یہ ایپ درست طور پر سیٹ نہیں ہے: سرور کا پتہ محفوظ نہیں (اسے https:// سے شروع ہونا چاہیے)۔ براہ کرم ہسپتال سے رابطہ کریں۔ |
 | chatLanguage | Chat language: {language} | چیٹ کی زبان: {language} |
-| noMessages | No messages yet. Ask the assistant a question. | ابھی کوئی پیغام نہیں ہے۔ معاون سے سوال پوچھیں۔ |
 | typing | typing... | لکھ رہا ہے... |
 | message | Message | پیغام |
 | typeMessage | Type a message | پیغام لکھیں |
 | send | Send | بھیجیں |
 | retry | Retry | دوبارہ کوشش کریں |
 | sending | Sending... | بھیجا جا رہا ہے... |
+| assistantName | Patient Desk Assistant | مریض معاون |
+| online | online | آن لائن |
+| offline | No connection | کنکشن نہیں ہے |
+| chatWelcome | Hello! I can help you with appointments, records and bills. What do you need today? | السلام علیکم! میں اپائنٹمنٹ، ریکارڈ اور بل میں آپ کی مدد کر سکتا ہوں۔ آج آپ کو کیا چاہیے؟ |
+| haveFever | I have a fever | مجھے بخار ہے |
+| myBills | My bills | میرے بل |
+| myRecords | My records | میرے ریکارڈ |
+| yesterday | Yesterday | گزشتہ کل |
+| scrollToLatest | Go to the latest message | تازہ ترین پیغام پر جائیں |
+| sent | Sent | بھیج دیا گیا |
+| select | Select | منتخب کریں |
+| open | Open | کھولیں |
 | dischargeSummary | Discharge summary | ڈسچارج رپورٹ |
 | pdfDocument | PDF document | PDF دستاویز |
 | openFile | Open {name} | {name} کھولیں |

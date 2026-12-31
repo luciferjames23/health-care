@@ -64,6 +64,15 @@ export function timeUntil(t: Translate, date: string, time: string, now: Date): 
   return hours === 1 ? t('inOneHour') : t('inHours', { count: hours });
 }
 
+/** The day of a message on the phone's clock: "Today", "Yesterday", or the date. */
+export function formatMessageDay(t: Translate, time: Date, now: Date): string {
+  const days = (Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(time.getFullYear(), time.getMonth(), time.getDate())) / DAY;
+  if (days === 0) return t('today');
+  if (days === 1) return t('yesterday');
+  const date = [time.getFullYear(), time.getMonth() + 1, time.getDate()].join('-');
+  return formatDate(t, date, time.getFullYear() !== now.getFullYear());
+}
+
 /** The time on the phone's clock. */
 export function formatTime(t: Translate, time: Date): string {
   return formatClock(t, `${time.getHours()}:${String(time.getMinutes()).padStart(2, '0')}`);

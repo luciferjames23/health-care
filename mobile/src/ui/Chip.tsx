@@ -19,6 +19,8 @@ interface ChipProps {
   compact?: boolean;
   /** A long label goes on below, where there is room for it, and is not cut off. */
   wrap?: boolean;
+  /** As wide as its place in a grid, with the text in the middle. */
+  fill?: boolean;
   /** When the text alone does not say what the chip does. */
   accessibilityLabel?: string;
 }
@@ -32,6 +34,7 @@ export function Chip({
   opensList = false,
   compact = false,
   wrap = !opensList,
+  fill = false,
   accessibilityLabel,
 }: ChipProps) {
   const colors = useTheme();
@@ -48,12 +51,17 @@ export function Chip({
       style={({ pressed }) => [
         styles.chip,
         compact && styles.compact,
+        fill && styles.fill,
         { borderColor: colors.primary, backgroundColor: chosen ? colors.primary : colors.card },
         (pressed || disabled) && styles.dimmed,
       ]}
     >
       {icon && <Ionicons name={icon} color={color} size={18} />}
-      <Text numberOfLines={wrap ? undefined : 1} style={[styles.text, { color }]}>
+      <Text
+        numberOfLines={wrap ? undefined : 1}
+        maxFontSizeMultiplier={compact ? 1.4 : undefined} // a header must leave room for the screen
+        style={[styles.text, fill && styles.centered, { color }]}
+      >
         {label}
       </Text>
       {opensList && <Ionicons name="chevron-down" color={color} size={16} />}
@@ -74,6 +82,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   compact: { minHeight: COMPACT, paddingVertical: space.xs, paddingHorizontal: space.m },
+  fill: { width: '100%', justifyContent: 'center', paddingHorizontal: space.s, borderRadius: radius.m },
+  centered: { textAlign: 'center' },
   dimmed: { opacity: 0.6 },
   text: { ...type.strong, flexShrink: 1 },
 });

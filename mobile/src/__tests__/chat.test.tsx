@@ -201,7 +201,7 @@ test('a history that fails to load can be loaded again', async () => {
   expect(screen.queryByText('Cannot reach the server. Check your internet connection and try again.')).toBeNull();
 });
 
-test('sends text once, shows it as pending with "typing...", then the reply', async () => {
+test('sends text once, shows it as pending with moving dots, then the reply', async () => {
   const { waiting, finish } = delayed(answer('Hello there'));
   answers = [waiting];
   await open();
@@ -216,14 +216,18 @@ test('sends text once, shows it as pending with "typing...", then the reply', as
 
   expect(screen.getByText('Hi')).toBeTruthy();
   expect(screen.getByText('Sending...')).toBeTruthy();
-  expect(screen.getByText('typing...')).toBeTruthy();
+  expect(screen.getByLabelText('typing...')).toBeTruthy();
   expect(button('Send')).toBeDisabled();
   expect(input().props.value).toBe('');
 
   await finish();
   expect(screen.getByText('Hello there')).toBeTruthy();
-  expect(screen.queryByText('typing...')).toBeNull();
+  expect(screen.queryByLabelText('typing...')).toBeNull();
   expect(screen.queryByText('Sending...')).toBeNull();
+  expect(button('Send')).toBeDisabled(); // the box is empty
+  await type('  ');
+  expect(button('Send')).toBeDisabled();
+  await type('Next');
   expect(button('Send')).toBeEnabled();
   expect(sent).toEqual([{ patient_id: 1, text: 'Hi', language: 'en' }]);
 });
@@ -355,7 +359,7 @@ test('switching patient shows only their history, also when an answer arrives la
 });
 
 const NAME = 'Discharge_Summary_DS-0012.pdf';
-const PDF_BUTTON = `Discharge summary, ${NAME}`;
+const PDF_BUTTON = `Open Discharge summary, ${NAME}`;
 const FILE = { type: 'application/pdf', name: NAME, url: '/chat/files/link' };
 const PDF_BYTES = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]).buffer;
 const NOT_DOWNLOADED = 'The file could not be downloaded, please try again';
@@ -485,7 +489,7 @@ const TABLE = {
 const action = (type: string, payload: object) => ({ patient_id: 1, language: 'en', action: { type, ...FLOW, payload } });
 
 test.each([
-  ['doctor', { type: 'doctor_list', doctors: [{ id: 7, name: 'Dr. Test', next_date: '2026-12-18' }] }, 'Dr. Test', action('select_doctor', { doctor_id: 7 })],
+  ['doctor', { type: 'doctor_list', doctors: [{ id: 7, name: 'Dr. Test', next_date: '2026-12-18' }] }, 'Select Dr. Test', action('select_doctor', { doctor_id: 7 })],
   ['date', { type: 'slot_picker', mode: 'book', doctor_id: 7, doctor_name: 'Dr. Test', dates: ['2026-12-18'], slots: [] }, 'Fri 18 Dec', action('select_date', { date: '2026-12-18' })],
   ['time', { type: 'slot_picker', mode: 'book', doctor_id: 7, doctor_name: 'Dr. Test', dates: ['2026-12-18'], selected_date: '2026-12-18', slots: ['09:00'] }, '9:00 am', action('select_slot', { date: '2026-12-18', time: '09:00' })],
   ['appointment', TABLE, 'Reschedule APT1', action('reschedule', { booking_id: 'APT1' })],
@@ -521,7 +525,7 @@ test('the confirm card shows reason and insurance without asking again, then the
   ];
   await open();
   await send('a');
-  for (const text of ['Child (Son)', 'Cardiology', 'Fri 18 Dec 2026 · 9:00 am', 'Reason: Fever', 'Insurance: Self-pay']) {
+  for (const text of ['Child (Son)', 'Cardiology', 'Fri 18 Dec 2026 · 9:00 am', 'Reason', 'Fever', 'Insurance', 'Self-pay']) {
     expect(screen.getByText(text)).toBeTruthy();
   }
   expect(screen.queryByLabelText(/^Reason for/)).toBeNull();
@@ -571,7 +575,7 @@ const CANNOT_SHOW = /cannot be shown|No appointments to show/;
 
 // The backend's tests check that this list has every type it can send.
 test.each(Object.entries(chatCards))('the app can draw a %s card, also from the history', async (type, card) => {
-  const known = { file: /^Discharge summary/, record_summary: 'Item A', contact: 'Call now', bill_table: '₹1,250.00', balance_summary: '₹850.00', payment_table: '9876', insurance_status: 'Star Health' }[type] ?? /Dr\. Test/;
+  const known = { file: /Discharge summary/, record_summary: 'Item A', contact: 'Call now', bill_table: '₹1,250.00', balance_summary: '₹850.00', payment_table: '9876', insurance_status: 'Star Health' }[type] ?? /Dr\. Test/;
   historyAnswers = [async (c) => reply(c, 200, [{ id: 1, role: 'assistant', text: 'Old', cards: [{ type, ...card }] }])];
   answers = [cards({ type, ...card })];
   await open();
@@ -649,7 +653,7 @@ test('file and record cards are shown', async () => {
   expect(screen.getByText('Item A')).toBeTruthy();
   expect(screen.getByText('Discharge summary, 13 Oct 2026')).toBeTruthy();
   expect(screen.getByText(NAME)).toBeTruthy();
-  await tap(`Discharge summary, 13 Oct 2026, ${NAME}`);
+  await tap(`Open Discharge summary, 13 Oct 2026, ${NAME}`);
   expect(mockFiles.written).toEqual([[NAME, 5]]);
 });
 
@@ -680,9 +684,93 @@ test('without a connection a tap can be repeated on the card, and the typed text
   await open();
   await send('a');
   await type('My draft');
-  await tap('Dr. Test');
-  expect(button('Dr. Test')).toBeEnabled();
+  await tap('Select Dr. Test');
+  expect(button('Select Dr. Test')).toBeEnabled();
   expect(input().props.value).toBe('My draft');
-  await tap('Dr. Test');
+  await tap('Select Dr. Test');
   expect(sent[2]).toEqual(sent[1]);
+});
+
+test('a chat without messages welcomes the patient, and a starter asks at once', async () => {
+  historyAnswers = [async (c) => reply(c, 200, [])];
+  await open();
+  expect(screen.getByText('Patient Desk Assistant')).toBeTruthy();
+  expect(screen.getByText('online')).toBeTruthy();
+  expect(screen.getByText(/^Hello!/)).toBeTruthy();
+  for (const name of ['Book an appointment', 'My Appointments', 'My bills', 'My records', 'Talk to staff']) {
+    expect(button(name)).toBeEnabled();
+  }
+  await type('My draft');
+  await tap('I have a fever');
+  expect(sent).toEqual([{ patient_id: 1, text: 'I have a fever', language: 'en' }]);
+  expect(input().props.value).toBe('My draft');
+  expect(screen.queryByText(/^Hello!/)).toBeNull();
+});
+
+test('a starter of a section uses the quick reply of the server, for the chosen patient', async () => {
+  historyAnswers = [async (c) => reply(c, 200, [])];
+  await open();
+  await tap('My bills');
+  expect(sent).toEqual([{ patient_id: 1, quick_reply_id: 'bl_bills_1', language: 'en' }]);
+});
+
+test('the header says when the server cannot be reached', async () => {
+  answers = [offline];
+  await open();
+  await send('Hi');
+  expect(screen.getByText('No connection')).toBeTruthy();
+  await tap('Send');
+  expect(screen.getByText('online')).toBeTruthy();
+});
+
+test('messages of one sender have one time, and every day its date', async () => {
+  const at = (days: number, minute: number) => {
+    const day = new Date();
+    const time = new Date(day.getFullYear(), day.getMonth(), day.getDate() - days, 9, minute);
+    return new Date(time.getTime() - time.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
+  };
+  const message = (id: number, role: string, created_at: string) => ({ id, role, text: `Text ${id}`, created_at });
+  historyAnswers = [
+    async (c) =>
+      reply(c, 200, [
+        message(1, 'user', at(1, 1)),
+        message(2, 'user', at(1, 2)),
+        message(3, 'assistant', at(1, 3)),
+        message(4, 'user', at(0, 4)),
+      ]),
+  ];
+  await open();
+  expect(screen.getAllByText('Yesterday')).toHaveLength(1);
+  expect(screen.getAllByText('Today')).toHaveLength(1);
+  expect(screen.queryByText('9:01 am')).toBeNull();
+  for (const time of ['9:02 am', '9:03 am', '9:04 am']) expect(screen.getByText(time)).toBeTruthy();
+  expect(screen.getAllByLabelText('Sent')).toHaveLength(2);
+});
+
+test('answers are plain text without marks or data, and what the patient typed stays', async () => {
+  answers = [answer('## Hours\n**Open** from *9*\n- Monday'), answer('{"intent": "X"}')];
+  await open();
+  await send('**Hi**');
+  expect(screen.getByText('**Hi**')).toBeTruthy();
+  expect(screen.getByText('Hours\nOpen from 9\n• Monday')).toBeTruthy();
+  await send('again');
+  expect(screen.queryByText(/intent/)).toBeNull();
+});
+
+test('every message can be selected to copy it', async () => {
+  await open();
+  for (const text of ['Old question', 'Old answer']) expect(screen.getByText(text).props.selectable).toBe(true);
+});
+
+test('scrolled up, a button leads to the newest message', async () => {
+  await open();
+  const scrollTo = (y: number) =>
+    fireEvent.scroll(screen.getByTestId('chat-scroll'), {
+      nativeEvent: { contentOffset: { x: 0, y }, contentSize: { width: 360, height: 2000 }, layoutMeasurement: { width: 360, height: 500 } },
+    });
+  expect(screen.queryByRole('button', { name: 'Go to the latest message' })).toBeNull();
+  await scrollTo(300);
+  expect(button('Go to the latest message')).toBeEnabled();
+  await scrollTo(1500);
+  expect(screen.queryByRole('button', { name: 'Go to the latest message' })).toBeNull();
 });
