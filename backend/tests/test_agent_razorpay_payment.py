@@ -519,6 +519,16 @@ def test_status_success_with_failed_booking_mentions_refund(env):
     assert env.db.writes == [] and env.rzp.mock_calls == []
 
 
+@pytest.mark.parametrize("status, text", [("REFUND_PENDING", "refund has been started"), ("REFUNDED", "refunded in full")])
+@pytest.mark.parametrize("button", ["btn_pay_status", "btn_pay_cancel"])
+def test_status_of_a_refunded_payment(env, status, text, button):
+    pid = env.start()
+    env.db.payments[pid].update(payment_status=status, gateway_link_id="plink_X", booking_status="FAILED")
+    res = env.press(button)
+    assert "no longer available" in res["response"] and text in res["response"]
+    assert env.db.payments[pid]["payment_status"] == status and env.rzp.mock_calls == []
+
+
 def test_cancel_after_paid_link_uses_confirming_wording(env):
     pid = env.start()
     env.press("btn_pay_exec")

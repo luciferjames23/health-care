@@ -23,8 +23,10 @@ MONEY_QUANT = Decimal("0.01")
 
 # Payment rows whose money was received (a refunded payment was still received; the
 # refund is subtracted separately through the refunds table).
-RECEIVED_PAYMENT_STATUSES = ("SUCCESS", "PAID", "COMPLETED", "PARTIALLY_REFUNDED", "REFUNDED")
+RECEIVED_PAYMENT_STATUSES = ("SUCCESS", "PAID", "COMPLETED", "PARTIALLY_REFUNDED", "REFUND_PENDING", "REFUNDED")
 SUCCESSFUL_REFUND_STATUSES = ("SUCCESS", "COMPLETED")
+# Refunds on their way through Razorpay count as refunded, so the same money is never refunded twice.
+_PENDING_GATEWAY_REFUND = "(gateway = 'razorpay' AND status = 'PENDING')"
 
 
 def to_money(value: Any) -> Decimal:
@@ -65,7 +67,8 @@ def _refunded_by_payment(cur, payment_ids: List[int]) -> Dict[int, Decimal]:
         SELECT payment_id, COALESCE(SUM(refund_amount), 0)
         FROM refunds
         WHERE payment_id = ANY(%s)
-          AND UPPER(COALESCE(status, '')) IN ({", ".join(["%s"] * len(SUCCESSFUL_REFUND_STATUSES))})
+          AND (UPPER(COALESCE(status, '')) IN ({", ".join(["%s"] * len(SUCCESSFUL_REFUND_STATUSES))})
+               OR {_PENDING_GATEWAY_REFUND})
         GROUP BY payment_id
     """, (list(payment_ids), *SUCCESSFUL_REFUND_STATUSES))
     return {row[0]: to_money(row[1]) for row in cur.fetchall()}
@@ -77,7 +80,8 @@ def _unlinked_refunds(cur, scope_column: str, scope_id: int) -> Decimal:
         SELECT COALESCE(SUM(refund_amount), 0)
         FROM refunds
         WHERE {scope_column} = %s AND payment_id IS NULL
-          AND UPPER(COALESCE(status, '')) IN ({", ".join(["%s"] * len(SUCCESSFUL_REFUND_STATUSES))})
+          AND (UPPER(COALESCE(status, '')) IN ({", ".join(["%s"] * len(SUCCESSFUL_REFUND_STATUSES))})
+               OR {_PENDING_GATEWAY_REFUND})
     """, (scope_id, *SUCCESSFUL_REFUND_STATUSES))
     return to_money(cur.fetchone()[0])
 

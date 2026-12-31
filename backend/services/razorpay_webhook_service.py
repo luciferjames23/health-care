@@ -7,6 +7,9 @@ if processing fails, both roll back and Razorpay's retry starts from scratch.
 
 The appointment is booked after the commit: see on_payment_confirmed().
 
+A captured payment that cannot be applied to its row (link already closed, paid twice, wrong
+amount) is refunded in full: see razorpay_refund_service.open_extra_payment_refund().
+
 Security: the secret, signature, payload and customer details are never logged or stored.
 """
 import hashlib
@@ -18,7 +21,8 @@ import psycopg2.extras
 
 import db_config
 from config.config import Config
-from services.payment_gateway_service import InvalidPaymentAmountError, rupees_to_paise
+from services import razorpay_refund_service as refunds
+from services.payment_gateway_service import MIN_AMOUNT_PAISE, InvalidPaymentAmountError, rupees_to_paise
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +33,7 @@ NEEDS_REVIEW = "needs_review"
 
 SUCCESS_EVENTS = {"payment_link.paid", "payment.captured", "order.paid"}
 FAILURE_EVENTS = {"payment.failed"}
+REFUND_EVENTS = {"refund.processed", "refund.failed"}
 LINK_STATUS_EVENTS = {
     "payment_link.expired": "link_expired",
     "payment_link.cancelled": "link_cancelled",
@@ -153,7 +158,8 @@ def _lock_payment(cur, event: dict):
             continue
         cur.execute(
             f"""
-            SELECT id, amount, currency, payment_status, gateway_status, gateway_payment_id
+            SELECT id, patient_id, amount, currency, payment_status, gateway_status, gateway_payment_id,
+                   checkout_context
             FROM payments WHERE {column} = %s FOR UPDATE
             """,
             (value,),
@@ -203,29 +209,49 @@ def _reference_matches(event: dict, matched_by: str, payment_id: int) -> bool:
     return event["notes_reference"] in (None, "") or str(event["notes_reference"]) == expected
 
 
-def _apply_success(cur, event: dict, row: dict):
+def _unusable(cur, event: dict, row: dict, note: str, after: list):
+    """A captured payment that the row cannot take: refund it, or alert staff if that is not possible."""
+    if event["payment_id"] and event["currency"] == "INR" and (event["amount"] or 0) >= MIN_AMOUNT_PAISE:
+        refund_id = refunds.open_extra_payment_refund(cur, row, event["payment_id"], event["amount"], note)
+        if refund_id:
+            after.append(lambda: refunds.refund_unusable_payment_in_background(refund_id))
+            note += "; automatic refund started"
+    else:
+        refunds.alert_staff(cur, row["patient_id"], None, "Check a Razorpay payment",
+                            f"Payment {row['id']}: {note}. It could not be refunded automatically.")
+    return NEEDS_REVIEW, note
+
+
+def _apply_success(cur, event: dict, row: dict, after: list):
     status = row["payment_status"]
+    if event["payment_id"]:
+        if event["payment_id"] == row["gateway_payment_id"]:
+            if status == "SUCCESS":
+                return IGNORED, "repeat of already recorded payment"
+            if status in refunds.REFUND_PAYMENT_STATUSES:
+                return IGNORED, f"late event: the payment is already {status}"
+        elif refunds.is_known_gateway_payment(cur, event["payment_id"]):
+            return IGNORED, "repeat of a payment that is already being refunded"
     if status == "SUCCESS":
-        if event["payment_id"] and event["payment_id"] == row["gateway_payment_id"]:
-            return IGNORED, "repeat of already recorded payment"
-        return NEEDS_REVIEW, "second payment for an already paid row"
+        return _unusable(cur, event, row, "second payment for an already paid row", after)
     if status != "PENDING":
-        return NEEDS_REVIEW, f"payment received but the row is {status}"
+        return _unusable(cur, event, row, f"payment received but the row is {status}", after)
     if row["gateway_status"] in CLOSED_LINK_STATUSES:
-        return NEEDS_REVIEW, f"payment received but the row is {row['gateway_status']}"
+        return _unusable(cur, event, row, f"payment received but the row is {row['gateway_status']}", after)
     if not event["payment_id"]:
-        return NEEDS_REVIEW, "no gateway payment id in the event"
+        return _unusable(cur, event, row, "no gateway payment id in the event", after)
 
     try:
         expected = rupees_to_paise(row["amount"])
     except InvalidPaymentAmountError:
-        return NEEDS_REVIEW, "the payment row has no valid amount"
-    if event["amount"] != expected:
-        return NEEDS_REVIEW, f"amount mismatch: expected {expected} paise"
+        return _unusable(cur, event, row, "the payment row has no valid amount", after)
     if event["currency"] != (row["currency"] or "INR").upper():
-        return NEEDS_REVIEW, "currency mismatch"
+        return _unusable(cur, event, row, "currency mismatch", after)
+    if event["amount"] != expected:
+        return _unusable(cur, event, row, "amount mismatch", after)
 
     _mark_paid(cur, row["id"], event["payment_id"])
+    after.append(lambda: on_payment_confirmed(row["id"]))
     return PROCESSED, "payment marked SUCCESS"
 
 
@@ -239,9 +265,15 @@ def _apply_pending_status(cur, row: dict, gateway_status: str):
     return PROCESSED, f"gateway_status set to {gateway_status}"
 
 
-def _apply(cur, event: dict):
-    """Apply the event. Returns (payments.id or None, result, note)."""
+def _apply(cur, event: dict, payload: dict, after: list):
+    """Apply the event. Returns (payments.id or None, result, note). Functions added to `after`
+    run once the transaction is committed."""
     event_type = event["type"]
+    if event_type in REFUND_EVENTS:
+        payment_id, result, note, finished = refunds.apply_refund_event(cur, _entity(payload, "refund"))
+        if finished:
+            after.append(lambda: refunds.notify_refund_processed_in_background(finished))
+        return payment_id, result, note
     if event_type not in SUCCESS_EVENTS | FAILURE_EVENTS | LINK_STATUS_EVENTS.keys():
         return None, IGNORED, "event type not handled"
 
@@ -249,10 +281,14 @@ def _apply(cur, event: dict):
     if not row:
         return None, IGNORED, "no payment matches the gateway ids"
     if not _reference_matches(event, matched_by, row["id"]):
+        if event_type in SUCCESS_EVENTS:
+            # Whose payment this is cannot be trusted, so it is not refunded automatically.
+            refunds.alert_staff(cur, None, None, "Check a Razorpay payment",
+                                f"Payment {row['id']}: a captured payment does not match its reference.")
         return row["id"], NEEDS_REVIEW, "reference does not match the payment found by gateway id"
 
     if event_type in SUCCESS_EVENTS:
-        result, note = _apply_success(cur, event, row)
+        result, note = _apply_success(cur, event, row, after)
     else:
         result, note = _apply_pending_status(cur, row, LINK_STATUS_EVENTS.get(event_type, "failed"))
     return row["id"], result, note
@@ -264,6 +300,7 @@ def process_event(event_id: str, payload: dict) -> str:
     (neither the event nor the payment change), so the event can be delivered again.
     """
     event = _parse(payload)
+    after = []
     conn = db_config.get_db_connection()
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
@@ -271,7 +308,7 @@ def process_event(event_id: str, payload: dict) -> str:
                 conn.rollback()
                 logger.info("Razorpay webhook: duplicate event ignored")
                 return DUPLICATE
-            payment_id, result, note = _apply(cur, event)
+            payment_id, result, note = _apply(cur, event, payload, after)
             _finish_event(cur, event_id, payment_id, result, note)
         conn.commit()
     except Exception:
@@ -286,10 +323,10 @@ def process_event(event_id: str, payload: dict) -> str:
     level = logging.WARNING if result == NEEDS_REVIEW else logging.INFO
     logger.log(level, "Razorpay webhook: payment=%s result=%s (%s)", payment_id, result, note)
 
-    if result == PROCESSED and event["type"] in SUCCESS_EVENTS:
+    for action in after:
         try:
-            on_payment_confirmed(payment_id)
+            action()
         except Exception as e:
-            # The payment is committed; a 500 would only make Razorpay resend a duplicate.
-            logger.error("on_payment_confirmed failed for payment %s (%s)", payment_id, type(e).__name__)
+            # The event is committed; a 500 would only make Razorpay resend a duplicate.
+            logger.error("Follow-up failed for payment %s (%s)", payment_id, type(e).__name__)
     return result

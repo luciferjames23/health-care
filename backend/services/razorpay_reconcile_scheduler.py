@@ -1,6 +1,7 @@
 """
 Background job: books paid Razorpay payments whose booking did not finish
-(razorpay_booking_service.reconcile_paid_unbooked_payments). Same pattern as
+(razorpay_booking_service.reconcile_paid_unbooked_payments), then sends or checks refunds
+that are due (razorpay_refund_service.reconcile_refunds). Same pattern as
 queue_scheduler.py: an asyncio loop started from main.py on startup.
 
 Runs only when PAYMENT_MODE=razorpay. RAZORPAY_RECONCILE_ENABLED=false turns it off;
@@ -19,8 +20,12 @@ _scheduler_running = False
 
 
 def _run_cycle() -> None:
-    from services import razorpay_booking_service
-    razorpay_booking_service.reconcile_paid_unbooked_payments()
+    from services import razorpay_booking_service, razorpay_refund_service
+    try:
+        razorpay_booking_service.reconcile_paid_unbooked_payments()
+    except Exception as e:  # must not keep the refunds waiting
+        logger.error("Razorpay booking reconcile failed (%s)", type(e).__name__)
+    razorpay_refund_service.reconcile_refunds()
 
 
 async def _reconcile_loop(interval_seconds: int = RECONCILE_INTERVAL):

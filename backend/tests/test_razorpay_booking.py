@@ -188,6 +188,8 @@ class Env:
         self.child = MagicMock(return_value=88)
         self.state = {"language": "ENGLISH", "payment_id": None, "conversation_state": "AWAITING_PAYMENT",
                       "payment_status": "PENDING", "entities": {"booking_id": None}}
+        self.open_refund = MagicMock(return_value=31)
+        self.submit_refund = MagicMock(return_value="SUCCESS")
         self.book_result = None  # override: dict returned instead of booking
 
     def _book(self, **kwargs):
@@ -226,6 +228,9 @@ def env(monkeypatch):
         "patient_reason": "chest pain", "patient_name": "Asha K", "doctor_name": "Dr. Rao",
         "department_name": "Cardiology"})
     monkeypatch.setattr(Config, "PAYMENT_MODE", "razorpay")
+    # Refunds have their own tests (test_razorpay_refund.py); here only that they are started.
+    monkeypatch.setattr(svc.razorpay_refund_service, "open_auto_refund", e.open_refund)
+    monkeypatch.setattr(svc.razorpay_refund_service, "submit_refund", e.submit_refund)
     yield e
     assert e.db.locks == {} and e.db.open_conns == 0  # every transaction ended
 
@@ -386,7 +391,9 @@ def test_slot_gone_records_failure_and_tells_the_patient(env, caplog):
     row = env.db.payments[pid]
     assert row["booking_status"] == "FAILED" and row["booking_attempts"] == 1
     assert row["booking_error"] == "APPOINTMENT_SLOT_UNAVAILABLE" and row["appointment_id"] is None
-    assert row["payment_status"] == "SUCCESS" and row["amount"] == Decimal("800.00")  # payment kept
+    assert row["amount"] == Decimal("800.00")
+    assert env.open_refund.call_args.args[1] == pid
+    env.submit_refund.assert_called_once_with(31)
     env.ensure.assert_not_called()
 
     number, text, buttons = env.send.call_args.args
@@ -397,8 +404,7 @@ def test_slot_gone_records_failure_and_tells_the_patient(env, caplog):
 
     staff = [r.getMessage() for r in caplog.records if "RAZORPAY_BOOKING_FAILED" in r.getMessage()]
     assert staff == [f"RAZORPAY_BOOKING_FAILED payment={pid} reason=APPOINTMENT_SLOT_UNAVAILABLE attempts=1: "
-                     "payment received but the appointment was NOT booked. Staff: contact the patient and "
-                     "arrange a refund."]
+                     "payment received but the appointment was NOT booked. Automatic refund 31 started."]
     assert NUMBER not in staff[0] and "Asha" not in staff[0]
 
     state = env.saved_state()
@@ -409,6 +415,25 @@ def test_slot_gone_records_failure_and_tells_the_patient(env, caplog):
     env.book.assert_called_once()
     env.send.assert_called_once()
     assert svc.reconcile_paid_unbooked_payments()["checked"] == 0
+
+
+def test_refund_that_cannot_be_automatic_is_left_to_staff(env):
+    pid = _paid(env)
+    env.book_result = SLOT_GONE
+    env.open_refund.return_value = None
+    svc.on_payment_confirmed(pid)
+    assert "The hospital will contact you to arrange a refund." in env.send.call_args.args[1]
+    env.submit_refund.assert_not_called()
+
+
+def test_refund_that_cannot_be_saved_leaves_the_booking_open_for_retry(env):
+    """FAILED and its refund are saved together: never one without the other."""
+    pid = _paid(env)
+    env.book_result = SLOT_GONE
+    env.open_refund.side_effect = RuntimeError("db")
+    assert svc.on_payment_confirmed(pid) == svc.OUTCOME_ERROR
+    assert env.db.payments[pid]["booking_status"] == "RETRY"
+    env.send.assert_not_called()
 
 
 def test_slot_taken_by_this_patients_own_unpaid_appointment_is_linked(env):
@@ -475,6 +500,9 @@ def test_exception_during_booking_counts_an_attempt(env, monkeypatch, caplog):
         assert svc.on_payment_confirmed(pid) == svc.OUTCOME_ERROR
     assert env.db.payments[pid]["booking_status"] == "FAILED"
     assert any("RAZORPAY_BOOKING_FAILED" in r.getMessage() for r in caplog.records)
+    env.open_refund.assert_called_once()
+    env.submit_refund.assert_called_once_with(31)
+    env.send.assert_called_once()  # the patient is told here too
     assert svc.reconcile_paid_unbooked_payments()["checked"] == 0
 
 
@@ -582,6 +610,15 @@ def test_scheduler_starts_only_in_razorpay_mode(monkeypatch, mode, flag, started
     monkeypatch.setattr(sched.threading, "Thread", lambda **kw: threads.append(kw) or MagicMock())
     assert sched.start_razorpay_reconcile_scheduler() is started
     assert len(threads) == (1 if started else 0)
+
+
+def test_scheduler_runs_refunds_even_if_the_booking_part_fails(monkeypatch):
+    from services import razorpay_reconcile_scheduler as sched
+    refunds = MagicMock()
+    monkeypatch.setattr(svc, "reconcile_paid_unbooked_payments", MagicMock(side_effect=RuntimeError("db")))
+    monkeypatch.setattr(svc.razorpay_refund_service, "reconcile_refunds", refunds)
+    sched._run_cycle()
+    refunds.assert_called_once_with()
 
 
 def test_scheduler_interval_is_60_seconds():

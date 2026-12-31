@@ -9,9 +9,9 @@ Rules:
   appointment is linked (payments.appointment_id) in that same transaction, so a second or
   concurrent call waits and then finds the appointment already there.
 - A paid payment is never lost: when the slot is gone or booking keeps failing, the payment
-  is marked booking_status = 'FAILED', the patient is told on WhatsApp that the hospital will
-  arrange a refund and a RAZORPAY_BOOKING_FAILED line is logged for staff. No refund is
-  made automatically.
+  is marked booking_status = 'FAILED' and, in the same transaction, a full refund is queued
+  and staff are alerted (razorpay_refund_service). After the commit the patient is told in the
+  channel of the checkout and the refund is sent to Razorpay.
 - Messages, conversation state and the bill sync run after the commit; their failure never
   undoes the booking.
 
@@ -25,6 +25,7 @@ import os
 import psycopg2.extras
 
 import db_config
+from services import razorpay_refund_service
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +52,7 @@ SLOT_UNAVAILABLE = "APPOINTMENT_SLOT_UNAVAILABLE"
 TRANSIENT_ERRORS = {"UNKNOWN_ERROR", "BOOKING_ID_GENERATION_FAILED", "PATIENT_RESOLUTION_FAILED"}
 REQUIRED_FIELDS = ("patient_id", "doctor_id", "department_id", "appointment_date", "appointment_time")
 PLACEHOLDER_NUMBER = "919999999999"
+APP_CONVERSATION_PREFIX = "APP_"  # conversation codes of the mobile app chat (chat_adapter)
 
 
 # ─── Database ──────────────────────────────────────────────────────────────────
@@ -111,8 +113,10 @@ def _find_own_appointment(cur, payment_id: int, patient_id: int, ctx: dict):
     return {"appointment_id": row["id"], "booking_id": row["booking_id"]} if row else None
 
 
-def _record_exception(payment_id: int, error_name: str) -> None:
-    """Counts an attempt that raised, so a repeating error stops at MAX_BOOKING_ATTEMPTS."""
+def _record_exception(payment_id: int, error_name: str):
+    """Counts an attempt that raised, so a repeating error stops at MAX_BOOKING_ATTEMPTS.
+    Returns the follow-up for _after_failed() when that was the last attempt, else None."""
+    follow_up = None
     conn = db_config.get_db_connection()
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
@@ -131,6 +135,10 @@ def _record_exception(payment_id: int, error_name: str) -> None:
                 (MAX_BOOKING_ATTEMPTS, f"EXCEPTION:{error_name}"[:200], payment_id),
             )
             row = cur.fetchone()
+            if row and row["booking_status"] == FAILED:
+                attempts = row["booking_attempts"]
+                payment = _lock_payment(cur, payment_id)
+                follow_up = _failed(cur, payment, _context(payment), f"EXCEPTION:{error_name}", attempts)
         conn.commit()
     except Exception as e:
         try:
@@ -139,11 +147,18 @@ def _record_exception(payment_id: int, error_name: str) -> None:
             pass
         logger.error("Razorpay booking: could not record the failed attempt for payment %s (%s)",
                      payment_id, type(e).__name__)
-        return
+        return None
     finally:
         conn.close()
-    if row and row["booking_status"] == FAILED:
-        _log_staff_failure(payment_id, f"EXCEPTION:{error_name}", row["booking_attempts"])
+    return follow_up
+
+
+def _failed(cur, row: dict, ctx: dict, error: str, attempts: int) -> dict:
+    """Queues the refund and the staff alert of a booking that failed for good, in the transaction
+    that marks it FAILED. Returns the follow-up for _after_failed()."""
+    refund_id = razorpay_refund_service.open_auto_refund(
+        cur, row["id"], razorpay_refund_service.BOOKING_FAILED_REASON, f"booking failed ({error})")
+    return {"kind": FAILED, "row": row, "ctx": ctx, "error": error, "attempts": attempts, "refund_id": refund_id}
 
 
 # ─── Booking ───────────────────────────────────────────────────────────────────
@@ -223,8 +238,7 @@ def _book_locked(cur, payment_id: int):
     attempts = (row["booking_attempts"] or 0) + 1
     if not all(ctx.get(k) for k in REQUIRED_FIELDS):
         _set_booking(cur, payment_id, FAILED, attempts, "MISSING_BOOKING_DETAILS")
-        return OUTCOME_FAILED, {"kind": FAILED, "row": row, "ctx": ctx, "error": "MISSING_BOOKING_DETAILS",
-                                "attempts": attempts}
+        return OUTCOME_FAILED, _failed(cur, row, ctx, "MISSING_BOOKING_DETAILS", attempts)
 
     res = _book(payment_id, ctx)
     booked = None
@@ -249,7 +263,7 @@ def _book_locked(cur, payment_id: int):
         return OUTCOME_RETRY, None
 
     _set_booking(cur, payment_id, FAILED, attempts, code)
-    return OUTCOME_FAILED, {"kind": FAILED, "row": row, "ctx": ctx, "error": code, "attempts": attempts}
+    return OUTCOME_FAILED, _failed(cur, row, ctx, code, attempts)
 
 
 def on_payment_confirmed(payment_id: int) -> str:
@@ -270,7 +284,9 @@ def on_payment_confirmed(payment_id: int) -> str:
             pass
         conn.close()
         logger.error("Razorpay booking: attempt for payment %s raised %s", payment_id, type(e).__name__)
-        _record_exception(payment_id, type(e).__name__)
+        follow_up = _record_exception(payment_id, type(e).__name__)
+        if follow_up:
+            _after_failed(payment_id, follow_up)
         return OUTCOME_ERROR
     conn.close()
 
@@ -284,11 +300,12 @@ def on_payment_confirmed(payment_id: int) -> str:
 
 # ─── After commit: bill, WhatsApp, conversation ───────────────────────────────
 
-def _log_staff_failure(payment_id: int, error: str, attempts) -> None:
+def _log_staff_failure(payment_id: int, error: str, attempts, refund_id) -> None:
     logger.error(
         "RAZORPAY_BOOKING_FAILED payment=%s reason=%s attempts=%s: payment received but the appointment "
-        "was NOT booked. Staff: contact the patient and arrange a refund.",
+        "was NOT booked. %s",
         payment_id, error, attempts,
+        f"Automatic refund {refund_id} started." if refund_id else "Staff: refund it manually.",
     )
 
 
@@ -321,9 +338,29 @@ def _whatsapp_number(ctx: dict):
     return number if number and str(number).lstrip("+") != PLACEHOLDER_NUMBER else None
 
 
+def _push_to_app(patient_id) -> bool:
+    """Mobile app: the text itself is in the app's chat. The lock screen shows no payment details."""
+    from mobile_api.services import db, push_notifications
+    if not patient_id or not push_notifications.enabled():
+        return False
+    with db.transaction() as cur:
+        tokens = push_notifications.recipients(cur, int(patient_id))
+    return push_notifications.deliver([
+        {"to": t, "body": "There is an update about your payment. Open the chat to read it.",
+         "data": {"type": "PAYMENT_UPDATE"}, "sound": "default", "priority": "high",
+         "channelId": push_notifications.ANDROID_CHANNEL} for t in tokens]) > 0
+
+
+def _is_app_conversation(code) -> bool:
+    return str(code or "").startswith(APP_CONVERSATION_PREFIX)
+
+
 def _send(payment_id: int, ctx: dict, text: str, buttons: list) -> bool:
-    """Sends a WhatsApp message. Never raises."""
+    """Tells the patient in the channel of the checkout: a push for the mobile app (the text goes
+    to its chat through _save_conversation), else a WhatsApp message. Never raises."""
     try:
+        if _is_app_conversation(ctx.get("conversation_code")):
+            return _push_to_app(ctx.get("patient_id"))
         number = _whatsapp_number(ctx)
         if not number:
             logger.warning("Razorpay booking: no WhatsApp number for payment %s; message not sent", payment_id)
@@ -384,7 +421,12 @@ def confirmation_text(row: dict, appt: dict, language: str) -> str:
     return f"{card}\nAmount paid: {_amount_text(row.get('amount'))}"
 
 
-def booking_failed_text(row: dict, ctx: dict) -> str:
+REFUND_STARTED_TEXT = ("A full refund has been started automatically. We'll message you here once it is processed; "
+                       "your bank may then take a few working days to show it.")
+REFUND_BY_STAFF_TEXT = "The hospital will contact you to arrange a refund."
+
+
+def booking_failed_text(row: dict, ctx: dict, refund_started: bool = True) -> str:
     slot = ""
     try:
         from agent.agent_service import format_time_12h, resolve_doctor_details
@@ -397,7 +439,7 @@ def booking_failed_text(row: dict, ctx: dict) -> str:
     return (
         f"We received your payment of {_amount_text(row.get('amount'))}, but the slot you chose{slot} is no longer "
         f"available, so your appointment could not be booked.\n\n"
-        f"The hospital will contact you to arrange a refund.\n"
+        f"{REFUND_STARTED_TEXT if refund_started else REFUND_BY_STAFF_TEXT}\n"
         f"Payment Ref: {row.get('payment_reference') or '-'}"
     )
 
@@ -447,11 +489,40 @@ def _after_booked(payment_id: int, info: dict) -> None:
 
 def _after_failed(payment_id: int, info: dict) -> None:
     row, ctx = info["row"], info["ctx"]
-    _log_staff_failure(payment_id, info["error"], info["attempts"])
-    text = booking_failed_text(row, ctx)
+    refund_id = info["refund_id"]
+    _log_staff_failure(payment_id, info["error"], info["attempts"], refund_id)
+    text = booking_failed_text(row, ctx, refund_started=bool(refund_id))
     buttons = [{"id": "btn_book_appt", "title": "Book Appointment"}, {"id": "btn_main_menu", "title": "Main Menu"}]
     _send(payment_id, ctx, text, buttons)
     _save_conversation(payment_id, ctx, text, buttons)
+    if refund_id:
+        try:
+            razorpay_refund_service.submit_refund(refund_id)
+        except Exception as e:
+            logger.error("Razorpay booking: refund %s raised %s; the reconcile job will retry",
+                         refund_id, type(e).__name__)
+
+
+def notify_patient(payment_id: int, conversation_code, text: str) -> None:
+    """A payment message outside the booking flow (refunds): sent in the channel of the
+    conversation and added to it, without changing its state. Never raises."""
+    if not conversation_code:
+        logger.warning("Razorpay: no conversation for payment %s; the patient was not told", payment_id)
+        return
+    patient_id = None
+    if _is_app_conversation(conversation_code):
+        parts = str(conversation_code).split("_")  # APP_<phone>_<patient id>_...
+        patient_id = parts[2] if len(parts) > 2 and parts[2].isdigit() else None
+    _send(payment_id, {"conversation_code": conversation_code, "patient_id": patient_id}, text,
+          [{"id": "btn_main_menu", "title": "Main Menu"}])
+    try:
+        from agent import state_manager
+        from agent.agent_service import log_message_to_db
+        state = state_manager.get_conversation_state(conversation_code)
+        log_message_to_db(conversation_code, "AI_AGENT", text, state.get("language") or "ENGLISH",
+                          "BILLING_AND_PAYMENTS", state)
+    except Exception as e:
+        logger.warning("Razorpay: message for payment %s not saved (%s)", payment_id, type(e).__name__)
 
 
 # ─── Reconcile ─────────────────────────────────────────────────────────────────

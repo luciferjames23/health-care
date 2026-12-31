@@ -3353,12 +3353,21 @@ def _razorpay_paid_waiting_reply(conversation_code: str, state: dict, current_la
     )
 
 
-def _razorpay_booking_failed_reply(conversation_code: str, state: dict, current_lang: str) -> dict:
+RAZORPAY_PAID_STATUSES = ("SUCCESS", "PARTIALLY_REFUNDED", "REFUND_PENDING", "REFUNDED")
+RAZORPAY_REFUND_TEXTS = {
+    "REFUND_PENDING": "A full refund has been started. We'll message you here once it is processed.",
+    "REFUNDED": "Your payment has been refunded in full. Your bank may take a few working days to show it."
+}
+
+
+def _razorpay_booking_failed_reply(conversation_code: str, state: dict, current_lang: str, row: dict) -> dict:
     """Paid, but the appointment could not be booked (payments.booking_status = FAILED)."""
+    refund_text = RAZORPAY_REFUND_TEXTS.get(str(row.get("payment_status") or "").upper(),
+                                            "The hospital will contact you to arrange a refund.")
     return _razorpay_reply(
         conversation_code, state, current_lang,
         "We received your payment, but the slot you chose is no longer available, so your appointment "
-        "could not be booked. The hospital will contact you to arrange a refund.",
+        f"could not be booked. {refund_text}",
         [{"id": "btn_book_appt", "title": "Book Appointment"}, language_service.get_translated_button("btn_main_menu", current_lang)]
     )
 
@@ -3441,7 +3450,7 @@ def razorpay_block_cancel(conversation_code: str, state: dict, current_lang: str
     else:
         if not row or not row.get("gateway_link_id"):
             return None
-        if str(row.get("payment_status") or "").upper() == "SUCCESS":
+        if str(row.get("payment_status") or "").upper() in RAZORPAY_PAID_STATUSES:
             return _razorpay_success_reply(conversation_code, state, current_lang, row)
         outcome = _razorpay_release_link(pay_id)
 
@@ -3467,10 +3476,16 @@ def razorpay_row_is_locked(payment_id) -> bool:
 
 
 def _razorpay_success_reply(conversation_code: str, state: dict, current_lang: str, row: dict) -> dict:
-    """The normal confirmation text for a payment already marked SUCCESS. Read only."""
+    """The normal confirmation text for a payment already marked SUCCESS, or how its refund is going. Read only."""
     appt = fetch_appointment_details_by_booking_id(row["booking_id"]) if row.get("booking_id") else None
     if not appt and str(row.get("booking_status") or "").upper() == "FAILED":
-        return _razorpay_booking_failed_reply(conversation_code, state, current_lang)
+        return _razorpay_booking_failed_reply(conversation_code, state, current_lang, row)
+    if str(row.get("payment_status") or "").upper() in RAZORPAY_REFUND_TEXTS:
+        return _razorpay_reply(
+            conversation_code, state, current_lang,
+            RAZORPAY_REFUND_TEXTS[str(row["payment_status"]).upper()],
+            [{"id": "btn_book_appt", "title": "Book Appointment"}, language_service.get_translated_button("btn_main_menu", current_lang)]
+        )
     if not appt or str(appt.get("status") or "").upper() in ("CANCELLED", "RESCHEDULED"):
         return _razorpay_paid_waiting_reply(conversation_code, state, current_lang)
     resp = language_service.format_booking_success_card({
@@ -3502,7 +3517,7 @@ def handle_razorpay_status(conversation_code: str, state: dict, current_lang: st
     try:
         status = payment_gateway_service.get_payment_status(pay_id) if pay_id else {}
         pay_status = str(status.get("payment_status") or "").upper()
-        row = payment_gateway_service.get_checkout_payment(pay_id) if pay_status == "SUCCESS" else None
+        row = payment_gateway_service.get_checkout_payment(pay_id) if pay_status in RAZORPAY_PAID_STATUSES else None
     except payment_gateway_service.PaymentNotFoundError:
         pay_status, row = "", None
     except Exception as e:

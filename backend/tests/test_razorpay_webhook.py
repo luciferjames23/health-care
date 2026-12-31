@@ -116,7 +116,7 @@ class FakeCursor:
 def _row(pid, status="PENDING", amount="499.50", **extra):
     return {"id": pid, "amount": Decimal(amount), "currency": "INR", "payment_status": status,
             "gateway_status": "link_created", "gateway_link_id": None, "gateway_order_id": None,
-            "gateway_payment_id": None, "updates": 0, **extra}
+            "gateway_payment_id": None, "patient_id": 7, "checkout_context": None, "updates": 0, **extra}
 
 
 @pytest.fixture
@@ -128,6 +128,13 @@ def db(monkeypatch):
     }
     monkeypatch.setattr(rws.db_config, "get_db_connection", fake.connect)
     monkeypatch.setattr(Config, "RAZORPAY_WEBHOOK_SECRET", SECRET)
+    # What a refund does is tested in test_razorpay_refund.py; here only when one is started.
+    fake.refund, fake.alert, fake.start = MagicMock(return_value=9), MagicMock(), MagicMock()
+    monkeypatch.setattr(rws.refunds, "open_extra_payment_refund", fake.refund)
+    monkeypatch.setattr(rws.refunds, "refund_unusable_payment_in_background", fake.start)
+    monkeypatch.setattr(rws.refunds, "alert_staff", fake.alert)
+    monkeypatch.setattr(rws.refunds, "is_known_gateway_payment",
+                        lambda cur, pay_id: any(r["gateway_payment_id"] == pay_id for r in fake.payments.values()))
     return fake
 
 
@@ -295,6 +302,10 @@ def test_payment_details_mismatch_needs_review(client, db, confirmed, payment):
     assert db.payments[1]["updates"] == 0
     assert db.events["evt_1"]["result"] == "needs_review"
     confirmed.assert_not_called()
+    # Refunded when it is known what was paid, else left to staff.
+    refundable = payment in ({"amount": 49949}, {"amount": 49951})
+    assert db.refund.call_count == db.start.call_count == int(refundable)
+    assert db.alert.call_count == int(not refundable)
 
 
 @pytest.mark.parametrize("change", [
@@ -311,6 +322,8 @@ def test_payment_for_a_closed_row_needs_review(client, db, confirmed, change):
     assert db.payments == before
     assert db.events["evt_1"]["payment_id"] == 1 and db.events["evt_1"]["note"]
     confirmed.assert_not_called()
+    assert db.refund.call_args.args[2:4] == (PAY_ID, 49950)
+    db.start.assert_called_once_with(9)
 
 
 def test_repeat_event_for_the_recorded_payment_is_ignored(client, db, confirmed):
@@ -334,7 +347,8 @@ def test_second_payment_for_a_paid_row_needs_review(client, db, confirmed, store
     assert_result(send(client, link_event(pay_id=incoming)), "needs_review")
     assert db.payments == before
     assert db.events["evt_1"]["payment_id"] == 1
-    assert db.events["evt_1"]["note"] == "second payment for an already paid row"
+    assert db.events["evt_1"]["note"] .startswith("second payment for an already paid row")
+    assert db.refund.call_count == int(bool(incoming))
     confirmed.assert_not_called()
 
 
@@ -347,6 +361,8 @@ def test_reference_mismatch_needs_review(client, db, confirmed, payload):
     assert_result(send(client, payload), "needs_review")
     assert db.payments[1]["updates"] == db.payments[2]["updates"] == 0
     confirmed.assert_not_called()
+    db.refund.assert_not_called()  # whose payment it is cannot be trusted
+    db.alert.assert_called_once()
 
 
 @pytest.mark.parametrize("payload", [
