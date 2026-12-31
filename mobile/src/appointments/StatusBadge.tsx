@@ -1,12 +1,15 @@
 import { StyleSheet, Text } from 'react-native';
 
-const STATUSES: Record<string, { label: string; color: string; background: string }> = {
-  CONFIRMED: { label: 'Confirmed', color: '#166534', background: '#DCFCE7' },
-  BOOKED: { label: 'Booked', color: '#166534', background: '#DCFCE7' },
-  COMPLETED: { label: 'Completed', color: '#1E40AF', background: '#DBEAFE' },
-  CANCELLED: { label: 'Cancelled', color: '#991B1B', background: '#FEE2E2' },
-  RESCHEDULED: { label: 'Rescheduled', color: '#6B21A8', background: '#F3E8FF' },
-  NO_SHOW: { label: 'Missed', color: '#92400E', background: '#FEF3C7' },
+import { useTranslate } from '../i18n/LanguageContext';
+import type { TextKey } from '../i18n/strings';
+
+const STATUSES: Record<string, { label: TextKey; color: string; background: string }> = {
+  CONFIRMED: { label: 'statusConfirmed', color: '#166534', background: '#DCFCE7' },
+  BOOKED: { label: 'booked', color: '#166534', background: '#DCFCE7' },
+  COMPLETED: { label: 'statusCompleted', color: '#1E40AF', background: '#DBEAFE' },
+  CANCELLED: { label: 'statusCancelled', color: '#991B1B', background: '#FEE2E2' },
+  RESCHEDULED: { label: 'statusRescheduled', color: '#6B21A8', background: '#F3E8FF' },
+  NO_SHOW: { label: 'statusMissed', color: '#92400E', background: '#FEF3C7' },
 };
 
 /** Of bills and insurance policies. The chat sends their names. */
@@ -35,9 +38,10 @@ interface StatusBadgeProps {
 }
 
 export function StatusBadge({ status, label, small = false }: StatusBadgeProps) {
-  const known = STATUSES[status ?? ''] ?? { label: status || 'Unknown', ...GREY };
+  const t = useTranslate();
+  const known = STATUSES[status ?? ''] ?? { label: 'statusUnknown' as const, ...GREY };
   const { color, background } = (label && (CHAT_COLORS[status ?? ''] ?? BILLING_COLORS[status ?? ''])) || known;
-  return <Text style={[styles.badge, small && styles.small, { color, backgroundColor: background }]}>{label ?? known.label}</Text>;
+  return <Text style={[styles.badge, small && styles.small, { color, backgroundColor: background }]}>{label ?? t(known.label)}</Text>;
 }
 
 const styles = StyleSheet.create({

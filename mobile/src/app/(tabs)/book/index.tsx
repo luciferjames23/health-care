@@ -4,9 +4,11 @@ import { FlatList, StyleSheet, Text } from 'react-native';
 import type { Department } from '../../../api/types';
 import { useGet } from '../../../api/useGet';
 import { colors, LoadState, Row } from '../../../components/ui';
+import { useTranslate } from '../../../i18n/LanguageContext';
 
 export default function DepartmentsScreen() {
   const router = useRouter();
+  const t = useTranslate();
   const { data, loading, error, reload } = useGet<Department[]>('/departments');
 
   return (
@@ -14,14 +16,14 @@ export default function DepartmentsScreen() {
       loading={loading}
       error={error}
       empty={!data?.length}
-      emptyText="No departments are available."
+      emptyText={t('noDepartments')}
       onRetry={reload}
     >
       <FlatList
         data={data}
         keyExtractor={(department) => String(department.id)}
         contentContainerStyle={styles.list}
-        ListHeaderComponent={<Text style={styles.heading}>Choose a department</Text>}
+        ListHeaderComponent={<Text style={styles.heading}>{t('chooseDepartment')}</Text>}
         renderItem={({ item }) => (
           <Row
             title={item.name}

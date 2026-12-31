@@ -4,13 +4,16 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { useAccount } from '../../../account/AccountContext';
+import { errorText } from '../../../api/errors';
 import type { Patient } from '../../../api/types';
 import { useAuth } from '../../../auth/AuthContext';
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import { LanguagePicker } from '../../../components/LanguagePicker';
 import { ActionButton, colors, Detail, LoadState, Row } from '../../../components/ui';
 import { askPermission, permission, pushSupported, registerPush, unregisterPush } from '../../../notifications/push';
-import { ageText, GENDERS, MAX_DEPENDENTS, relationshipLabel, toGender } from '../../../patients/family';
+import { numberText } from '../../../i18n/strings';
+import { ageText, GENDERS, relationshipLabel, toGender } from '../../../patients/family';
+import { MAX_DEPENDENTS } from '../../../patients/limits';
 import { usePatients } from '../../../patients/PatientContext';
 import { LANGUAGE_NAMES } from '../../../storage/chatLanguage';
 
@@ -53,7 +56,7 @@ export default function ProfileScreen() {
         loading={!patients && !error}
         error={patients ? null : error}
         empty={!patients?.length}
-        emptyText="No patients found."
+        emptyText={t('noPatients')}
         onRetry={() => void reload()}
       >
         {self && <SelfCard patient={self} onEdit={() => edit(self)} />}
@@ -63,8 +66,8 @@ export default function ProfileScreen() {
         {/* The last refresh failed, but the earlier list is still there. */}
         {error && (
           <>
-            <Text style={styles.error}>{error.message}</Text>
-            <ActionButton title="Try again" onPress={() => void reload()} busy={busy} secondary />
+            <Text style={styles.error}>{errorText(error, t)}</Text>
+            <ActionButton title={t('tryAgain')} onPress={() => void reload()} busy={busy} secondary />
           </>
         )}
         {family.map((patient) => (
@@ -119,17 +122,17 @@ function SelfCard({ patient, onEdit }: { patient: Patient; onEdit: () => void })
 
 /** The app only gets the last 4 digits from the server. */
 function MobileNumber() {
-  const { t, phoneLast4, busy, error, reload } = useAccount();
-  if (phoneLast4) return <Detail label={t('mobileNumber')} value={`•••••• ${phoneLast4}`} />;
+  const { t, language, phoneLast4, busy, error, reload } = useAccount();
+  if (phoneLast4) return <Detail label={t('mobileNumber')} value={numberText(`•••••• ${phoneLast4}`, language)} />;
   return (
     <View style={styles.number}>
       <Text style={styles.muted}>{t('mobileNumber')}</Text>
       {busy || !error ? (
-        <ActivityIndicator accessibilityLabel="Loading" style={styles.spinner} />
+        <ActivityIndicator accessibilityLabel={t('loading')} style={styles.spinner} />
       ) : (
         <>
-          <Text style={styles.error}>{error.message}</Text>
-          <ActionButton title="Try again" onPress={() => void reload()} secondary />
+          <Text style={styles.error}>{errorText(error, t)}</Text>
+          <ActionButton title={t('tryAgain')} onPress={() => void reload()} secondary />
         </>
       )}
     </View>
@@ -185,7 +188,7 @@ function NotificationsSwitch() {
         {failed && <Text style={styles.error}>{t('notificationsNotSaved')}</Text>}
       </View>
       {busy || notificationsEnabled === null ? (
-        <ActivityIndicator accessibilityLabel="Loading" />
+        <ActivityIndicator accessibilityLabel={t('loading')} />
       ) : (
         <Switch
           accessibilityLabel={t('notifications')}

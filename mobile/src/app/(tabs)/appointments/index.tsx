@@ -2,17 +2,17 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { errorText } from '../../../api/errors';
 import type { Appointment } from '../../../api/types';
 import { useGet } from '../../../api/useGet';
 import { useAppointmentChanges } from '../../../appointments/ChangesContext';
 import { StatusBadge } from '../../../appointments/StatusBadge';
 import { colors, LoadState } from '../../../components/ui';
-import { formatDate } from '../../../formatDate';
+import { formatWhen } from '../../../formatDate';
+import { useTranslate } from '../../../i18n/LanguageContext';
 import { usePatients } from '../../../patients/PatientContext';
 
 type Scope = 'upcoming' | 'past';
-
-const TITLES: Record<Scope, string> = { upcoming: 'Upcoming', past: 'Past' };
 
 // A refresh is often too fast to notice, so the spinner stays at least this long.
 const SPINNER_MS = 600;
@@ -22,6 +22,7 @@ type Params = { booked?: string };
 
 export default function AppointmentsScreen() {
   const router = useRouter();
+  const t = useTranslate();
   const { booked } = useLocalSearchParams<Params>();
   const { patients, selected, reload: reloadPatients, error: patientsError } = usePatients();
   const { version } = useAppointmentChanges();
@@ -74,12 +75,12 @@ export default function AppointmentsScreen() {
           <Pressable
             key={item}
             accessibilityRole="tab"
-            accessibilityLabel={TITLES[item]}
+            accessibilityLabel={t(item)}
             accessibilityState={{ selected: item === scope }}
             onPress={() => setScope(item)}
             style={[styles.segment, item === scope && styles.chosen]}
           >
-            <Text style={[styles.segmentText, item === scope && styles.chosenText]}>{TITLES[item]}</Text>
+            <Text style={[styles.segmentText, item === scope && styles.chosenText]}>{t(item)}</Text>
           </Pressable>
         ))}
       </View>
@@ -90,12 +91,12 @@ export default function AppointmentsScreen() {
         refreshControl={<RefreshControl refreshing={pulling} onRefresh={pullToRefresh} />}
       >
         {/* A refresh failed, but the earlier list is still there. */}
-        {list.data && list.error && <Text style={styles.error}>{list.error.message}</Text>}
+        {list.data && list.error && <Text style={styles.error}>{errorText(list.error, t)}</Text>}
         <LoadState
           loading={selected ? list.loading : !patients && !patientsError}
           error={!selected ? patientsError : list.data ? null : list.error}
           empty={!list.data?.length}
-          emptyText={selected ? `No ${scope} appointments.` : 'No patients found.'}
+          emptyText={t(!selected ? 'noPatients' : scope === 'past' ? 'noPast' : 'noUpcoming')}
           onRetry={retry}
         >
           {list.data?.map((item) => {
@@ -142,19 +143,20 @@ interface CardProps {
 }
 
 function Card({ appointment, withYear, highlighted, onLayout, onPress }: CardProps) {
+  const t = useTranslate();
   const { booking_id, doctor_name, department, date, time, status } = appointment;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityHint="Opens the appointment"
+      accessibilityHint={t('opensAppointment')}
       testID={`appointment-${booking_id}`}
       onLayout={onLayout && ((event) => onLayout(event.nativeEvent.layout.y))}
       onPress={onPress}
       style={({ pressed }) => [styles.card, highlighted && styles.highlighted, pressed && styles.pressed]}
     >
-      <Text style={styles.doctor}>{doctor_name ?? 'Doctor'}</Text>
+      <Text style={styles.doctor}>{doctor_name ?? t('doctor')}</Text>
       {!!department && <Text style={styles.department}>{department}</Text>}
-      <Text style={styles.when}>{[date && formatDate(date, withYear), time].filter(Boolean).join(', ')}</Text>
+      <Text style={styles.when}>{formatWhen(t, date, time, withYear)}</Text>
       <StatusBadge status={status} />
     </Pressable>
   );
@@ -172,9 +174,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card,
     overflow: 'hidden',
   },
-  segment: { flex: 1, alignItems: 'center', padding: 12 },
+  segment: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 12 },
   chosen: { backgroundColor: colors.primary },
-  segmentText: { color: colors.primary, fontSize: 15, fontWeight: '600' },
+  segmentText: { color: colors.primary, fontSize: 15, fontWeight: '600', textAlign: 'center' },
   chosenText: { color: '#FFFFFF' },
   list: { flexGrow: 1, padding: 16, gap: 10 },
   error: { color: colors.error, textAlign: 'center' },

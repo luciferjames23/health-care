@@ -3,6 +3,7 @@ import { Fragment, useEffect, useRef, type ComponentRef } from 'react';
 import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useAccount } from '../../account/AccountContext';
+import { errorText } from '../../api/errors';
 import type { ChatCard, ChatLanguage } from '../../api/types';
 import { useAppointmentChanges } from '../../appointments/ChangesContext';
 import { CardRenderer } from '../../chat/cards/CardRenderer';
@@ -16,7 +17,7 @@ import { usePatients } from '../../patients/PatientContext';
 export default function ChatScreen() {
   const { patients, selected, reload, error } = usePatients();
   const headerHeight = useHeaderHeight();
-  const { language } = useAccount();
+  const { language, t } = useAccount();
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior="padding" keyboardVerticalOffset={headerHeight}>
@@ -29,7 +30,7 @@ export default function ChatScreen() {
           loading={!patients && !error}
           error={error}
           empty
-          emptyText="No patients found."
+          emptyText={t('noPatients')}
           onRetry={() => void reload()}
         >
           {null}
@@ -40,6 +41,7 @@ export default function ChatScreen() {
 }
 
 function Conversation({ patientId, language }: { patientId: number; language: ChatLanguage }) {
+  const { t } = useAccount();
   const chat = useConversation(patientId, language);
   const { messages, quickReplies, loading, sending } = chat;
   const busy = loading || sending;
@@ -69,7 +71,7 @@ function Conversation({ patientId, language }: { patientId: number; language: Ch
           loading={loading}
           error={chat.loadError}
           empty={!messages.length}
-          emptyText="No messages yet. Ask the assistant a question."
+          emptyText={t('noMessages')}
           onRetry={chat.reload}
         >
           {null}
@@ -90,7 +92,7 @@ function Conversation({ patientId, language }: { patientId: number; language: Ch
         ))}
         {sending && (
           <Text accessibilityLiveRegion="polite" style={styles.typing}>
-            typing...
+            {t('typing')}
           </Text>
         )}
         {quickReplies.length > 0 && (
@@ -109,19 +111,19 @@ function Conversation({ patientId, language }: { patientId: number; language: Ch
           </View>
         )}
       </ScrollView>
-      {chat.sendError && <Text style={styles.error}>{chat.sendError.message}</Text>}
+      {chat.sendError && <Text style={styles.error}>{errorText(chat.sendError, t)}</Text>}
       <View style={styles.composer}>
         <TextInput
           style={styles.input}
-          accessibilityLabel="Message"
-          placeholder="Type a message"
+          accessibilityLabel={t('message')}
+          placeholder={t('typeMessage')}
           placeholderTextColor="#6B7280"
           multiline
           maxLength={1000} // the server's limit
           value={chat.draft}
           onChangeText={chat.setDraft}
         />
-        <ActionButton title="Send" onPress={chat.sendDraft} disabled={busy} />
+        <ActionButton title={t('send')} onPress={chat.sendDraft} disabled={busy} />
       </View>
       {__DEV__ && <Text style={styles.build}>Build {DEV_BUILD}</Text>}
     </>

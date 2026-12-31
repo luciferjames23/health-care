@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useGet } from '../api/useGet';
-import { formatDate } from '../formatDate';
+import { formatClock, formatDate } from '../formatDate';
+import { useTranslate } from '../i18n/LanguageContext';
 import { colors, LoadState } from './ui';
 
 const DAYS = 14;
@@ -21,6 +22,7 @@ interface SlotPickerProps {
 
 /** The free dates of a doctor, and the free times on the chosen date. */
 export function SlotPicker({ doctorId, version, onTime, onDate, chosenTime, disabled }: SlotPickerProps) {
+  const t = useTranslate();
   const [picked, setPicked] = useState<string | null>(null);
 
   const path = `/doctors/${encodeURIComponent(doctorId)}`;
@@ -31,19 +33,19 @@ export function SlotPicker({ doctorId, version, onTime, onDate, chosenTime, disa
 
   return (
     <>
-      <Text style={styles.heading}>Choose a date</Text>
+      <Text style={styles.heading}>{t('chooseDate')}</Text>
       <LoadState
         loading={dates.loading}
         error={dates.error}
         empty={!dates.data?.length}
-        emptyText={`No free dates in the next ${DAYS} days.`}
+        emptyText={t('noFreeDates', { days: DAYS })}
         onRetry={dates.reload}
       >
         <View style={styles.grid}>
           {dates.data?.map((day) => (
             <Chip
               key={day}
-              label={formatDate(day)}
+              label={formatDate(t, day)}
               chosen={day === date}
               disabled={disabled}
               onPress={() => {
@@ -57,19 +59,19 @@ export function SlotPicker({ doctorId, version, onTime, onDate, chosenTime, disa
 
       {date && (
         <>
-          <Text style={styles.heading}>Choose a time</Text>
+          <Text style={styles.heading}>{t('chooseTime')}</Text>
           <LoadState
             loading={slots.loading}
             error={slots.error}
             empty={!slots.data?.length}
-            emptyText="No slots on this date. Please choose another date."
+            emptyText={t('noFreeTimes')}
             onRetry={slots.reload}
           >
             <View style={styles.grid}>
               {slots.data?.map((time) => (
                 <Chip
                   key={time}
-                  label={time}
+                  label={formatClock(t, time)}
                   chosen={time === chosenTime}
                   disabled={disabled}
                   onPress={() => onTime(date, time)}
@@ -109,6 +111,7 @@ const styles = StyleSheet.create({
   heading: { color: colors.text, fontSize: 16, fontWeight: '600', marginTop: 20, marginBottom: 10 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
+    maxWidth: '100%',
     paddingVertical: 12,
     paddingHorizontal: 14,
     borderRadius: 8,

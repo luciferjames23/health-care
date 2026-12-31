@@ -1,17 +1,18 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, Button, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { useTranslate } from '../account/AccountContext';
 import { publicApi } from '../api/client';
-import { notConfiguredMessage } from '../api/errors';
+import { errorText, notConfiguredKey } from '../api/errors';
 import type { OtpRequestResult } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { cleanNumber, DEFAULT_COUNTRY_CODE, onlyDigits, phoneProblem } from '../auth/phone';
 import { useSingleRequest } from '../auth/useSingleRequest';
-import { colors } from '../components/ui';
+import { ActionButton, colors } from '../components/ui';
 import { API_BASE_URL, API_URL_STATUS, DEV_BUILD } from '../config';
+import { useTranslate } from '../i18n/LanguageContext';
+import type { TextKey } from '../i18n/strings';
 
 export default function PhoneScreen() {
   const router = useRouter();
@@ -20,7 +21,7 @@ export default function PhoneScreen() {
   const { busy, error, run, clearError } = useSingleRequest();
   const [countryCode, setCountryCode] = useState(DEFAULT_COUNTRY_CODE);
   const [number, setNumber] = useState('');
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<TextKey | null>(null);
 
   const clearMessages = () => {
     setProblem(null);
@@ -46,20 +47,21 @@ export default function PhoneScreen() {
     });
   };
 
-  const message = API_BASE_URL ? (problem ?? error?.message) : notConfiguredMessage();
+  const key = API_BASE_URL ? problem : notConfiguredKey();
+  const message = key ? t(key) : error && errorText(error, t);
 
   return (
     <SafeAreaView style={styles.screen}>
       <KeyboardAvoidingView style={styles.screen} behavior="padding">
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-          <Text style={styles.title}>Sign in</Text>
-          {sessionExpired && <Text style={styles.error}>Session expired. Please sign in again.</Text>}
+          <Text style={styles.title}>{t('signIn')}</Text>
+          {sessionExpired && <Text style={styles.error}>{t('sessionExpired')}</Text>}
           <Text style={styles.text}>{t('enterMobileNumber')}</Text>
           <View style={styles.row}>
             <Text style={styles.plus}>+</Text>
             <TextInput
               style={[styles.input, styles.code]}
-              accessibilityLabel="Country code"
+              accessibilityLabel={t('countryCode')}
               keyboardType="number-pad"
               value={countryCode}
               onChangeText={(text) => {
@@ -70,8 +72,8 @@ export default function PhoneScreen() {
             />
             <TextInput
               style={[styles.input, styles.number]}
-              accessibilityLabel="Mobile number"
-              placeholder="Mobile number"
+              accessibilityLabel={t('mobileNumber')}
+              placeholder={t('mobileNumber')}
               placeholderTextColor="#6B7280"
               keyboardType="number-pad"
               autoComplete="tel"
@@ -85,7 +87,7 @@ export default function PhoneScreen() {
             />
           </View>
           {message && <Text style={styles.error}>{message}</Text>}
-          <Button title="Send code" onPress={sendCode} disabled={busy || !number || !API_BASE_URL} />
+          <ActionButton title={t('sendCode')} onPress={sendCode} disabled={busy || !number || !API_BASE_URL} />
           {__DEV__ && <Text style={styles.devNote}>API URL: {API_URL_STATUS} | Build {DEV_BUILD}</Text>}
           {busy && <ActivityIndicator />}
         </ScrollView>
@@ -100,7 +102,7 @@ const styles = StyleSheet.create({
   container: { flexGrow: 1, justifyContent: 'center', padding: 24, gap: 12 },
   title: { color: colors.text, fontSize: 26, fontWeight: '700' },
   text: { color: colors.text },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  row: { direction: 'ltr', flexDirection: 'row', alignItems: 'center', gap: 8 }, // a number is never turned around
   plus: { color: colors.text, fontSize: 18 },
   input: {
     borderWidth: 1,

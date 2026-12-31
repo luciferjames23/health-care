@@ -2,7 +2,8 @@ import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 
 import { ActionButton, colors } from '../../../components/ui';
-import { formatDate } from '../../../formatDate';
+import { formatWhen } from '../../../formatDate';
+import { useTranslate } from '../../../i18n/LanguageContext';
 import { usePatients } from '../../../patients/PatientContext';
 
 type Params = {
@@ -16,19 +17,20 @@ type Params = {
 
 export default function SuccessScreen() {
   const router = useRouter();
+  const t = useTranslate();
   const { patients, select } = usePatients();
   const { bookingId, patientId, patientName, doctorName, date, time } = useLocalSearchParams<Params>();
   if (!bookingId) return <Redirect href="/book" />;
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.title}>Appointment booked</Text>
+      <Text style={styles.title}>{t('appointmentBooked')}</Text>
       <Text style={styles.booking}>{bookingId}</Text>
       {!!patientName && <Text style={styles.text}>{patientName}</Text>}
       {!!doctorName && <Text style={styles.text}>{doctorName}</Text>}
-      <Text style={styles.text}>{`${formatDate(date ?? '')}, ${time ?? ''}`}</Text>
+      <Text style={styles.text}>{formatWhen(t, date, time)}</Text>
       <ActionButton
-        title="My Appointments"
+        title={t('myAppointments')}
         onPress={() => {
           // The header may show another patient by now, and the list is for the patient in the header.
           const patient = patients?.find(({ id }) => id === Number(patientId));
@@ -37,7 +39,7 @@ export default function SuccessScreen() {
           router.dismissTo({ pathname: '/appointments', params: { booked: bookingId } });
         }}
       />
-      <ActionButton title="Book another" onPress={() => router.dismissTo('/book')} secondary />
+      <ActionButton title={t('bookAnother')} onPress={() => router.dismissTo('/book')} secondary />
     </ScrollView>
   );
 }

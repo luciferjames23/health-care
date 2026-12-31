@@ -6,9 +6,9 @@ import { AppState, StyleSheet } from 'react-native';
 
 import { api, publicApi } from '../api/client';
 import type { ChatLanguage } from '../api/types';
-import { translate } from '../i18n/strings';
+import { translate, type TextKey } from '../i18n/strings';
 import { ageText, checkMember, findDuplicate, type MemberValues } from '../patients/family';
-import { clearLanguage, getChatLanguage, saveChatLanguage, saveServerLanguage } from '../storage/chatLanguage';
+import * as languageStorage from '../storage/chatLanguage';
 import { clearSelectedPatientId } from '../storage/selectedPatient';
 import { clearTokens, getTokens, saveTokens } from '../storage/tokens';
 import { routes } from '../testUtils/routes';
@@ -57,6 +57,7 @@ function reply(config: Request, status: number, data: unknown): AxiosResponse {
 }
 
 /** The server. Its language stays when the app signs out. */
+const { clearLanguage, forgetLastLanguage, getChatLanguage, saveChatLanguage, saveServerLanguage } = languageStorage;
 let people: TestPatient[];
 let serverLanguage: ChatLanguage;
 let offline: (config: Request) => boolean;
@@ -111,6 +112,8 @@ async function press(element: Parameters<typeof fireEvent.press>[0]) {
   await settle();
 }
 const tap = (name: string | RegExp) => press(screen.getByRole('button', { name }));
+/** Taps the button with this text in another language than English. */
+const tapIn = (code: ChatLanguage, key: TextKey) => tap(translate(code, key));
 const choose = (name: string) => press(screen.getByRole('radio', { name }));
 async function open(initialUrl = '/profile') {
   await renderRouter(routes, { initialUrl });
@@ -141,6 +144,7 @@ beforeEach(async () => {
   refuse = null;
   api.defaults.adapter = server;
   await clearLanguage();
+  await forgetLastLanguage();
   await clearSelectedPatientId();
   await saveTokens({ access_token: 'a', refresh_token: 'r' });
 });
@@ -293,7 +297,7 @@ test("the server's limit is shown, and the form stays", async () => {
   await open('/profile/add');
   await fillForm();
   await tap('Save');
-  expect(screen.getByText('You can add up to 6 family members')).toBeTruthy();
+  expect(screen.getByText(/^You can add up to 6 family members/)).toBeTruthy();
   expect(screen.getByLabelText('First name').props.value).toBe(' Kavya ');
 });
 
@@ -316,7 +320,7 @@ test('the Save button can be scrolled above the tab bar and the safe area', asyn
   await open('/profile/edit/2');
   // A phone with a navigation bar: 49 for the tab bar and 48 for the safe area.
   const layout = { x: 0, y: 0, width: 400, height: 97 };
-  await fireEvent(screen.getByLabelText(/^Chat, tab/), 'layout', { nativeEvent: { layout } });
+  await fireEvent(screen.getByLabelText('Chat'), 'layout', { nativeEvent: { layout } });
   const form = screen.getByTestId('member-form');
   expect(StyleSheet.flatten(form.props.contentContainerStyle).paddingBottom).toBe(16 + 97);
   expect(within(form).getByRole('button', { name: 'Save' })).toBeEnabled();
@@ -432,20 +436,20 @@ test('the profile and the chat have the same language', async () => {
 
   await act(async () => router.navigate('/chat'));
   await settle();
-  await tap('Chat language: தமிழ்');
+  await tap(translate('ta', 'chatLanguage', { language: 'தமிழ்' }));
   await choose('हिन्दी');
   expect(languagesSent).toEqual(['ta', 'hi']);
   await act(async () => router.navigate('/profile'));
   await settle();
-  expect(within(screen.getByRole('button', { name: 'Language' })).getByText('हिन्दी')).toBeTruthy();
+  expect(within(screen.getByRole('button', { name: translate('hi', 'language') })).getByText('हिन्दी')).toBeTruthy();
 });
 
 test('the language comes back after signing out and in', async () => {
   await open();
   await tap('Language');
   await choose('தமிழ்');
-  await tap('Sign out');
-  await tap('Yes, sign out');
+  await tapIn('ta', 'signOut');
+  await tapIn('ta', 'signOutConfirm');
   expect(await getChatLanguage()).toBeNull(); // the next account has its own
 
   jest.spyOn(publicApi, 'post').mockImplementation(async (url) =>
@@ -453,14 +457,15 @@ test('the language comes back after signing out and in', async () => {
       ? { data: { expires_in: 300, resend_after: 30 } }
       : { data: { access_token: 'b', refresh_token: 's', patients: [...people] } },
   );
-  await fireEvent.changeText(screen.getByLabelText('Mobile number'), '9876543210');
-  await press(screen.getByText('Send code'));
-  await fireEvent.changeText(screen.getByLabelText('6-digit code'), '123456');
-  await press(screen.getByText('Verify'));
+  // The sign-in screens keep the last language.
+  await fireEvent.changeText(screen.getByLabelText(translate('ta', 'mobileNumber')), '9876543210');
+  await tapIn('ta', 'sendCode');
+  await fireEvent.changeText(screen.getByLabelText(translate('ta', 'sixDigitCode')), '123456');
+  await tapIn('ta', 'verify');
 
   await act(async () => router.navigate('/chat'));
   await settle();
-  expect(screen.getByRole('button', { name: 'Chat language: தமிழ்' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: translate('ta', 'chatLanguage', { language: 'தமிழ்' }) })).toBeTruthy();
   expect(languagesSent).toEqual(['ta']);
 });
 
@@ -474,14 +479,14 @@ test('a language chosen offline is kept and sent when the app is opened again', 
   await open();
   await tap('Language');
   await choose('తెలుగు');
-  expect(screen.getByText(/^Saved on this phone only/)).toBeTruthy();
+  expect(screen.getByText(translate('te', 'languageNotSaved'))).toBeTruthy();
   expect(await getChatLanguage()).toBe('te');
 
   offline = () => false;
   await act(async () => toForeground('active'));
   await settle();
   expect(serverLanguage).toBe('te');
-  expect(screen.queryByText(/^Saved on this phone only/)).toBeNull();
+  expect(screen.queryByText(translate('te', 'languageNotSaved'))).toBeNull();
 });
 
 test("a choice that was not sent wins after a restart, otherwise the server's language does", async () => {
@@ -493,7 +498,7 @@ test("a choice that was not sent wins after a restart, otherwise the server's la
 
   serverLanguage = 'kn'; // changed on another phone
   await open();
-  expect(within(screen.getByRole('button', { name: 'Language' })).getByText('ಕನ್ನಡ')).toBeTruthy();
+  expect(within(screen.getByRole('button', { name: translate('kn', 'language') })).getByText('ಕನ್ನಡ')).toBeTruthy();
   expect(await getChatLanguage()).toBe('kn');
   expect(languagesSent).toEqual(['ml']);
 });
@@ -511,13 +516,13 @@ test('two quick choices: the last one is saved', async () => {
   await open();
   await tap('Language');
   await choose('தமிழ்');
-  await tap('Language');
+  await tapIn('ta', 'language');
   await choose('हिन्दी');
   await act(async () => finish());
   await settle();
   expect(languagesSent).toEqual(['ta', 'hi']);
   expect(await getChatLanguage()).toBe('hi');
-  expect(within(screen.getByRole('button', { name: 'Language' })).getByText('हिन्दी')).toBeTruthy();
+  expect(within(screen.getByRole('button', { name: translate('hi', 'language') })).getByText('हिन्दी')).toBeTruthy();
 });
 
 test('Urdu turns the screens around, every screen still opens, and English turns them back', async () => {
@@ -528,21 +533,29 @@ test('Urdu turns the screens around, every screen still opens, and English turns
   expect(direction()).toBe('rtl');
   expect(screen.getByText(/^شریک حیات/)).toBeTruthy(); // a word that is translated already
 
-  for (const path of ['/', '/book', '/appointments', '/chat', '/profile/add', '/profile'] as const) {
+  for (const path of ['/', '/book', '/appointments', '/chat', '/profile/add', '/profile/edit/2', '/help', '/help/callback', '/profile'] as const) {
     await act(async () => router.navigate(path));
     await settle();
     expect(screen).toHavePathname(path);
   }
-  await tap('Language');
+  await tapIn('ur', 'language');
   await choose('English');
   expect(direction()).toBe('ltr');
 
   await tap('Language');
   await choose('اردو');
-  await tap('Sign out');
-  await tap('Yes, sign out');
-  expect(screen.getByLabelText('Mobile number')).toBeTruthy();
-  expect(screen.queryByTestId('direction')).toBeNull(); // the sign-in screen is not turned around
+  await tapIn('ur', 'signOut');
+  await tapIn('ur', 'signOutConfirm');
+  // The sign-in screen stays in the last language.
+  expect(screen.getByLabelText(translate('ur', 'mobileNumber'))).toBeTruthy();
+  expect(direction()).toBe('rtl');
+});
+
+test('without a choice the app is in the language of the phone, and nothing is sent', async () => {
+  jest.spyOn(languageStorage, 'phoneLanguage').mockReturnValue('ml');
+  await open();
+  expect(within(screen.getByRole('button', { name: translate('ml', 'language') })).getByText('മലയാളം')).toBeTruthy();
+  expect(languagesSent).toEqual([]);
 });
 
 // ── rules ──

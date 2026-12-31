@@ -1,8 +1,6 @@
 import type { DependentRelationship, Gender, Patient, PatientDetail, PatientUpdate } from '../api/types';
 import type { TextKey, Translate } from '../i18n/strings';
 
-/** The server's limit: MAX_DEPENDENTS in backend/mobile_api/services/dependent_service.py. */
-export const MAX_DEPENDENTS = 6;
 /** Also the server's limit. */
 export const MAX_AGE = 120;
 
@@ -40,6 +38,19 @@ export function relationshipLabel(relationship: string): TextKey {
   return RELATIONSHIPS.find(({ value }) => value === general)?.label ?? 'familyMember';
 }
 
+const OWN_NAMES: Record<string, TextKey> = {
+  SELF: 'self',
+  SON: 'son',
+  DAUGHTER: 'daughter',
+  FATHER: 'father',
+  MOTHER: 'mother',
+};
+
+/** More exact than relationshipLabel, which only has the choices of the form. */
+export function relationshipName(relationship: string): TextKey {
+  return OWN_NAMES[relationship] ?? relationshipLabel(relationship);
+}
+
 /** Older records also have "M", "F" or "female". */
 export function toGender(value: string | null | undefined): Gender | null {
   const first = value?.trim().charAt(0).toUpperCase();
@@ -64,8 +75,11 @@ export function ageText(dateOfBirth: string | null | undefined, t: Translate, to
   if (today.getDate() < day) months -= 1;
   if (months < 1) return t('underOneMonth');
   if (months < 12) return months === 1 ? t('oneMonth') : t('months', { count: months });
-  const years = Math.floor(months / 12);
-  return years === 1 ? t('oneYear') : t('years', { count: years });
+  return yearsText(Math.floor(months / 12), t);
+}
+
+export function yearsText(count: number, t: Translate): string {
+  return count === 1 ? t('oneYear') : t('years', { count });
 }
 
 export interface MemberValues {

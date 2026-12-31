@@ -112,7 +112,7 @@ test('a signed-out start opens the phone screen; code, sign in and sign out work
   await fireEvent.changeText(screen.getByLabelText('6-digit code'), '123456');
   await fireEvent.press(screen.getByText('Verify'));
   await settle();
-  expect(screen.getByText('Test Patient - SELF')).toBeTruthy();
+  expect(screen.getByText('Test Patient - Self')).toBeTruthy();
 
   await signOut();
   await settle();

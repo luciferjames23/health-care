@@ -1,15 +1,15 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Tabs, useRouter } from 'expo-router';
-import type { ComponentProps, ReactNode } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import type { ComponentProps } from 'react';
+import { Pressable, StyleSheet, Text, View, type ColorValue } from 'react-native';
 
-import { AccountProvider, useAccount } from '../../account/AccountContext';
+import { AccountProvider } from '../../account/AccountContext';
 import { AppointmentChangesProvider } from '../../appointments/ChangesContext';
 import { PatientSwitcher } from '../../components/PatientSwitcher';
 import { colors } from '../../components/ui';
 import { EmergencyButton } from '../../hospital/EmergencyButton';
 import { HospitalProvider } from '../../hospital/HospitalContext';
-import { isRtl } from '../../i18n/strings';
+import { useTranslate } from '../../i18n/LanguageContext';
 import { NotificationOpener, PushSetup } from '../../notifications/PushSetup';
 import { PatientProvider } from '../../patients/PatientContext';
 
@@ -19,9 +19,20 @@ function tabIcon(name: ComponentProps<typeof Ionicons>['name']) {
   };
 }
 
+/** Shrinks a long word: the tab bar has no room for a second line. */
+function tabLabel(text: string) {
+  return function TabLabel({ color }: { color: ColorValue }) {
+    return (
+      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[styles.tabLabel, { color }]}>
+        {text}
+      </Text>
+    );
+  };
+}
+
 function HomeHeaderRight() {
   const router = useRouter();
-  const { t } = useAccount();
+  const t = useTranslate();
   return (
     <View style={styles.header}>
       <PatientSwitcher />
@@ -56,45 +67,53 @@ function ChatHeaderRight() {
   );
 }
 
-/**
- * Turns the screens around for right-to-left languages. A style and not I18nManager.forceRTL: that one needs
- * a restart, and stays on for the whole app, also for the next account and the sign-in screen.
- */
-function Direction({ children }: { children: ReactNode }) {
-  const { language } = useAccount();
-  return (
-    <View testID="direction" style={[styles.screen, { direction: isRtl(language) ? 'rtl' : 'ltr' }]}>
-      {children}
-    </View>
-  );
-}
-
 export default function TabsLayout() {
+  const t = useTranslate();
   return (
     <AccountProvider>
       <PatientProvider>
         <HospitalProvider>
           {/* Above the tabs, because the chat changes appointments too. */}
           <AppointmentChangesProvider>
-            <Direction>
+            <View style={styles.screen}>
               <Tabs screenOptions={{ headerRight: () => <PatientSwitcher /> }}>
                 <Tabs.Screen
                   name="index"
-                  options={{ title: 'Home', tabBarIcon: tabIcon('home-outline'), headerRight: () => <HomeHeaderRight /> }}
+                  options={{
+                    title: t('home'),
+                    tabBarLabel: tabLabel(t('home')),
+                    tabBarAccessibilityLabel: t('home'),
+                    tabBarIcon: tabIcon('home-outline'),
+                    headerRight: () => <HomeHeaderRight />,
+                  }}
                 />
                 {/* This one and the next have their own header, with a back button. */}
                 <Tabs.Screen
                   name="book"
-                  options={{ title: 'Book', tabBarIcon: tabIcon('add-circle-outline'), headerShown: false }}
+                  options={{
+                    title: t('book'),
+                    tabBarLabel: tabLabel(t('book')),
+                    tabBarAccessibilityLabel: t('book'),
+                    tabBarIcon: tabIcon('add-circle-outline'),
+                    headerShown: false,
+                  }}
                 />
                 <Tabs.Screen
                   name="appointments"
-                  options={{ title: 'My Appointments', tabBarIcon: tabIcon('calendar-outline'), headerShown: false }}
+                  options={{
+                    title: t('myAppointments'),
+                    tabBarLabel: tabLabel(t('tabAppointments')),
+                    tabBarAccessibilityLabel: t('myAppointments'),
+                    tabBarIcon: tabIcon('calendar-outline'),
+                    headerShown: false,
+                  }}
                 />
                 <Tabs.Screen
                   name="chat"
                   options={{
-                    title: 'Chat',
+                    title: t('chat'),
+                    tabBarLabel: tabLabel(t('chat')),
+                    tabBarAccessibilityLabel: t('chat'),
                     tabBarIcon: tabIcon('chatbubble-ellipses-outline'),
                     headerRight: () => <ChatHeaderRight />,
                   }}
@@ -105,7 +124,7 @@ export default function TabsLayout() {
               </Tabs>
               <PushSetup />
               <NotificationOpener />
-            </Direction>
+            </View>
           </AppointmentChangesProvider>
         </HospitalProvider>
       </PatientProvider>
@@ -115,6 +134,7 @@ export default function TabsLayout() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
+  tabLabel: { maxWidth: '100%', paddingHorizontal: 2, fontSize: 11, textAlign: 'center' },
   header: { flexDirection: 'row', alignItems: 'center' },
   help: { marginEnd: 8 },
   profile: { marginEnd: 12 },

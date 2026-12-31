@@ -1,3 +1,5 @@
+import type { TextKey } from '../i18n/strings';
+
 export const DEFAULT_COUNTRY_CODE = '91';
 
 export function onlyDigits(value: string): string {
@@ -13,11 +15,11 @@ export function cleanNumber(value: string, countryCode: string): string {
   return digits.slice(0, 10);
 }
 
-/** Returns a message when the number cannot be valid, else null. The server does the full check. */
-export function phoneProblem(number: string, countryCode: string): string | null {
-  if (!countryCode) return 'Enter the country code';
+/** Returns the text to show when the number cannot be valid, else null. The server does the full check. */
+export function phoneProblem(number: string, countryCode: string): TextKey | null {
+  if (!countryCode) return 'enterCountryCode';
   if (countryCode === DEFAULT_COUNTRY_CODE) {
-    return /^[6-9]\d{9}$/.test(number) ? null : 'Enter a valid 10-digit mobile number';
+    return /^[6-9]\d{9}$/.test(number) ? null : 'enterTenDigits';
   }
-  return number.length >= 6 ? null : 'Enter a valid mobile number';
+  return number.length >= 6 ? null : 'enterValidNumber';
 }

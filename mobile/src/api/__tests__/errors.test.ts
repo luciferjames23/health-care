@@ -19,25 +19,25 @@ function axiosError(status?: number, data?: unknown, headers?: Record<string, st
 }
 
 test('network error shows connection message', () => {
-  expect(toApiError(axiosError())).toEqual({
+  expect(toApiError(axiosError())).toMatchObject({
     error_code: 'NETWORK_ERROR',
     message: 'Cannot reach the server. Check your internet connection and try again.',
   });
 });
 
 test('502 without backend JSON shows connection message', () => {
-  expect(toApiError(axiosError(502, '<html>Bad Gateway</html>'))).toEqual({
+  expect(toApiError(axiosError(502, '<html>Bad Gateway</html>'))).toMatchObject({
     error_code: 'NETWORK_ERROR',
     message: 'Cannot reach the server. Check your internet connection and try again.',
   });
 });
 
 test('500 shows server error message', () => {
-  expect(toApiError(axiosError(500, 'Internal Server Error'))).toEqual({
+  expect(toApiError(axiosError(500, 'Internal Server Error'))).toMatchObject({
     error_code: 'INTERNAL_ERROR',
     message: 'Server error, please try again later.',
   });
-  expect(toApiError(axiosError(500, { error_code: 'INTERNAL_ERROR', message: 'traceback' }))).toEqual({
+  expect(toApiError(axiosError(500, { error_code: 'INTERNAL_ERROR', message: 'traceback' }))).toMatchObject({
     error_code: 'INTERNAL_ERROR',
     message: 'Server error, please try again later.',
   });

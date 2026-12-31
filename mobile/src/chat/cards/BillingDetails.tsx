@@ -6,8 +6,9 @@ import type { BillingCard } from '../../api/types';
 import { StatusBadge } from '../../appointments/StatusBadge';
 import { colors } from '../../components/ui';
 import { formatDate } from '../../formatDate';
+import type { Translate } from '../../i18n/strings';
 
-const day = (date?: string) => (date ? formatDate(date, true) : '-');
+const day = (t: Translate, date?: string) => (date ? formatDate(t, date, true) : '-');
 
 interface TableRow {
   cells: ReactNode[];
@@ -18,7 +19,7 @@ interface TableRow {
 /** Bills, the balance, payments or insurance, as a grid like the appointments. Nothing can be tapped. */
 export function BillingDetails({ card }: { card: BillingCard }) {
   const { t } = useAccount();
-  const table = toTable(card);
+  const table = toTable(t, card);
   if (!table) {
     // From the history, where amounts are not kept.
     return (
@@ -58,7 +59,7 @@ export function BillingDetails({ card }: { card: BillingCard }) {
         <View style={styles.row}>
           <Text style={styles.column}>{card.visits_title}</Text>
           {card.visits.map((visit, index) => (
-            <Text key={index} style={styles.text}>{`${day(visit.date)}: ${visit.status_label}`}</Text>
+            <Text key={index} style={styles.text}>{`${day(t, visit.date)}: ${visit.status_label}`}</Text>
           ))}
         </View>
       )}
@@ -66,7 +67,7 @@ export function BillingDetails({ card }: { card: BillingCard }) {
   );
 }
 
-function toTable(card: BillingCard): { header: string[]; rows: TableRow[] } | null {
+function toTable(t: Translate, card: BillingCard): { header: string[]; rows: TableRow[] } | null {
   if (!card.columns) return null;
   switch (card.type) {
     case 'bill_table': {
@@ -75,7 +76,7 @@ function toTable(card: BillingCard): { header: string[]; rows: TableRow[] } | nu
         header: [date, description, amount, status],
         rows: (card.bills ?? []).map((bill) => ({
           cells: [
-            day(bill.date),
+            day(t, bill.date),
             bill.description,
             bill.amount,
             <StatusBadge key="status" small status={bill.status} label={bill.status_label} />,
@@ -88,7 +89,7 @@ function toTable(card: BillingCard): { header: string[]; rows: TableRow[] } | nu
       const { total_due, unpaid_bills, oldest_unpaid } = card.columns;
       return {
         header: [total_due, unpaid_bills, oldest_unpaid],
-        rows: [{ cells: [card.total_due ?? '-', String(card.unpaid_bills ?? '-'), day(card.oldest_unpaid)] }],
+        rows: [{ cells: [card.total_due ?? '-', String(card.unpaid_bills ?? '-'), day(t, card.oldest_unpaid)] }],
       };
     }
     case 'payment_table': {
@@ -96,7 +97,7 @@ function toTable(card: BillingCard): { header: string[]; rows: TableRow[] } | nu
       return {
         header: [date, method, amount, reference],
         rows: (card.payments ?? []).map((payment) => ({
-          cells: [day(payment.date), payment.method, payment.amount, payment.reference ?? '-'],
+          cells: [day(t, payment.date), payment.method, payment.amount, payment.reference ?? '-'],
           footer: payment.note,
         })),
       };

@@ -2,7 +2,6 @@ import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Button,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -12,11 +11,14 @@ import {
 } from 'react-native';
 
 import { publicApi } from '../api/client';
+import { errorText } from '../api/errors';
 import type { OtpRequestResult, OtpVerifyNewUser, OtpVerifyResult } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { onlyDigits } from '../auth/phone';
 import { useSingleRequest } from '../auth/useSingleRequest';
+import { ActionButton } from '../components/ui';
 import { InactiveRecord } from '../hospital/InactiveRecord';
+import { useTranslate } from '../i18n/LanguageContext';
 import { getDeviceId } from '../storage/deviceId';
 
 // About the height of the status bar and title bar above this screen.
@@ -33,6 +35,7 @@ export default function OtpScreen() {
 
 function OtpForm({ phone, firstExpiresAt, firstResendAt }: { phone: string; firstExpiresAt: number; firstResendAt: number }) {
   const router = useRouter();
+  const t = useTranslate();
   const { signIn, startRegistration } = useAuth();
   const { busy, error, run } = useSingleRequest();
   const [otp, setOtp] = useState('');
@@ -82,10 +85,10 @@ function OtpForm({ phone, firstExpiresAt, firstResendAt }: { phone: string; firs
   return (
     <KeyboardAvoidingView style={styles.screen} behavior="padding" keyboardVerticalOffset={HEADER_SPACE}>
       <ScrollView style={styles.screen} contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-        <Text style={styles.text}>Enter the 6-digit code sent on WhatsApp to {phone}.</Text>
+        <Text style={styles.text}>{t('codeSentTo', { phone })}</Text>
         <TextInput
           style={styles.input}
-          accessibilityLabel="6-digit code"
+          accessibilityLabel={t('sixDigitCode')}
           placeholder="000000"
           placeholderTextColor="#6B7280"
           keyboardType="number-pad"
@@ -97,20 +100,21 @@ function OtpForm({ phone, firstExpiresAt, firstResendAt }: { phone: string; firs
           editable={!busy}
         />
         <Text style={styles.text}>
-          {expiresIn > 0 ? `Code expires in ${formatTime(expiresIn)}` : 'This code has expired. Request a new one.'}
+          {expiresIn > 0 ? t('codeExpiresIn', { time: formatTime(expiresIn) }) : t('codeExpired')}
         </Text>
         {error?.error_code === 'RECORD_INACTIVE' ? (
           <InactiveRecord />
         ) : (
-          error && <Text style={styles.error}>{error.message}</Text>
+          error && <Text style={styles.error}>{errorText(error, t)}</Text>
         )}
-        <Button title="Verify" onPress={verify} disabled={busy || otp.length !== 6 || expiresIn === 0} />
-        <Button
-          title={resendIn > 0 ? `Resend code in ${resendIn}s` : 'Resend code'}
+        <ActionButton title={t('verify')} onPress={verify} disabled={busy || otp.length !== 6 || expiresIn === 0} />
+        <ActionButton
+          title={resendIn > 0 ? t('resendCodeIn', { seconds: resendIn }) : t('resendCode')}
           onPress={resend}
           disabled={busy || resendIn > 0}
+          secondary
         />
-        <Button title="Back" onPress={goBack} disabled={busy} />
+        <ActionButton title={t('back')} onPress={goBack} disabled={busy} secondary />
         {busy && <ActivityIndicator />}
       </ScrollView>
     </KeyboardAvoidingView>
@@ -139,6 +143,7 @@ const styles = StyleSheet.create({
     fontSize: 24,
     letterSpacing: 8,
     textAlign: 'center',
+    direction: 'ltr',
   },
   error: { color: '#B91C1C' },
 });

@@ -5,11 +5,14 @@ import { FlatList, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { Doctor } from '../../../api/types';
 import { useGet } from '../../../api/useGet';
 import { colors, LoadState, Row } from '../../../components/ui';
+import { useTranslate } from '../../../i18n/LanguageContext';
+import { yearsText } from '../../../patients/family';
 
 const SEARCH_DELAY_MS = 400;
 
 export default function DoctorsScreen() {
   const router = useRouter();
+  const t = useTranslate();
   const { departmentId, departmentName } = useLocalSearchParams<{ departmentId?: string; departmentName?: string }>();
   const [text, setText] = useState('');
   const [query, setQuery] = useState('');
@@ -31,8 +34,8 @@ export default function DoctorsScreen() {
       {!!departmentName && <Text style={styles.heading}>{departmentName}</Text>}
       <TextInput
         style={styles.search}
-        accessibilityLabel="Search doctors"
-        placeholder="Search by name or specialization"
+        accessibilityLabel={t('searchDoctors')}
+        placeholder={t('searchDoctorsHint')}
         placeholderTextColor="#6B7280"
         autoCorrect={false}
         maxLength={100}
@@ -43,7 +46,7 @@ export default function DoctorsScreen() {
         loading={loading}
         error={error}
         empty={!data?.length}
-        emptyText={query ? 'No doctors match your search.' : 'No doctors are available in this department.'}
+        emptyText={t(query ? 'noDoctorsFound' : 'noDoctorsInDepartment')}
         onRetry={reload}
       >
         <FlatList
@@ -54,7 +57,7 @@ export default function DoctorsScreen() {
           renderItem={({ item }) => (
             <Row
               title={item.name}
-              subtitle={[item.specialization, item.experience_years != null && `${item.experience_years} years`]
+              subtitle={[item.specialization, item.experience_years != null && yearsText(item.experience_years, t)]
                 .filter(Boolean)
                 .join(' · ')}
               onPress={() => router.push({ pathname: '/book/doctor/[id]', params: { id: String(item.id) } })}

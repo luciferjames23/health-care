@@ -3,7 +3,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { AppointmentTableCard, CardButton } from '../../api/types';
 import { StatusBadge } from '../../appointments/StatusBadge';
 import { colors } from '../../components/ui';
-import { formatDate } from '../../formatDate';
+import { formatClock, formatDate } from '../../formatDate';
+import { useTranslate } from '../../i18n/LanguageContext';
 
 interface AppointmentTableProps {
   card: AppointmentTableCard;
@@ -13,6 +14,7 @@ interface AppointmentTableProps {
 
 /** The appointments of one patient as a grid. Long names wrap inside their column. */
 export function AppointmentTable({ card, disabled, onPress }: AppointmentTableProps) {
+  const t = useTranslate();
   const { columns } = card;
   return (
     <View style={styles.table}>
@@ -30,8 +32,8 @@ export function AppointmentTable({ card, disabled, onPress }: AppointmentTablePr
         <View key={item.booking_id} style={styles.row}>
           <View style={styles.cells}>
             <View style={styles.when}>
-              <Text style={[styles.text, styles.bold]}>{item.date ? formatDate(item.date, true) : '-'}</Text>
-              {!!item.time && <Text style={[styles.text, styles.bold]}>{item.time}</Text>}
+              <Text style={[styles.text, styles.bold]}>{item.date ? formatDate(t, item.date, true) : '-'}</Text>
+              {!!item.time && <Text style={[styles.text, styles.bold]}>{formatClock(t, item.time)}</Text>}
             </View>
             <Text style={[styles.doctor, styles.text]}>{item.doctor_name ?? '-'}</Text>
             <Text style={[styles.department, styles.text]}>{item.department ?? '-'}</Text>

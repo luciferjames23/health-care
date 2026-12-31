@@ -75,7 +75,7 @@ test.each([
 
   const error = await api.get('/a').catch((e: unknown) => e);
 
-  expect(toApiError(error)).toEqual({
+  expect(toApiError(error)).toMatchObject({
     error_code: 'NETWORK_ERROR',
     message: 'Cannot reach the server. Check your internet connection and try again.',
   });

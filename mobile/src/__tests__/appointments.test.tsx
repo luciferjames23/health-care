@@ -135,7 +135,7 @@ async function openReschedule() {
   await press(screen.getByTestId('appointment-APT1'));
   await tap('Reschedule');
   await tap('Fri 18 Dec');
-  await tap('10:00');
+  await tap('10:00 am');
 }
 
 beforeEach(async () => {
@@ -161,11 +161,11 @@ test('lists both scopes, for the patient chosen in the header', async () => {
   await settle();
   expect(screen.getByText('Dr. Test')).toBeTruthy();
   expect(screen.getByText('Cardiology')).toBeTruthy();
-  expect(screen.getByText('Thu 17 Dec, 09:00')).toBeTruthy();
+  expect(screen.getByText('Thu 17 Dec, 9:00 am')).toBeTruthy();
   expect(screen.getByText('Confirmed')).toBeTruthy();
 
   await segment('Past');
-  expect(screen.getByText('Fri 19 Dec 2025, 09:00')).toBeTruthy();
+  expect(screen.getByText('Fri 19 Dec 2025, 9:00 am')).toBeTruthy();
   expect(screen.getByText('Completed')).toBeTruthy();
   expect(screen.queryByTestId('appointment-APT1')).toBeNull();
 
@@ -275,12 +275,12 @@ test('reschedules with the same doctor and shows the new time', async () => {
   expect(screen).toHavePathname('/appointments/APT1');
   expect(screen.getByText('Your appointment is rescheduled.')).toBeTruthy();
   expect(screen.getByText('Fri 18 Dec 2026')).toBeTruthy();
-  expect(screen.getByText('10:00')).toBeTruthy();
+  expect(screen.getByText('10:00 am')).toBeTruthy();
 
   await act(async () => router.back());
   await settle();
   expect(screen).toHavePathname('/appointments');
-  expect(screen.getByText('Fri 18 Dec, 10:00')).toBeTruthy();
+  expect(screen.getByText('Fri 18 Dec, 10:00 am')).toBeTruthy();
 });
 
 test.each([
@@ -295,10 +295,10 @@ test.each([
 
   expect(screen.getByText(message)).toBeTruthy();
   expect(count(SLOTS)).toBe(2);
-  expect(screen.queryByRole('button', { name: '10:00' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '10:00 am' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Confirm new time' })).toBeNull();
 
-  await tap('09:30');
+  await tap('9:30 am');
   expect(screen.queryByText(message)).toBeNull();
   await tap('Confirm new time');
   expect(screen.getByText('Your appointment is rescheduled.')).toBeTruthy();
@@ -325,12 +325,12 @@ test('after a booking the button opens Upcoming with the new appointment, for it
   await act(async () => router.navigate('/book/doctor/7'));
   await settle();
   await tap('Fri 18 Dec');
-  await tap('10:00');
+  await tap('10:00 am');
   await tap('Confirm booking');
   // Another patient is chosen before the button is pressed.
   await tap('Change patient');
   await press(screen.getByRole('radio', { name: 'Child' }));
-  await press(screen.getByRole('button', { name: 'My Appointments' }));
+  await press(screen.getAllByRole('button', { name: 'My Appointments' })[0]); // the last one is the tab
 
   expect(screen).toHavePathname('/appointments');
   expect(screen.getByRole('tab', { name: 'Upcoming' })).toBeSelected();

@@ -4,12 +4,13 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useAccount } from '../../account/AccountContext';
 import type { ContactCard } from '../../api/types';
 import { ActionButton, colors, Detail } from '../../components/ui';
+import { numberText } from '../../i18n/strings';
 import { filled, openDialler, openMap, phoneNumber } from '../../hospital/contact';
 
 /** Hospital information, the front desk or the emergency number. The buttons work on earlier cards too. */
 export function ContactDetails({ card }: { card: ContactCard }) {
   const router = useRouter();
-  const { t } = useAccount();
+  const { t, language } = useAccount();
 
   const action = ({ kind, target }: ContactCard['links'][number]): (() => void) | null => {
     if (kind === 'help') return () => router.navigate('/help');
@@ -22,7 +23,7 @@ export function ContactDetails({ card }: { card: ContactCard }) {
   return (
     <View style={[styles.card, card.emergency && styles.emergency]}>
       <Text style={[styles.title, card.emergency && styles.emergencyTitle]}>{card.title}</Text>
-      {card.rows.map(({ label, value }) => !!filled(value) && <Detail key={label} label={label} value={value} />)}
+      {card.rows.map(({ label, value }) => !!filled(value) && <Detail key={label} label={label} value={numberText(value, language)} />)}
       {card.links.map((link, index) => {
         const onPress = action(link);
         return (

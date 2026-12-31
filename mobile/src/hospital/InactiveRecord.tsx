@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { useTranslate } from '../account/AccountContext';
 import { publicApi } from '../api/client';
 import type { HospitalConfig } from '../api/types';
 import { ActionButton, colors } from '../components/ui';
+import { useLanguage } from '../i18n/LanguageContext';
+import { numberText } from '../i18n/strings';
 import { getSavedHospital } from '../storage/hospitalConfig';
 import { openDialler, phoneNumber } from './contact';
 
 /** Before signing in: only the front desk can help with a number whose patients are all inactive. */
 export function InactiveRecord() {
-  const t = useTranslate();
+  const { t, language } = useLanguage();
   const [config, setConfig] = useState<HospitalConfig | null>(null);
 
   useEffect(() => {
@@ -35,7 +36,7 @@ export function InactiveRecord() {
       <Text accessibilityLiveRegion="polite" style={styles.text}>
         {t('recordInactive')}
       </Text>
-      {desk && <ActionButton title={t('callFrontDesk')} subtitle={desk} onPress={() => void openDialler(desk, t)} />}
+      {desk && <ActionButton title={t('callFrontDesk')} subtitle={numberText(desk, language)} onPress={() => void openDialler(desk, t)} />}
     </View>
   );
 }

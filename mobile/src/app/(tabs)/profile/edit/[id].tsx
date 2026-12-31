@@ -9,6 +9,7 @@ import type { PatientDetail, PatientOpen, PatientUpdate } from '../../../../api/
 import { useGet } from '../../../../api/useGet';
 import { useAppointmentChanges } from '../../../../appointments/ChangesContext';
 import { colors, Detail, LoadState } from '../../../../components/ui';
+import { numberText } from '../../../../i18n/strings';
 import { changedDetails, toGender, toRelationship, type MemberValues } from '../../../../patients/family';
 import { MemberForm } from '../../../../patients/MemberForm';
 import { usePatients } from '../../../../patients/PatientContext';
@@ -17,7 +18,7 @@ import { usePatients } from '../../../../patients/PatientContext';
 export default function EditDetailsScreen() {
   const router = useRouter();
   const id = Number(useLocalSearchParams<{ id: string }>().id);
-  const { t, phoneLast4, canEditSelf, busy: accountBusy, reload: reloadAccount } = useAccount();
+  const { t, language, phoneLast4, canEditSelf, busy: accountBusy, reload: reloadAccount } = useAccount();
   const { applyChange } = usePatients();
   const { changed } = useAppointmentChanges();
   const { data: patient, error, loading, reload } = useGet<PatientOpen>(id ? `/patients/${id}` : null);
@@ -81,7 +82,7 @@ export default function EditDetailsScreen() {
                 <>
                   <Detail
                     label={`🔒 ${t('mobileNumber')}`}
-                    value={phoneLast4 ? `•••••• ${phoneLast4}` : t('unknown')}
+                    value={phoneLast4 ? numberText(`•••••• ${phoneLast4}`, language) : t('unknown')}
                   />
                   <Text style={styles.muted}>{t('mobileNumberFixed')}</Text>
                 </>

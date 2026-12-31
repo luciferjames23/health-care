@@ -67,7 +67,7 @@ async function open(initialUrl: string) {
   await settle();
 }
 /** From the first booking screen to the confirm screen, as a user does it. */
-async function chooseSlot(time = '09:30') {
+async function chooseSlot(time = '9:30 am') {
   await tap('Cardiology');
   await tap('Dr. Test');
   await tap('Fri 18 Dec');
@@ -120,9 +120,9 @@ test('books once on a double tap and shows the booking', async () => {
     },
   ]);
   expect(screen.getByText('APT12345')).toBeTruthy();
-  expect(screen.getByText('Fri 18 Dec, 09:30')).toBeTruthy();
+  expect(screen.getByText('Fri 18 Dec, 9:30 am')).toBeTruthy();
 
-  await fireEvent.press(screen.getByRole('button', { name: 'My Appointments' }));
+  await fireEvent.press(screen.getAllByRole('button', { name: 'My Appointments' })[0]); // the last one is the tab
   await settle();
   expect(screen).toHavePathname('/appointments');
 });
@@ -147,7 +147,7 @@ test('a retry after a network failure repeats the same key and details; a new bo
   expect(second).toEqual(first);
 
   await tap('Book another');
-  await chooseSlot('10:00');
+  await chooseSlot('10:00 am');
   await tap('Confirm booking');
   expect(bodies()[2].idempotency_key).not.toBe(first.idempotency_key);
   expect(bodies()[2].patient_id).toBe(2);
@@ -164,15 +164,15 @@ test('SLOT_TAKEN goes back to the times and loads them again', async () => {
 
   expect(screen.getByText('That time was just taken. Please choose another.')).toBeTruthy();
   expect(getSlots).toHaveBeenCalledTimes(2);
-  expect(screen.queryByRole('button', { name: '09:30' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '9:30 am' })).toBeNull();
 
-  await tap('10:00');
+  await tap('10:00 am');
   // Coming back to the times: the old message no longer applies.
   await act(async () => router.back());
   await settle();
   expect(screen.queryByText(/just taken/)).toBeNull();
 
-  await tap('10:00');
+  await tap('10:00 am');
   await tap('Confirm booking');
   expect(screen.getByText('APT12345')).toBeTruthy();
 });

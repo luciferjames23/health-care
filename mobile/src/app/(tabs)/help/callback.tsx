@@ -5,6 +5,7 @@ import { KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } f
 
 import { useAccount } from '../../../account/AccountContext';
 import { api } from '../../../api/client';
+import { errorText } from '../../../api/errors';
 import type { CallbackRequest, CallbackTime } from '../../../api/types';
 import { useSingleRequest } from '../../../auth/useSingleRequest';
 import { Chip } from '../../../components/SlotPicker';
@@ -60,7 +61,7 @@ export default function RequestCallbackScreen() {
           loading={!patients && !patientsError}
           error={patients ? null : patientsError}
           empty={!patients?.length}
-          emptyText="No patients found."
+          emptyText={t('noPatients')}
           onRetry={() => void reload()}
         >
           <Text style={styles.label}>{t('whichPatient')}</Text>
@@ -96,7 +97,7 @@ export default function RequestCallbackScreen() {
           <Text style={styles.warning}>{t('noMedicalDetails')}</Text>
           {error && (
             <Text accessibilityLiveRegion="polite" style={styles.error}>
-              {error.error_code === 'RATE_LIMITED' ? t('callbackLimit') : error.message}
+              {error.error_code === 'RATE_LIMITED' ? t('callbackLimit') : errorText(error, t)}
             </Text>
           )}
           <ActionButton title={t('sendRequest')} onPress={() => void send()} busy={busy} />

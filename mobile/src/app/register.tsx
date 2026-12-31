@@ -2,8 +2,8 @@ import { Redirect, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { useTranslate } from '../account/AccountContext';
 import { publicApi } from '../api/client';
+import { errorText } from '../api/errors';
 import type { RegisterBody, RegisterResult } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { useSingleRequest } from '../auth/useSingleRequest';
@@ -11,9 +11,10 @@ import { Choice } from '../components/Choice';
 import { DateField } from '../components/DateField';
 import { ActionButton, colors } from '../components/ui';
 import { InactiveRecord } from '../hospital/InactiveRecord';
-import { isRtl, type TextKey } from '../i18n/strings';
+import { useLanguage } from '../i18n/LanguageContext';
+import type { TextKey } from '../i18n/strings';
 import { checkRegistration, GENDERS, tidy, type MemberValues } from '../patients/family';
-import { phoneLanguage, saveChatLanguage } from '../storage/chatLanguage';
+import { saveChatLanguage } from '../storage/chatLanguage';
 
 // About the height of the status bar and title bar above this screen.
 const HEADER_SPACE = 100;
@@ -36,7 +37,7 @@ export default function RegisterScreen() {
 /** A verified number without a patient: the details for a new hospital record. */
 function RegisterForm({ token }: { token: string }) {
   const router = useRouter();
-  const t = useTranslate();
+  const { t, language } = useLanguage();
   const { signIn } = useAuth();
   const { busy, error, run, clearError } = useSingleRequest();
   const [values, setValues] = useState(EMPTY);
@@ -63,7 +64,7 @@ function RegisterForm({ token }: { token: string }) {
       const { data } = await publicApi.post<RegisterResult>('/auth/register', body, {
         headers: { Authorization: `Bearer ${token}` },
       });
-      await saveChatLanguage(phoneLanguage()); // sent to the new account after signing in
+      await saveChatLanguage(language); // sent to the new account after signing in
       await signIn(data, data.patient.patient_code);
     });
   };
@@ -93,11 +94,7 @@ function RegisterForm({ token }: { token: string }) {
   );
 
   return (
-    <KeyboardAvoidingView
-      style={[styles.screen, { direction: isRtl(phoneLanguage()) ? 'rtl' : 'ltr' }]}
-      behavior="padding"
-      keyboardVerticalOffset={HEADER_SPACE}
-    >
+    <KeyboardAvoidingView style={styles.screen} behavior="padding" keyboardVerticalOffset={HEADER_SPACE}>
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         <Text style={styles.note}>{t('registrationNote')}</Text>
         {nameField('firstName')}
@@ -123,7 +120,7 @@ function RegisterForm({ token }: { token: string }) {
         {error?.error_code === 'RECORD_INACTIVE' && <InactiveRecord />}
         {error && error.error_code !== 'RECORD_INACTIVE' && (
           <Text accessibilityLiveRegion="polite" style={styles.error}>
-            {error.error_code === 'NOT_REGISTERED' ? error.message : t(ERRORS[error.error_code] ?? 'registrationFailed')}
+            {error.error_code === 'NOT_REGISTERED' ? errorText(error, t) : t(ERRORS[error.error_code] ?? 'registrationFailed')}
           </Text>
         )}
         <ActionButton title={t('register')} onPress={save} busy={busy} />

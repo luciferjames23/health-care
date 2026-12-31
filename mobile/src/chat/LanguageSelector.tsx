@@ -7,13 +7,13 @@ import { colors } from '../components/ui';
 import { LANGUAGE_NAMES } from '../storage/chatLanguage';
 
 export function LanguageSelector() {
-  const { language } = useAccount();
+  const { language, t } = useAccount();
   const [open, setOpen] = useState(false);
   return (
     <>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Chat language: ${LANGUAGE_NAMES[language]}`}
+        accessibilityLabel={t('chatLanguage', { language: LANGUAGE_NAMES[language] })}
         hitSlop={8}
         onPress={() => setOpen(true)}
         style={styles.trigger}

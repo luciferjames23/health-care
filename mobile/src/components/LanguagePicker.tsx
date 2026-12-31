@@ -1,8 +1,9 @@
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useAccount } from '../account/AccountContext';
 import type { ChatLanguage } from '../api/types';
 import { LANGUAGE_NAMES } from '../storage/chatLanguage';
+import { Popup } from './Popup';
 import { ActionButton, colors } from './ui';
 
 const LANGUAGES = Object.keys(LANGUAGE_NAMES) as ChatLanguage[];
@@ -11,8 +12,7 @@ const LANGUAGES = Object.keys(LANGUAGE_NAMES) as ChatLanguage[];
 export function LanguagePicker({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const { language, setLanguage, t } = useAccount();
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
+    <Popup visible={visible} onClose={onClose}>
         <View style={styles.sheet}>
           <Text style={styles.title}>{t('language')}</Text>
           <ScrollView>
@@ -34,13 +34,11 @@ export function LanguagePicker({ visible, onClose }: { visible: boolean; onClose
           </ScrollView>
           <ActionButton title={t('close')} onPress={onClose} secondary />
         </View>
-      </View>
-    </Modal>
+    </Popup>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, justifyContent: 'center', padding: 24, backgroundColor: 'rgba(0, 0, 0, 0.4)' },
   sheet: { maxHeight: '80%', padding: 20, gap: 12, borderRadius: 12, backgroundColor: colors.card },
   title: { color: colors.text, fontSize: 18, fontWeight: '700' },
   option: { padding: 12, marginBottom: 8, borderRadius: 8, borderWidth: 1, borderColor: colors.border },

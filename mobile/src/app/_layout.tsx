@@ -2,8 +2,8 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View } from 'react-native';
 
-import { useTranslate } from '../account/AccountContext';
 import { AuthProvider, useAuth } from '../auth/AuthContext';
+import { Direction, LanguageProvider, useTranslate } from '../i18n/LanguageContext';
 
 function RootNavigator() {
   const { loading, signedIn } = useAuth();
@@ -23,9 +23,9 @@ function RootNavigator() {
         <Stack.Screen name="(tabs)" />
       </Stack.Protected>
       <Stack.Protected guard={!signedIn} redirectTo="(tabs)">
-        <Stack.Screen name="login" options={{ title: 'Sign in' }} />
-        <Stack.Screen name="otp" options={{ headerShown: true, title: 'Enter code', headerBackTitle: 'Back' }} />
-        <Stack.Screen name="register" options={{ headerShown: true, title: t('welcome'), headerBackTitle: 'Back' }} />
+        <Stack.Screen name="login" options={{ title: t('signIn') }} />
+        <Stack.Screen name="otp" options={{ headerShown: true, title: t('enterCode'), headerBackTitle: t('back') }} />
+        <Stack.Screen name="register" options={{ headerShown: true, title: t('welcome'), headerBackTitle: t('back') }} />
       </Stack.Protected>
     </Stack>
   );
@@ -33,9 +33,13 @@ function RootNavigator() {
 
 export default function RootLayout() {
   return (
-    <AuthProvider>
-      <StatusBar style="dark" />
-      <RootNavigator />
-    </AuthProvider>
+    <LanguageProvider>
+      <AuthProvider>
+        <StatusBar style="dark" />
+        <Direction>
+          <RootNavigator />
+        </Direction>
+      </AuthProvider>
+    </LanguageProvider>
   );
 }

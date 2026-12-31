@@ -3,24 +3,26 @@ import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Alert, KeyboardAvoidingView, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { api } from '../../../../api/client';
-import { messageFor } from '../../../../api/errors';
+import { errorKey, errorText } from '../../../../api/errors';
 import type { Appointment, AppointmentReschedule } from '../../../../api/types';
 import { useGet } from '../../../../api/useGet';
 import { useAppointmentChanges } from '../../../../appointments/ChangesContext';
 import { useSingleRequest } from '../../../../auth/useSingleRequest';
 import { SlotPicker } from '../../../../components/SlotPicker';
 import { ActionButton, colors, Detail, LoadState, ReasonInput } from '../../../../components/ui';
-import { formatDate } from '../../../../formatDate';
+import { formatWhen } from '../../../../formatDate';
+import { useTranslate } from '../../../../i18n/LanguageContext';
 
 // The chosen time cannot be booked: load the times again and choose another one.
 const CHOOSE_AGAIN = ['SLOT_TAKEN', 'SLOT_IN_PAST', 'DOCTOR_UNAVAILABLE'];
-// The server requires a reason, but here it is optional. The patient can see it in a notification.
+// The server requires a reason, but here it is optional. In English for the hospital's staff. The patient can see it in a notification.
 const DEFAULT_REASON = 'Rescheduled by the patient in the mobile app';
 // About the height of the status bar and title bar above this screen.
 const HEADER_SPACE = 100;
 
 export default function RescheduleScreen() {
   const router = useRouter();
+  const t = useTranslate();
   const { id } = useLocalSearchParams<{ id: string }>();
   const path = `/appointments/${encodeURIComponent(id)}`;
   const { changed } = useAppointmentChanges();
@@ -55,8 +57,8 @@ export default function RescheduleScreen() {
     changed();
 
     if (!open.current) {
-      if (done) Alert.alert('Appointment rescheduled', `${formatDate(body.date)}, ${body.time}`);
-      else if (failure && failure.error_code !== 'UNAUTHORIZED') Alert.alert('Not confirmed', failure.message);
+      if (done) Alert.alert(t('rescheduledTitle'), formatWhen(t, body.date, body.time));
+      else if (failure && failure.error_code !== 'UNAUTHORIZED') Alert.alert(t('notConfirmed'), errorText(failure, t));
     } else if (done) {
       showAppointment('RESCHEDULED');
     } else if (failure?.error_code === 'CANNOT_RESCHEDULE') {
@@ -75,16 +77,16 @@ export default function RescheduleScreen() {
         <LoadState loading={loading} error={loadError} empty={!data} emptyText="" onRetry={reload}>
           {data && (
             <View style={styles.card}>
-              <Detail label="Doctor" value={[data.doctor_name, data.department].filter(Boolean).join(', ') || '-'} />
+              <Detail label={t('doctor')} value={[data.doctor_name, data.department].filter(Boolean).join(', ') || '-'} />
               <Detail
-                label="Current date and time"
-                value={[data.date && formatDate(data.date), data.time].filter(Boolean).join(', ') || '-'}
+                label={t('currentDateAndTime')}
+                value={formatWhen(t, data.date, data.time) || '-'}
               />
             </View>
           )}
           {data?.can_reschedule && data.doctor_id ? (
             <>
-              {error && !chosen && <Text style={styles.error}>{error.message}</Text>}
+              {error && !chosen && <Text style={styles.error}>{errorText(error, t)}</Text>}
               <SlotPicker
                 doctorId={data.doctor_id}
                 version={String(attempt)}
@@ -101,20 +103,20 @@ export default function RescheduleScreen() {
               />
               {chosen && (
                 <View style={styles.form}>
-                  <Detail label="New date and time" value={`${formatDate(chosen.date)}, ${chosen.time}`} />
+                  <Detail label={t('newDateAndTime')} value={formatWhen(t, chosen.date, chosen.time)} />
                   <ReasonInput
-                    label="Reason for rescheduling"
+                    label={t('reasonForRescheduling')}
                     value={reason}
                     onChangeText={setReason}
                     editable={!busy}
                   />
-                  {error && <Text style={styles.error}>{error.message}</Text>}
-                  <ActionButton title="Confirm new time" onPress={() => void reschedule()} busy={busy} />
+                  {error && <Text style={styles.error}>{errorText(error, t)}</Text>}
+                  <ActionButton title={t('confirmNewTime')} onPress={() => void reschedule()} busy={busy} />
                 </View>
               )}
             </>
           ) : (
-            <Text style={styles.error}>{messageFor('CANNOT_RESCHEDULE')}</Text>
+            <Text style={styles.error}>{t(errorKey('CANNOT_RESCHEDULE'))}</Text>
           )}
         </LoadState>
       </ScrollView>

@@ -16,7 +16,10 @@ import type {
 import { StatusBadge } from '../../appointments/StatusBadge';
 import { Chip } from '../../components/SlotPicker';
 import { ActionButton, colors, Detail, ReasonInput, Row } from '../../components/ui';
-import { formatDate } from '../../formatDate';
+import { formatAmount, formatClock, formatDate } from '../../formatDate';
+import { useTranslate } from '../../i18n/LanguageContext';
+import type { TextKey, Translate } from '../../i18n/strings';
+import { yearsText } from '../../patients/family';
 import { FileButton } from '../FileButton';
 import { AppointmentTable } from './AppointmentTable';
 import { BillingDetails } from './BillingDetails';
@@ -53,7 +56,7 @@ export function CardRenderer({ card, disabled, onTap }: CardRendererProps) {
     case 'booking_confirmed':
       return <BookingConfirmed card={card} />;
     case 'appointment_table':
-      if (!card.appointments?.length) return <Fallback text="No appointments to show" />;
+      if (!card.appointments?.length) return <Fallback textKey="noAppointmentsToShow" />;
       return (
         <AppointmentTable
           card={card}
@@ -76,23 +79,26 @@ export function CardRenderer({ card, disabled, onTap }: CardRendererProps) {
       return <BillingDetails card={card} />;
     default:
       // A newer server can send types that this version of the app does not know.
-      return <Fallback text="This part of the answer cannot be shown. Please update or reload the app." />;
+      return <Fallback textKey="cardNotKnown" />;
   }
 }
 
 /** Never show nothing: the text above would then promise something that is not there. */
-function Fallback({ text }: { text: string }) {
+function Fallback({ textKey }: { textKey: TextKey }) {
+  const t = useTranslate();
   return (
     <View style={styles.card}>
-      <Text style={styles.label}>{text}</Text>
+      <Text style={styles.label}>{t(textKey)}</Text>
     </View>
   );
 }
 
 const joined = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' · ');
-const when = (date?: string, time?: string) => joined(date && formatDate(date, true), time);
+const when = (t: Translate, date?: string, time?: string) =>
+  joined(date && formatDate(t, date, true), time && formatClock(t, time));
 
 function DoctorList({ card, disabled, choose }: CardProps<DoctorListCard>) {
+  const t = useTranslate();
   return (
     <View style={styles.list}>
       {!!card.department && <Text style={styles.title}>{card.department}</Text>}
@@ -103,10 +109,10 @@ function DoctorList({ card, disabled, choose }: CardProps<DoctorListCard>) {
           subtitle={[
             joined(doctor.specialization, doctor.qualification),
             joined(
-              doctor.experience_years != null && `${doctor.experience_years} years`,
-              doctor.consultation_fee != null && `₹${doctor.consultation_fee}`,
+              doctor.experience_years != null && yearsText(doctor.experience_years, t),
+              doctor.consultation_fee != null && formatAmount(doctor.consultation_fee),
             ),
-            doctor.next_date && `Next free: ${formatDate(doctor.next_date)}`,
+            doctor.next_date && t('nextFree', { date: formatDate(t, doctor.next_date) }),
           ]
             .filter(Boolean)
             .join('\n')}
@@ -119,33 +125,34 @@ function DoctorList({ card, disabled, choose }: CardProps<DoctorListCard>) {
 }
 
 function Slots({ card, disabled, choose }: CardProps<SlotPickerCard>) {
+  const t = useTranslate();
   const date = card.selected_date;
   return (
     <View style={styles.card}>
       <Text style={styles.title}>{card.doctor_name}</Text>
-      <Text style={styles.label}>Choose a date</Text>
+      <Text style={styles.label}>{t('chooseDate')}</Text>
       <View style={styles.chips}>
         {card.dates.map((day) => (
           <Chip
             key={day}
-            label={formatDate(day)}
+            label={formatDate(t, day)}
             chosen={day === date}
             disabled={disabled}
-            onPress={() => choose('select_date', formatDate(day), { date: day })}
+            onPress={() => choose('select_date', formatDate(t, day), { date: day })}
           />
         ))}
       </View>
       {date && (
         <>
-          <Text style={styles.label}>Choose a time</Text>
+          <Text style={styles.label}>{t('chooseTime')}</Text>
           <View style={styles.chips}>
             {card.slots.map((time) => (
               <Chip
                 key={time}
-                label={time}
+                label={formatClock(t, time)}
                 chosen={false}
                 disabled={disabled}
-                onPress={() => choose('select_slot', joined(formatDate(date), time), { date, time })}
+                onPress={() => choose('select_slot', joined(formatDate(t, date), formatClock(t, time)), { date, time })}
               />
             ))}
           </View>
@@ -156,31 +163,35 @@ function Slots({ card, disabled, choose }: CardProps<SlotPickerCard>) {
 }
 
 function PatientDetail({ card }: { card: ConfirmBookingCard | BookingConfirmedCard }) {
+  const t = useTranslate();
   const { patient_name: name, patient_relationship: relationship } = card;
-  return <Detail label="Patient" value={relationship ? `${name} (${relationship})` : name} />;
+  return <Detail label={t('patient')} value={relationship ? `${name} (${relationship})` : name} />;
 }
 
 /** The details of a booking, the same before and after confirming. */
 function BookingDetails({ card }: { card: ConfirmBookingCard | BookingConfirmedCard }) {
+  const t = useTranslate();
   return (
     <>
       <PatientDetail card={card} />
-      <Detail label="Doctor" value={card.doctor_name} />
-      {!!card.department && <Detail label="Department" value={card.department} />}
+      <Detail label={t('doctor')} value={card.doctor_name} />
+      {!!card.department && <Detail label={t('department')} value={card.department} />}
     </>
   );
 }
 
 function BookingNotes({ card }: { card: ConfirmBookingCard | BookingConfirmedCard }) {
+  const t = useTranslate();
   return (
     <>
-      {!!card.reason && <Text style={styles.note}>Reason: {card.reason}</Text>}
-      {!!card.insurance && <Text style={styles.note}>Insurance: {card.insurance}</Text>}
+      {!!card.reason && <Text style={styles.note}>{`${t('reason')}: ${card.reason}`}</Text>}
+      {!!card.insurance && <Text style={styles.note}>{`${t('insurance')}: ${card.insurance}`}</Text>}
     </>
   );
 }
 
 function ConfirmBooking({ card, disabled, choose }: CardProps<ConfirmBookingCard>) {
+  const t = useTranslate();
   const [reason, setReason] = useState('');
   const rescheduling = card.mode === 'reschedule';
   return (
@@ -190,26 +201,26 @@ function ConfirmBooking({ card, disabled, choose }: CardProps<ConfirmBookingCard
           <PatientDetail card={card} />
           <View style={styles.sides}>
             <Side
-              label={card.old_label ?? 'Old'}
-              lines={[card.old_date && formatDate(card.old_date, true), card.old_time, card.old_doctor_name, card.old_department]}
+              label={card.old_label ?? t('oldBooking')}
+              lines={[card.old_date && formatDate(t, card.old_date, true), card.old_time && formatClock(t, card.old_time), card.old_doctor_name, card.old_department]}
             />
             <Side
               isNew
-              label={card.new_label ?? 'New'}
-              lines={[formatDate(card.date, true), card.time, card.doctor_name, card.department]}
+              label={card.new_label ?? t('newBooking')}
+              lines={[formatDate(t, card.date, true), formatClock(t, card.time), card.doctor_name, card.department]}
             />
           </View>
         </>
       ) : (
         <>
           <BookingDetails card={card} />
-          <Detail label="Date and time" value={when(card.date, card.time)} />
+          <Detail label={t('dateAndTime')} value={when(t, card.date, card.time)} />
         </>
       )}
-      {card.consultation_fee != null && <Detail label="Consultation fee" value={`₹${card.consultation_fee}`} />}
+      {card.consultation_fee != null && <Detail label={t('consultationFee')} value={formatAmount(card.consultation_fee)} />}
       <BookingNotes card={card} />
       {rescheduling && (
-        <ReasonInput label="Reason for the change" value={reason} onChangeText={setReason} editable={!disabled} />
+        <ReasonInput label={t('reasonForChange')} value={reason} onChangeText={setReason} editable={!disabled} />
       )}
       <Buttons
         buttons={card.buttons}
@@ -241,26 +252,28 @@ function Side({ label, lines, isNew = false }: SideProps) {
 }
 
 function BookingConfirmed({ card }: { card: BookingConfirmedCard }) {
+  const t = useTranslate();
   return (
     <View style={styles.card}>
       {card.title ? <Text style={styles.title}>{card.title}</Text> : <StatusBadge status="CONFIRMED" />}
-      <Detail label="Booking number" value={card.booking_id} />
+      <Detail label={t('bookingNumber')} value={card.booking_id} />
       <BookingDetails card={card} />
-      <Detail label="Date and time" value={when(card.date, card.time)} />
+      <Detail label={t('dateAndTime')} value={when(t, card.date, card.time)} />
       <BookingNotes card={card} />
     </View>
   );
 }
 
 function AppointmentActions({ card, disabled, choose }: CardProps<AppointmentActionsCard>) {
+  const t = useTranslate();
   const item: CardAppointment = card.appointment;
   return (
     <View style={styles.card}>
       <StatusBadge status={item.status} label={item.status_label} />
-      {!!item.patient_name && <Detail label="Patient" value={item.patient_name} />}
-      <Detail label="Doctor" value={[item.doctor_name, item.department].filter(Boolean).join(', ')} />
-      <Detail label="Date and time" value={when(item.date, item.time)} />
-      <Detail label="Booking number" value={item.booking_id} />
+      {!!item.patient_name && <Detail label={t('patient')} value={item.patient_name} />}
+      <Detail label={t('doctor')} value={[item.doctor_name, item.department].filter(Boolean).join(', ')} />
+      <Detail label={t('dateAndTime')} value={when(t, item.date, item.time)} />
+      <Detail label={t('bookingNumber')} value={item.booking_id} />
       <Buttons
         buttons={card.buttons}
         disabled={disabled}
@@ -271,11 +284,12 @@ function AppointmentActions({ card, disabled, choose }: CardProps<AppointmentAct
 }
 
 function FileDetails({ card }: { card: FileCard }) {
+  const t = useTranslate();
   return (
     <View style={styles.card}>
       {/* The button of a PDF has the date already. */}
       {!!card.date && card.media_type.startsWith('image/') && (
-        <Text style={styles.label}>{formatDate(card.date, true)}</Text>
+        <Text style={styles.label}>{formatDate(t, card.date, true)}</Text>
       )}
       {!!card.note && <Text style={styles.note}>{card.note}</Text>}
       <FileButton file={{ type: card.media_type, url: card.url, name: card.name }} date={card.date} />
@@ -284,6 +298,7 @@ function FileDetails({ card }: { card: FileCard }) {
 }
 
 function RecordSummary({ card }: { card: RecordSummaryCard }) {
+  const t = useTranslate();
   return (
     <View style={styles.card}>
       <Text style={styles.title}>{card.title}</Text>
@@ -294,7 +309,7 @@ function RecordSummary({ card }: { card: RecordSummaryCard }) {
           </Text>
           {!!(item.value || item.date) && (
             <Text selectable style={styles.label}>
-              {joined(item.value, item.date && formatDate(item.date, true))}
+              {joined(item.value, item.date && formatDate(t, item.date, true))}
             </Text>
           )}
         </View>

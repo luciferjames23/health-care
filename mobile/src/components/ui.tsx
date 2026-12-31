@@ -1,7 +1,9 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import type { AppError } from '../api/errors';
+import { errorText, type AppError } from '../api/errors';
+import { useRtl, useTranslate } from '../i18n/LanguageContext';
 
 export const colors = {
   background: '#F3F4F6',
@@ -73,6 +75,7 @@ interface RowProps {
 
 /** A tappable card in a list. */
 export function Row({ title, subtitle, onPress, disabled = false }: RowProps) {
+  const rtl = useRtl();
   return (
     <Pressable
       accessibilityRole="button"
@@ -86,7 +89,7 @@ export function Row({ title, subtitle, onPress, disabled = false }: RowProps) {
         <Text style={styles.rowTitle}>{title}</Text>
         {!!subtitle && <Text style={styles.rowSubtitle}>{subtitle}</Text>}
       </View>
-      <Text style={styles.arrow}>›</Text>
+      <Ionicons name={rtl ? 'chevron-back' : 'chevron-forward'} color={colors.muted} size={20} />
     </Pressable>
   );
 }
@@ -110,9 +113,10 @@ interface ReasonInputProps {
 
 /** An optional reason. The server accepts up to 500 characters. */
 export function ReasonInput({ label, value, onChangeText, editable }: ReasonInputProps) {
+  const t = useTranslate();
   return (
     <>
-      <Text style={styles.label}>{label} (optional)</Text>
+      <Text style={styles.label}>{`${label} ${t('optional')}`}</Text>
       <TextInput
         style={styles.input}
         accessibilityLabel={label}
@@ -137,12 +141,13 @@ interface LoadStateProps {
 
 /** Spinner, error with "Try again", empty text, or the content. */
 export function LoadState({ loading, error, empty, emptyText, onRetry, children }: LoadStateProps) {
-  if (loading) return <ActivityIndicator accessibilityLabel="Loading" size="large" style={styles.state} />;
+  const t = useTranslate();
+  if (loading) return <ActivityIndicator accessibilityLabel={t('loading')} size="large" style={styles.state} />;
   if (error) {
     return (
       <View style={styles.state}>
-        <Text style={styles.error}>{error.message}</Text>
-        <ActionButton title="Try again" onPress={onRetry} secondary />
+        <Text style={styles.error}>{errorText(error, t)}</Text>
+        <ActionButton title={t('tryAgain')} onPress={onRetry} secondary />
       </View>
     );
   }
@@ -153,15 +158,17 @@ export function LoadState({ loading, error, empty, emptyText, onRetry, children 
 const styles = StyleSheet.create({
   button: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
     padding: 14,
     borderRadius: 8,
     backgroundColor: colors.primary,
   },
-  buttonText: { color: '#FFFFFF', fontSize: 16, fontWeight: '600' },
+  // Long translations wrap inside the button.
+  buttonText: { flexShrink: 1, color: '#FFFFFF', fontSize: 16, fontWeight: '600', textAlign: 'center' },
   buttonLines: { flexShrink: 1, gap: 2 },
-  buttonSubtitle: { color: '#FFFFFF', fontSize: 12 },
+  buttonSubtitle: { color: '#FFFFFF', fontSize: 12, textAlign: 'center' },
   buttonSubtitleSecondary: { color: colors.muted },
   secondary: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.primary },
   secondaryText: { color: colors.primary },
@@ -179,7 +186,6 @@ const styles = StyleSheet.create({
   rowText: { flex: 1, gap: 2 },
   rowTitle: { color: colors.text, fontSize: 16, fontWeight: '600' },
   rowSubtitle: { color: colors.muted },
-  arrow: { color: colors.muted, fontSize: 22 },
   label: { color: colors.muted },
   value: { color: colors.text, fontSize: 17, fontWeight: '600' },
   input: {

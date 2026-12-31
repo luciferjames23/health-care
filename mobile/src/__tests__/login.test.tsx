@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import PhoneScreen from '../app/login';
 
 const mockPost = jest.fn();
+jest.mock('@expo/vector-icons/Ionicons', () => 'Icon');
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock('../config', () => ({ API_BASE_URL: '', API_URL_PROBLEM: 'missing', API_URL_STATUS: 'missing', DEV_BUILD: 'test' }));
 jest.mock('../api/client', () => ({ publicApi: { post: (...args: unknown[]) => mockPost(...args) } }));

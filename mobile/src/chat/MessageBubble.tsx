@@ -1,7 +1,9 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { errorText } from '../api/errors';
 import { colors } from '../components/ui';
 import { formatTime } from '../formatDate';
+import { useTranslate } from '../i18n/LanguageContext';
 import { FileButton } from './FileButton';
 import type { Message } from './useConversation';
 
@@ -13,6 +15,7 @@ interface Props {
 }
 
 export function MessageBubble({ message, onRetry, retryDisabled }: Props) {
+  const t = useTranslate();
   const { role, text, time, status, error, attachments } = message;
   const own = role === 'user';
   return (
@@ -27,20 +30,20 @@ export function MessageBubble({ message, onRetry, retryDisabled }: Props) {
       ))}
       {status === 'failed' ? (
         <View style={styles.failure}>
-          <Text style={styles.error}>{error?.message}</Text>
+          <Text style={styles.error}>{error && errorText(error, t)}</Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Retry"
+            accessibilityLabel={t('retry')}
             accessibilityState={{ disabled: retryDisabled }}
             disabled={retryDisabled}
             hitSlop={12}
             onPress={onRetry}
           >
-            <Text style={[styles.retry, retryDisabled && styles.unanswered]}>Retry</Text>
+            <Text style={[styles.retry, retryDisabled && styles.unanswered]}>{t('retry')}</Text>
           </Pressable>
         </View>
       ) : (
-        <Text style={styles.time}>{status === 'pending' ? 'Sending...' : time && formatTime(time)}</Text>
+        <Text style={styles.time}>{status === 'pending' ? t('sending') : time && formatTime(t, time)}</Text>
       )}
     </View>
   );
@@ -58,6 +61,6 @@ const styles = StyleSheet.create({
   ownText: { color: '#FFFFFF' },
   time: { color: colors.muted, fontSize: 12 },
   failure: { alignItems: 'flex-end', gap: 4 },
-  error: { color: colors.error, textAlign: 'right' },
+  error: { color: colors.error, textAlign: 'center' },
   retry: { color: colors.primary, fontSize: 15, fontWeight: '700' },
 });

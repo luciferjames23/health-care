@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useAccount } from '../account/AccountContext';
+import { errorText } from '../api/errors';
 import { useSingleRequest } from '../auth/useSingleRequest';
 import { Choice } from '../components/Choice';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -132,7 +133,7 @@ export function MemberForm({ initial, editedId, withRelationship = true, onSave,
         )}
         {(problem || error) && (
           <Text accessibilityLiveRegion="polite" style={styles.error}>
-            {problem ? t(problem) : error?.message}
+            {problem ? t(problem) : error && errorText(error, t)}
           </Text>
         )}
         <ActionButton title={t('save')} onPress={save} busy={busy} />

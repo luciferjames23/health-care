@@ -5,6 +5,7 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
 import { api } from '../api/client';
+import { translateNow } from '../i18n/LanguageContext';
 import { getDeviceId } from '../storage/deviceId';
 
 type NotificationsModule = typeof import('expo-notifications');
@@ -55,8 +56,8 @@ export function notifications(): NotificationsModule | null {
 async function createChannel(module: NotificationsModule): Promise<void> {
   if (Platform.OS !== 'android') return;
   await module.setNotificationChannelAsync(CHANNEL_ID, {
-    name: 'Appointments',
-    description: 'Confirmations, changes and reminders of your appointments',
+    name: translateNow('channelName'),
+    description: translateNow('channelDescription'),
     importance: module.AndroidImportance.HIGH,
   });
 }

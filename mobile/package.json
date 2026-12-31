@@ -46,7 +46,8 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "test": "jest",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "translations": "node -e \"process.env.UPDATE_TRANSLATIONS=1;require('jest').run(['translations.test'])\""
   },
   "private": true,
   "jest": {

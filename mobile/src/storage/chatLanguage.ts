@@ -5,6 +5,8 @@ import type { ChatLanguage } from '../api/types';
 const CHAT_LANGUAGE_KEY = 'chat_language';
 /** The language the server has. When it differs from the one above, the choice still has to be sent. */
 const SERVER_LANGUAGE_KEY = 'server_language';
+/** Kept when signing out, for the sign-in screens. */
+const LAST_LANGUAGE_KEY = 'last_language';
 
 export const LANGUAGE_NAMES: Record<ChatLanguage, string> = {
   en: 'English',
@@ -20,7 +22,7 @@ export function isLanguage(value: unknown): value is ChatLanguage {
   return typeof value === 'string' && Object.hasOwn(LANGUAGE_NAMES, value);
 }
 
-/** The language the phone is set to, for the screens before signing in. English when the app does not have it. */
+/** The language the phone is set to. English when the app does not have it. */
 export function phoneLanguage(): ChatLanguage {
   const code = Intl.DateTimeFormat().resolvedOptions().locale.split('-')[0];
   return isLanguage(code) ? code : 'en';
@@ -35,16 +37,23 @@ async function read(key: string): Promise<ChatLanguage | null> {
 
 export const getChatLanguage = () => read(CHAT_LANGUAGE_KEY);
 export const getServerLanguage = () => read(SERVER_LANGUAGE_KEY);
+export const getLastLanguage = () => read(LAST_LANGUAGE_KEY);
 
 export async function saveChatLanguage(language: ChatLanguage): Promise<void> {
-  await SecureStore.setItemAsync(CHAT_LANGUAGE_KEY, language).catch(() => {});
+  await Promise.all(
+    [CHAT_LANGUAGE_KEY, LAST_LANGUAGE_KEY].map((key) => SecureStore.setItemAsync(key, language).catch(() => {})),
+  );
+}
+
+export async function forgetLastLanguage(): Promise<void> {
+  await SecureStore.deleteItemAsync(LAST_LANGUAGE_KEY).catch(() => {});
 }
 
 export async function saveServerLanguage(language: ChatLanguage): Promise<void> {
   await SecureStore.setItemAsync(SERVER_LANGUAGE_KEY, language).catch(() => {});
 }
 
-/** When signing out: the next account on this phone has its own language. */
+/** When signing out: the next account on this phone has its own language. Only the last one shown is kept. */
 export async function clearLanguage(): Promise<void> {
   await Promise.all(
     [CHAT_LANGUAGE_KEY, SERVER_LANGUAGE_KEY].map((key) => SecureStore.deleteItemAsync(key).catch(() => {})),

@@ -2,11 +2,13 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { messageFor } from '../../../../api/errors';
+import { errorKey } from '../../../../api/errors';
 import type { DoctorDetail } from '../../../../api/types';
 import { useGet } from '../../../../api/useGet';
 import { SlotPicker } from '../../../../components/SlotPicker';
 import { colors, LoadState } from '../../../../components/ui';
+import { formatAmount } from '../../../../formatDate';
+import { useTranslate } from '../../../../i18n/LanguageContext';
 
 /**
  * `rejected` is the error code when the confirm screen sent the user back to choose another time.
@@ -16,6 +18,7 @@ type Params = { id: string; rejected?: string; attempt?: string };
 
 export default function DoctorScreen() {
   const router = useRouter();
+  const t = useTranslate();
   const { id, rejected, attempt } = useLocalSearchParams<Params>();
   // The rejection that was already answered by choosing another time.
   const [handled, setHandled] = useState<string | undefined>();
@@ -41,7 +44,7 @@ export default function DoctorScreen() {
     <ScrollView contentContainerStyle={styles.container}>
       <LoadState loading={doctor.loading} error={doctor.error} empty={!doctor.data} emptyText="" onRetry={doctor.reload}>
         {doctor.data && <DoctorCard doctor={doctor.data} />}
-        {!!rejected && attempt !== handled && <Text style={styles.notice}>{messageFor(rejected)}</Text>}
+        {!!rejected && attempt !== handled && <Text style={styles.notice}>{t(errorKey(rejected))}</Text>}
 
         <SlotPicker doctorId={id} version={attempt} onTime={choose} />
       </LoadState>
@@ -50,11 +53,12 @@ export default function DoctorScreen() {
 }
 
 function DoctorCard({ doctor }: { doctor: DoctorDetail }) {
+  const t = useTranslate();
   const lines = [
     doctor.department,
     [doctor.specialization, doctor.qualification].filter(Boolean).join(' · '),
-    doctor.experience_years != null && `${doctor.experience_years} years of experience`,
-    doctor.consultation_fee != null && `Consultation fee: ₹${doctor.consultation_fee}`,
+    doctor.experience_years != null && t('yearsOfExperience', { count: doctor.experience_years }),
+    doctor.consultation_fee != null && `${t('consultationFee')}: ${formatAmount(doctor.consultation_fee)}`,
   ].filter(Boolean);
   return (
     <View style={styles.card}>

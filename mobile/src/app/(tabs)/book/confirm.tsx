@@ -4,10 +4,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { api } from '../../../api/client';
+import { errorText } from '../../../api/errors';
 import type { Appointment, AppointmentCreate, Patient } from '../../../api/types';
 import { useSingleRequest } from '../../../auth/useSingleRequest';
 import { ActionButton, colors, Detail, ReasonInput } from '../../../components/ui';
-import { formatDate } from '../../../formatDate';
+import { formatClock, formatDate } from '../../../formatDate';
+import { useTranslate } from '../../../i18n/LanguageContext';
 import { usePatients } from '../../../patients/PatientContext';
 
 type Params = { doctorId?: string; doctorName?: string; department?: string; date?: string; time?: string };
@@ -39,6 +41,7 @@ interface ConfirmFormProps {
 
 function ConfirmForm({ doctorId, doctorName, department, date, time }: ConfirmFormProps) {
   const router = useRouter();
+  const t = useTranslate();
   const { patients, selected, reload, busy: loadingPatients, error: patientsError } = usePatients();
   const { busy, error, run } = useSingleRequest();
   // One key for as long as this screen is open: the server answers a repeated key with the first booking.
@@ -89,10 +92,7 @@ function ConfirmForm({ doctorId, doctorName, department, date, time }: ConfirmFo
     if (!failure) return;
     if (OUTCOME_UNKNOWN.includes(failure.error_code)) {
       if (!open.current) {
-        Alert.alert(
-          'Booking not confirmed',
-          'We could not check if your booking was saved. Please ask the hospital before you book again.',
-        );
+        Alert.alert(t('bookingNotConfirmed'), t('askBeforeBooking'));
       }
       return;
     }
@@ -108,35 +108,35 @@ function ConfirmForm({ doctorId, doctorName, department, date, time }: ConfirmFo
     }
     // For these, another screen opens and explains what happened.
     const explained = [...CHOOSE_AGAIN, 'UNAUTHORIZED'].includes(failure.error_code);
-    if (!open.current && !explained) Alert.alert('Not booked', failure.message);
+    if (!open.current && !explained) Alert.alert(t('notBooked'), errorText(failure, t));
   };
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior="padding" keyboardVerticalOffset={HEADER_SPACE}>
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         <View style={styles.card}>
-          <Detail label="Patient" value={patient?.name ?? 'Not loaded yet'} />
-          <Detail label="Doctor" value={[doctorName, department].filter(Boolean).join(', ')} />
-          <Detail label="Date" value={formatDate(date)} />
-          <Detail label="Time" value={time} />
+          <Detail label={t('patient')} value={patient?.name ?? t('notLoadedYet')} />
+          <Detail label={t('doctor')} value={[doctorName, department].filter(Boolean).join(', ')} />
+          <Detail label={t('date')} value={formatDate(t, date)} />
+          <Detail label={t('time')} value={formatClock(t, time)} />
         </View>
-        <ReasonInput label="Reason for the visit" value={reason} onChangeText={setReason} editable={!sent} />
-        {error && <Text style={styles.error}>{error.message}</Text>}
+        <ReasonInput label={t('reasonForVisit')} value={reason} onChangeText={setReason} editable={!sent} />
+        {error && <Text style={styles.error}>{errorText(error, t)}</Text>}
         {error && sent && !busy && (
           <Text style={styles.hint}>
-            We could not check if this booking was saved. Trying again here is safe: it will not book twice.
+            {t('bookingUnclear')}
           </Text>
         )}
         {patient ? (
-          <ActionButton title="Confirm booking" onPress={() => void confirm()} busy={busy} />
+          <ActionButton title={t('confirmBooking')} onPress={() => void confirm()} busy={busy} />
         ) : (
           <>
             {!loadingPatients && (
               <Text style={styles.error}>
-                {patientsError?.message ?? (patients ? 'No patients found.' : 'The patients are not loaded yet.')}
+                {patientsError ? errorText(patientsError, t) : t(patients ? 'noPatients' : 'patientsNotLoaded')}
               </Text>
             )}
-            <ActionButton title="Load patients" onPress={() => void reload()} busy={loadingPatients} />
+            <ActionButton title={t('loadPatients')} onPress={() => void reload()} busy={loadingPatients} />
           </>
         )}
       </ScrollView>

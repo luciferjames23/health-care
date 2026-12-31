@@ -10,6 +10,7 @@ import { PatientProvider } from '../patients/PatientContext';
 import { getTokens, saveTokens } from '../storage/tokens';
 
 jest.mock('../config', () => ({ API_BASE_URL: 'https://api.test', DEV_BUILD: 'test' }));
+jest.mock('@expo/vector-icons/Ionicons', () => 'Icon');
 jest.mock('expo-secure-store', () => {
   const store = new Map<string, string>();
   return {
@@ -64,7 +65,7 @@ beforeEach(async () => {
       </AccountProvider>
     </AuthProvider>,
   );
-  await screen.findByText('First - SELF');
+  await screen.findByText('First - Self');
   await expectReady();
   getPatients.mockClear();
 });
@@ -81,10 +82,10 @@ test('a tap sends one request, disables the button meanwhile, then shows the tim
   await fireEvent.press(button());
   await act(async () => finish());
 
-  expect(await screen.findByText('Second - SELF')).toBeTruthy();
+  expect(await screen.findByText('Second - Self')).toBeTruthy();
   await expectReady();
   expect(getPatients).toHaveBeenCalledTimes(1);
-  expect(await screen.findByText(/^Updated \d{2}:\d{2}$/)).toBeTruthy();
+  expect(await screen.findByText(/^Updated \d{1,2}:\d{2} [ap]m$/)).toBeTruthy();
   expect(screen.getByText(/^Last request: 200, \d+ ms/)).toBeTruthy();
 });
 
@@ -100,7 +101,7 @@ test('a 401 refreshes the session, retries and shows the list', async () => {
 
   await fireEvent.press(button());
 
-  expect(await screen.findByText('Second - SELF')).toBeTruthy();
+  expect(await screen.findByText('Second - Self')).toBeTruthy();
   await expectReady();
   expect(refresh).toHaveBeenCalledTimes(1);
   expect(getPatients).toHaveBeenCalledTimes(2);
@@ -129,7 +130,7 @@ test('a network failure shows the message, keeps the list and the session, and c
 
   expect(await screen.findByText('Cannot reach the server. Check your internet connection and try again.')).toBeTruthy();
   await expectReady();
-  expect(screen.getByText('First - SELF')).toBeTruthy();
+  expect(screen.getByText('First - Self')).toBeTruthy();
   expect(screen.queryByText(/^Updated/)).toBeNull();
   expect(await getTokens()).not.toBeNull();
 

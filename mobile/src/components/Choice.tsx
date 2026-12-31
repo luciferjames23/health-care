@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { useTranslate } from '../account/AccountContext';
+import { useTranslate } from '../i18n/LanguageContext';
 import type { TextKey } from '../i18n/strings';
 import { colors } from './ui';
 
@@ -45,6 +45,7 @@ const styles = StyleSheet.create({
   label: { color: colors.muted },
   options: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   option: {
+    maxWidth: '100%',
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderWidth: 1,

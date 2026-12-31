@@ -5,7 +5,9 @@ import { renderRouter } from 'expo-router/testing-library';
 import { Platform } from 'react-native';
 
 import { api } from '../api/client';
+import type { ChatLanguage } from '../api/types';
 import { deleteChatFiles } from '../chat/openFile';
+import { translate } from '../i18n/strings';
 import { getChatLanguage, saveChatLanguage } from '../storage/chatLanguage';
 import { clearSelectedPatientId } from '../storage/selectedPatient';
 import { clearTokens, saveTokens } from '../storage/tokens';
@@ -136,11 +138,11 @@ async function press(element: Parameters<typeof fireEvent.press>[0]) {
 }
 const button = (name: string) => screen.getByRole('button', { name });
 const tap = (name: string) => press(button(name));
-const input = () => screen.getByLabelText('Message');
-const type = (text: string) => fireEvent.changeText(input(), text);
-async function send(text: string) {
-  await type(text);
-  await tap('Send');
+const input = (code: ChatLanguage = 'en') => screen.getByLabelText(translate(code, 'message'));
+const type = (text: string, code?: ChatLanguage) => fireEvent.changeText(input(code), text);
+async function send(text: string, code: ChatLanguage = 'en') {
+  await type(text, code);
+  await tap(translate(code, 'send'));
 }
 async function switchTo(name: string) {
   await press(screen.getAllByRole('button', { name: 'Change patient' })[0]);
@@ -186,8 +188,8 @@ test('loads the history, oldest first, with times', async () => {
   await open();
   expect(histories).toEqual(['1']);
   expect(screen.getAllByText(/^Old/).map((node) => node.props.children)).toEqual(['Old question', 'Old answer']);
-  expect(screen.getByText('09:05')).toBeTruthy();
-  expect(screen.getByText('09:06')).toBeTruthy();
+  expect(screen.getByText('9:05 am')).toBeTruthy();
+  expect(screen.getByText('9:06 am')).toBeTruthy();
 });
 
 test('a history that fails to load can be loaded again', async () => {
@@ -315,7 +317,7 @@ test('the chosen language is stored and sent', async () => {
   await open();
   await tap('Chat language: English');
   await press(screen.getByRole('radio', { name: 'தமிழ்' }));
-  await send('Hi');
+  await send('Hi', 'ta');
   expect(sent).toEqual([{ patient_id: 1, text: 'Hi', language: 'ta' }]);
   expect(await getChatLanguage()).toBe('ta');
 });
@@ -323,7 +325,7 @@ test('the chosen language is stored and sent', async () => {
 test('the stored language is used after a restart', async () => {
   await saveChatLanguage('hi');
   await open();
-  await send('Hi');
+  await send('Hi', 'hi');
   expect(sent).toEqual([{ patient_id: 1, text: 'Hi', language: 'hi' }]);
 });
 
@@ -485,7 +487,7 @@ const action = (type: string, payload: object) => ({ patient_id: 1, language: 'e
 test.each([
   ['doctor', { type: 'doctor_list', doctors: [{ id: 7, name: 'Dr. Test', next_date: '2026-12-18' }] }, 'Dr. Test', action('select_doctor', { doctor_id: 7 })],
   ['date', { type: 'slot_picker', mode: 'book', doctor_id: 7, doctor_name: 'Dr. Test', dates: ['2026-12-18'], slots: [] }, 'Fri 18 Dec', action('select_date', { date: '2026-12-18' })],
-  ['time', { type: 'slot_picker', mode: 'book', doctor_id: 7, doctor_name: 'Dr. Test', dates: ['2026-12-18'], selected_date: '2026-12-18', slots: ['09:00'] }, '09:00', action('select_slot', { date: '2026-12-18', time: '09:00' })],
+  ['time', { type: 'slot_picker', mode: 'book', doctor_id: 7, doctor_name: 'Dr. Test', dates: ['2026-12-18'], selected_date: '2026-12-18', slots: ['09:00'] }, '9:00 am', action('select_slot', { date: '2026-12-18', time: '09:00' })],
   ['appointment', TABLE, 'Reschedule APT1', action('reschedule', { booking_id: 'APT1' })],
   ['appointment button', { type: 'appointment_actions', appointment: APPOINTMENT, buttons: [{ type: 'cancel', title: 'Cancel it' }] }, 'Cancel it', action('cancel', { booking_id: 'APT1' })],
 ])('a tap on a card sends the chosen %s as an action', async (_name, card, label, expected) => {
@@ -519,7 +521,7 @@ test('the confirm card shows reason and insurance without asking again, then the
   ];
   await open();
   await send('a');
-  for (const text of ['Child (Son)', 'Cardiology', 'Fri 18 Dec 2026 · 09:00', 'Reason: Fever', 'Insurance: Self-pay']) {
+  for (const text of ['Child (Son)', 'Cardiology', 'Fri 18 Dec 2026 · 9:00 am', 'Reason: Fever', 'Insurance: Self-pay']) {
     expect(screen.getByText(text)).toBeTruthy();
   }
   expect(screen.queryByLabelText(/^Reason for/)).toBeNull();

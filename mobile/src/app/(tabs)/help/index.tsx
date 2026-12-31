@@ -6,7 +6,7 @@ import { ActionButton, colors, Detail, LoadState } from '../../../components/ui'
 import { filled, openDialler, openMap, phoneNumber } from '../../../hospital/contact';
 import { EmergencyButton } from '../../../hospital/EmergencyButton';
 import { useHospital } from '../../../hospital/HospitalContext';
-import type { TextKey } from '../../../i18n/strings';
+import { numberText, type TextKey } from '../../../i18n/strings';
 
 /** Set after asking for a call back. */
 type Params = { notice?: 'callback' };
@@ -14,7 +14,7 @@ type Params = { notice?: 'callback' };
 export default function HelpScreen() {
   const router = useRouter();
   const { notice } = useLocalSearchParams<Params>();
-  const { t } = useAccount();
+  const { t, language } = useAccount();
   const { config, emergencyPhone, error, reload } = useHospital();
 
   const desk = phoneNumber(config?.support_phone);
@@ -42,7 +42,7 @@ export default function HelpScreen() {
       <Text accessibilityRole="header" style={styles.heading}>
         {t('talkToStaff')}
       </Text>
-      {desk && <ActionButton title={t('callFrontDesk')} subtitle={desk} onPress={() => void openDialler(desk, t)} />}
+      {desk && <ActionButton title={t('callFrontDesk')} subtitle={numberText(desk, language)} onPress={() => void openDialler(desk, t)} />}
       <ActionButton title={t('requestCallback')} onPress={() => router.push('/help/callback')} secondary />
       <ActionButton title={t('askInChat')} onPress={() => router.navigate('/chat')} secondary />
 
@@ -58,7 +58,7 @@ export default function HelpScreen() {
       >
         <View style={styles.card}>
           {known.map(([label, value]) => (
-            <Detail key={label} label={t(label)} value={value} />
+            <Detail key={label} label={t(label)} value={numberText(value, language)} />
           ))}
           {map && <ActionButton title={t('openInMaps')} onPress={() => void openMap(map, t)} secondary />}
         </View>
