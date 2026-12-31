@@ -130,6 +130,8 @@ class FakeCursor:
             pays[p[1]].update(payment_status="SUCCESS", gateway_status="paid", gateway_payment_id=p[0])
         elif sql.startswith("UPDATE payments SET payment_status = %s"):
             pays[p[1]]["payment_status"] = p[0]
+        elif sql.startswith("UPDATE payments SET gateway_status = %s"):
+            pays[p[1]]["gateway_status"] = p[0]
         elif sql.startswith("UPDATE payments SET booking_status = %s"):
             pays[p[4]].update(booking_status=p[0], booking_attempts=p[1], booking_error=p[2])
         elif sql.startswith("INSERT INTO payments") and "RETURNING id" in sql:
@@ -504,6 +506,91 @@ def test_nothing_is_sent_in_mock_mode(store, rzp, monkeypatch):
     monkeypatch.setattr(Config, "PAYMENT_MODE", "mock")
     store.add_payment(payment_status="SUCCESS", gateway_payment_id=PAY_ID, booking_status="FAILED")
     assert svc.reconcile_refunds() == {"checked": 0, "results": {}} and store.refunds() == []
+
+
+# ─── Duplicate and out-of-order events ────────────────────────────────────────
+
+def _snapshot(store, rzp, messages):
+    return copy.deepcopy((store.payments(), store.refunds(), store.alerts(), rzp.created, messages))
+
+
+@pytest.fixture
+def booked(book):
+    book.return_value = {"success": True, "data": {"appointment_id": 5, "booking_id": "APT5"}}
+    return book
+
+
+def test_same_event_twice_books_once(client, store, rzp, messages, booked, monkeypatch):
+    monkeypatch.setattr(booking, "_after_booked", lambda pid, info: messages.append((CODE, "booked")))
+    monkeypatch.setattr(booking, "_set_booking", lambda cur, *a, **k: None)
+    store.add_payment()
+    assert send(client, paid_event(), "evt_1") == "processed"
+    before = _snapshot(store, rzp, messages)
+    assert send(client, paid_event(), "evt_1") == "duplicate"
+    assert _snapshot(store, rzp, messages) == before
+    booked.assert_called_once()
+    assert messages == [(CODE, "booked")] and store.refunds() == []
+
+
+def test_same_event_twice_refunds_once(client, store, rzp, messages):
+    store.add_payment()
+    assert send(client, paid_event(), "evt_1") == "processed"
+    before = _snapshot(store, rzp, messages)
+    assert send(client, paid_event(), "evt_1") == "duplicate"
+    assert _snapshot(store, rzp, messages) == before and rzp.created == 1
+
+
+@pytest.mark.parametrize("refund_status, payment_status", [("processed", "REFUNDED"), ("pending", "REFUND_PENDING")])
+@pytest.mark.parametrize("late", [
+    paid_event(), failed_event(),
+    {"event": "payment_link.expired", "payload": {"payment_link": {"entity": {"id": LINK_ID, "reference_id": "1"}}}},
+    {"event": "payment_link.cancelled", "payload": {"payment_link": {"entity": {"id": LINK_ID, "reference_id": "1"}}}},
+], ids=["paid", "failed", "expired", "cancelled"])
+def test_late_event_after_a_refund_changes_nothing(client, store, rzp, messages, late, refund_status, payment_status):
+    rzp.status = refund_status
+    store.add_payment()
+    send(client, paid_event(), "evt_1")
+    assert store.payment()["payment_status"] == payment_status
+    before = _snapshot(store, rzp, messages)
+    assert send(client, late, "evt_late") == "ignored"
+    assert _snapshot(store, rzp, messages) == before
+
+
+def test_failed_event_after_a_paid_event_changes_nothing(client, store, rzp, messages, monkeypatch):
+    monkeypatch.setattr(rws, "on_payment_confirmed", lambda pid: None)  # paid, booking still to come
+    store.add_payment()
+    send(client, paid_event(), "evt_1")
+    assert store.payment()["payment_status"] == "SUCCESS"
+    before = _snapshot(store, rzp, messages)
+    assert send(client, failed_event(), "evt_2") == "ignored"
+    assert _snapshot(store, rzp, messages) == before
+
+
+def test_paid_event_after_a_failed_event_still_counts(client, store, rzp, messages):
+    store.add_payment()
+    assert send(client, failed_event(), "evt_1") == "processed"
+    assert store.payment()["payment_status"] == "PENDING"
+    assert send(client, paid_event(), "evt_2") == "processed"
+    assert store.payment()["gateway_payment_id"] == PAY_ID
+
+
+def test_refund_failed_event_after_processed_is_flagged_not_applied(client, store, rzp, messages):
+    store.add_payment()
+    send(client, paid_event(), "evt_1")
+    assert send(client, refund_event("failed"), "evt_2") == "needs_review"
+    assert store.payment()["payment_status"] == "REFUNDED" and store.refunds()[0]["status"] == "SUCCESS"
+    assert store.alerts()[-1]["reason"] == "Check a Razorpay refund"
+
+
+@pytest.mark.parametrize("event, result", [
+    (refund_event(pay_id="pay_OTHER"), "ignored"), (refund_event(amount=1), "needs_review"),
+    ({"event": "refund.processed", "payload": {}}, "ignored")])
+def test_refund_event_that_does_not_match_is_not_applied(client, store, rzp, event, result):
+    rzp.status = "pending"
+    store.add_payment()
+    send(client, paid_event(), "evt_1")
+    assert send(client, event, "evt_2") == result
+    assert store.payment()["payment_status"] == "REFUND_PENDING"
 
 
 # ─── Captured payments the checkout cannot take ───────────────────────────────
