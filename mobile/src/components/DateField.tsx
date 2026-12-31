@@ -1,3 +1,4 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -16,10 +17,12 @@ interface Props {
   value: string;
   onChange: (date: string) => void;
   disabled?: boolean;
+  /** A red border. */
+  invalid?: boolean;
 }
 
 /** A date that is not in the future. Android opens a dialog, iOS shows the wheels below the field. */
-export function DateField({ label, value, onChange, disabled = false }: Props) {
+export function DateField({ label, value, onChange, disabled = false, invalid = false }: Props) {
   const { t, language } = useLanguage();
   const [open, setOpen] = useState(false);
   const [year, month, day] = (value || FIRST_SHOWN).split('-').map(Number);
@@ -33,8 +36,9 @@ export function DateField({ label, value, onChange, disabled = false }: Props) {
         accessibilityState={{ disabled }}
         disabled={disabled}
         onPress={() => setOpen(true)}
-        style={styles.box}
+        style={[styles.box, invalid && styles.invalid]}
       >
+        <Ionicons name="calendar-outline" color={palette.muted} size={20} />
         <Text style={[styles.text, !value && styles.empty]}>{value ? formatDay(t, value) : t('chooseDate')}</Text>
       </Pressable>
       {open && (
@@ -75,7 +79,9 @@ const styles = StyleSheet.create({
   field: { gap: space.s },
   box: {
     minHeight: TOUCH,
-    justifyContent: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.s,
     paddingVertical: space.m,
     paddingHorizontal: space.l,
     borderWidth: 1.5,
@@ -83,6 +89,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.m,
     backgroundColor: palette.card,
   },
-  text: { ...type.body, color: palette.text },
+  invalid: { borderColor: palette.danger },
+  text: { ...type.body, flexShrink: 1, color: palette.text },
   empty: { color: palette.placeholder },
 });

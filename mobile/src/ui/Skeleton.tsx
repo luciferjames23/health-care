@@ -21,18 +21,23 @@ export function Skeleton({ width = '100%', height = 16 }: { width?: DimensionVal
   return <Animated.View style={[styles.bar, { width, height, opacity }]} />;
 }
 
-/** A card that is loading. It is read aloud as "Loading". */
-export function SkeletonCard({ lines = 3 }: { lines?: number }) {
+/** Cards that are loading. They are read aloud once, as "Loading". */
+export function SkeletonCard({ lines = 3, count = 1 }: { lines?: number; count?: number }) {
   const t = useTranslate();
   return (
-    <View accessible accessibilityRole="progressbar" accessibilityLabel={t('loading')}>
-      <Card>
-        {Array.from({ length: lines }, (_, index) => (
-          <Skeleton key={index} width={index === 0 ? '55%' : index === lines - 1 ? '75%' : '100%'} height={index === 0 ? 20 : 16} />
-        ))}
-      </Card>
+    <View accessible accessibilityRole="progressbar" accessibilityLabel={t('loading')} style={styles.cards}>
+      {Array.from({ length: count }, (_, card) => (
+        <Card key={card}>
+          {Array.from({ length: lines }, (_line, index) => (
+            <Skeleton key={index} width={index === 0 ? '55%' : index === lines - 1 ? '75%' : '100%'} height={index === 0 ? 20 : 16} />
+          ))}
+        </Card>
+      ))}
     </View>
   );
 }
 
-const styles = StyleSheet.create({ bar: { borderRadius: space.s, backgroundColor: palette.skeleton } });
+const styles = StyleSheet.create({
+  cards: { gap: space.m },
+  bar: { borderRadius: space.s, backgroundColor: palette.skeleton },
+});

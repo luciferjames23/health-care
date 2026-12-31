@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
 
 import { useGet } from '../api/useGet';
-import { formatClock, formatDate } from '../formatDate';
+import { formatClock } from '../formatDate';
 import { useTranslate } from '../i18n/LanguageContext';
-import { Chip, SectionTitle, space } from '../ui';
+import { SectionTitle } from '../ui';
+import { ChipGrid } from './ChipGrid';
+import { DateStrip } from './DateStrip';
 import { LoadState } from './ui';
 
 const DAYS = 14;
@@ -42,20 +43,15 @@ export function SlotPicker({ doctorId, version, onTime, onDate, chosenTime, disa
         emptyText={t('noFreeDates', { days: DAYS })}
         onRetry={dates.reload}
       >
-        <View style={styles.grid}>
-          {dates.data?.map((day) => (
-            <Chip
-              key={day}
-              label={formatDate(t, day)}
-              chosen={day === date}
-              disabled={disabled}
-              onPress={() => {
-                setPicked(day);
-                onDate?.();
-              }}
-            />
-          ))}
-        </View>
+        <DateStrip
+          dates={dates.data ?? []}
+          chosen={date}
+          disabled={disabled}
+          onChoose={(day) => {
+            setPicked(day);
+            onDate?.();
+          }}
+        />
       </LoadState>
 
       {date && (
@@ -68,24 +64,19 @@ export function SlotPicker({ doctorId, version, onTime, onDate, chosenTime, disa
             emptyText={t('noFreeTimes')}
             onRetry={slots.reload}
           >
-            <View style={styles.grid}>
-              {slots.data?.map((time) => (
-                <Chip
-                  key={time}
-                  label={formatClock(t, time)}
-                  chosen={time === chosenTime}
-                  disabled={disabled}
-                  onPress={() => onTime(date, time)}
-                />
-              ))}
-            </View>
+            <ChipGrid
+              inRow={3}
+              disabled={disabled}
+              chips={(slots.data ?? []).map((time) => ({
+                key: time,
+                label: formatClock(t, time),
+                chosen: time === chosenTime,
+                onPress: () => onTime(date, time),
+              }))}
+            />
           </LoadState>
         </>
       )}
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.s, marginTop: space.m, marginBottom: space.s },
-});

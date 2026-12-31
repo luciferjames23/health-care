@@ -1,10 +1,10 @@
 import { StyleSheet, View } from 'react-native';
 
 import type { AppointmentTableCard, CardButton } from '../../api/types';
+import { CardHeader } from '../../components/CardParts';
 import { formatClock, formatDate } from '../../formatDate';
 import { useTranslate } from '../../i18n/LanguageContext';
 import { Button, Card, space } from '../../ui';
-import { CardHeader } from './CardParts';
 import { DataTable } from './DataTable';
 
 interface AppointmentTableProps {

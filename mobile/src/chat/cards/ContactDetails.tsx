@@ -2,11 +2,11 @@ import { useRouter } from 'expo-router';
 import { StyleSheet } from 'react-native';
 
 import type { ContactCard } from '../../api/types';
+import { CardHeader, SummaryRow } from '../../components/CardParts';
 import { filled, openDialler, openMap, phoneNumber } from '../../hospital/contact';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { numberText } from '../../i18n/strings';
 import { Button, Card, tones, type IconName } from '../../ui';
-import { CardHeader, SummaryRow } from './CardParts';
 
 const ICONS: Record<ContactCard['links'][number]['kind'], IconName> = {
   call: 'call',

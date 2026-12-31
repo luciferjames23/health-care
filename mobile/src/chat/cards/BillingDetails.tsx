@@ -1,11 +1,11 @@
 import { StyleSheet, Text } from 'react-native';
 
 import type { BillingCard } from '../../api/types';
+import { CardHeader } from '../../components/CardParts';
 import { formatDate } from '../../formatDate';
 import { useTranslate } from '../../i18n/LanguageContext';
 import type { Translate } from '../../i18n/strings';
 import { Card, Divider, palette, type, type IconName } from '../../ui';
-import { CardHeader } from './CardParts';
 import type { TableRow } from './columnWidths';
 import { DataTable } from './DataTable';
 

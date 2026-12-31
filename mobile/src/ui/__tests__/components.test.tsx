@@ -8,7 +8,7 @@ import { saveHospital } from '../../storage/hospitalConfig';
 import * as languageStorage from '../../storage/chatLanguage';
 import {
   Avatar, Badge, Button, Card, Chip, DevLine, Divider, EmptyState, ErrorBanner, FormField, IconButton, initials,
-  ListRow, ScreenHeader, SectionTitle, SkeletonCard, ThemeProvider, tones,
+  ListGroup, ListRow, ScreenHeader, SectionTitle, palette, SkeletonCard, ThemeProvider, tones,
 } from '..';
 
 jest.mock('@expo/vector-icons/Ionicons', () => 'Icon');
@@ -103,8 +103,8 @@ test('a row opens, an empty state has an action, an error can be retried', async
   for (const tapped of [open, book, retry]) expect(tapped).toHaveBeenCalledTimes(1);
 });
 
-test('a card that is loading says so', async () => {
-  await render(<SkeletonCard />);
+test('cards that are loading say so once', async () => {
+  await render(<SkeletonCard count={3} />);
   expect(screen.getByRole('progressbar', { name: 'Loading' })).toBeTruthy();
 });
 
@@ -160,3 +160,19 @@ test('a line for developers is not in a release build', release(async () => {
   expect(screen.getByText('Shown')).toBeTruthy();
   expect(screen.queryByText(/Build/)).toBeNull();
 }));
+
+test('rows of a group can be tapped, and empty places have no line', async () => {
+  await render(
+    <ListGroup>
+      <ListRow flat title="Language" onPress={press} />
+      {false}
+      <ListRow flat danger title="Sign out" onPress={press} />
+    </ListGroup>,
+  );
+  expect(screen.getByText('Sign out')).toHaveStyle({ color: palette.danger });
+  for (const name of ['Language', 'Sign out']) {
+    expect(styleOf(name).minHeight).toBeGreaterThanOrEqual(48);
+    await fireEvent.press(screen.getByRole('button', { name }));
+  }
+  expect(press).toHaveBeenCalledTimes(2);
+});

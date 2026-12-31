@@ -1,17 +1,18 @@
 import { useRouter } from 'expo-router';
-import { useBottomTabBarHeight } from 'expo-router/js-tabs';
 import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { useAccount } from '../../../account/AccountContext';
 import { api } from '../../../api/client';
 import { errorText } from '../../../api/errors';
 import type { CallbackRequest, CallbackTime } from '../../../api/types';
 import { useSingleRequest } from '../../../auth/useSingleRequest';
-import { ActionButton, colors, LoadState } from '../../../components/ui';
+import { FormScreen } from '../../../components/FormScreen';
+import { Notice } from '../../../components/Notice';
+import { ActionButton, LoadState } from '../../../components/ui';
 import type { TextKey } from '../../../i18n/strings';
 import { usePatients } from '../../../patients/PatientContext';
-import { Chip } from '../../../ui';
+import { Chip, Field, FormField, space } from '../../../ui';
 
 const TIMES: { value: CallbackTime; label: TextKey }[] = [
   { value: 'NOW', label: 'timeNow' },
@@ -19,15 +20,11 @@ const TIMES: { value: CallbackTime; label: TextKey }[] = [
   { value: 'AFTERNOON', label: 'timeAfternoon' },
   { value: 'EVENING', label: 'timeEvening' },
 ];
-// About the height of the status bar and title bar above this screen.
-const HEADER_SPACE = 100;
-const PADDING = 16;
 
 export default function RequestCallbackScreen() {
   const router = useRouter();
   const { t } = useAccount();
   const { patients, selected, reload, error: patientsError } = usePatients();
-  const tabBarHeight = useBottomTabBarHeight(); // with the safe area below it
   const { busy, error, run } = useSingleRequest();
   const [chosen, setChosen] = useState<number | null>(null);
   const [time, setTime] = useState<CallbackTime>('NOW');
@@ -52,77 +49,48 @@ export default function RequestCallbackScreen() {
     });
 
   return (
-    <KeyboardAvoidingView style={styles.screen} behavior="padding" keyboardVerticalOffset={HEADER_SPACE}>
-      <ScrollView
-        contentContainerStyle={[styles.container, { paddingBottom: PADDING + tabBarHeight }]}
-        keyboardShouldPersistTaps="handled"
+    <FormScreen
+      footer={!!patients?.length && <ActionButton title={t('sendRequest')} onPress={() => void send()} busy={busy} />}
+    >
+      <LoadState
+        loading={!patients && !patientsError}
+        skeletons={2}
+        error={patients ? null : patientsError}
+        empty={!patients?.length}
+        emptyText={t('noPatients')}
+        emptyIcon="people-outline"
+        onRetry={() => void reload()}
       >
-        <LoadState
-          loading={!patients && !patientsError}
-          error={patients ? null : patientsError}
-          empty={!patients?.length}
-          emptyText={t('noPatients')}
-          onRetry={() => void reload()}
-        >
-          <Text style={styles.label}>{t('whichPatient')}</Text>
+        <Field label={t('whichPatient')}>
           <View style={styles.options}>
             {patients?.map(({ id, name }) => (
               <Chip key={id} label={name} chosen={id === patientId} disabled={busy} onPress={() => setChosen(id)} />
             ))}
           </View>
-          <Text style={styles.label}>{t('preferredTime')}</Text>
+        </Field>
+        <Field label={t('preferredTime')}>
           <View style={styles.options}>
             {TIMES.map(({ value, label }) => (
-              <Chip
-                key={value}
-                label={t(label)}
-                chosen={value === time}
-                disabled={busy}
-                onPress={() => setTime(value)}
-              />
+              <Chip key={value} label={t(label)} chosen={value === time} disabled={busy} onPress={() => setTime(value)} />
             ))}
           </View>
-          <Text style={styles.label}>
-            {t('shortNote')} {t('optional')}
-          </Text>
-          <TextInput
-            style={styles.input}
-            accessibilityLabel={t('shortNote')}
-            multiline
-            maxLength={200} // the server's limit
-            value={note}
-            onChangeText={setNote}
-            editable={!busy}
-          />
-          <Text style={styles.warning}>{t('noMedicalDetails')}</Text>
-          {error && (
-            <Text accessibilityLiveRegion="polite" style={styles.error}>
-              {error.error_code === 'RATE_LIMITED' ? t('callbackLimit') : errorText(error, t)}
-            </Text>
-          )}
-          <ActionButton title={t('sendRequest')} onPress={() => void send()} busy={busy} />
-        </LoadState>
-      </ScrollView>
-    </KeyboardAvoidingView>
+        </Field>
+        <FormField
+          label={t('shortNote')}
+          optional
+          multiline
+          maxLength={200} // the server's limit
+          value={note}
+          onChangeText={setNote}
+          editable={!busy}
+        />
+        <Notice text={t('noMedicalDetails')} />
+        {error && (
+          <Notice tone="danger" text={error.error_code === 'RATE_LIMITED' ? t('callbackLimit') : errorText(error, t)} />
+        )}
+      </LoadState>
+    </FormScreen>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  container: { padding: PADDING, gap: 12 },
-  label: { color: colors.muted },
-  options: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  input: {
-    minHeight: 80,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 8,
-    backgroundColor: colors.card,
-    color: colors.text,
-    fontSize: 16,
-    textAlignVertical: 'top',
-  },
-  warning: { color: colors.text, fontWeight: '600' },
-  error: { color: colors.error },
-});
+const styles = StyleSheet.create({ options: { flexDirection: 'row', flexWrap: 'wrap', gap: space.s } });

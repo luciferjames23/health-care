@@ -339,3 +339,13 @@ test('after a booking the button opens Upcoming with the new appointment, for it
   expect(screen.getAllByTestId('appointments-scroll', { includeHiddenElements: true })).toHaveLength(1);
   expect(screen.queryByText('Completed', { includeHiddenElements: true })).toBeNull();
 });
+
+test('without upcoming appointments one can be booked from there, but not from Past', async () => {
+  appointments = [];
+  await open();
+  await segment('Past');
+  expect(screen.queryByRole('button', { name: 'Book an appointment' })).toBeNull();
+  await segment('Upcoming');
+  await tap('Book an appointment');
+  expect(screen).toHavePathname('/book');
+});

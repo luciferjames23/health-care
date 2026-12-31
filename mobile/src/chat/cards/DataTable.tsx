@@ -2,8 +2,8 @@ import { Fragment } from 'react';
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { StatusBadge } from '../../appointments/StatusBadge';
+import { SummaryRow } from '../../components/CardParts';
 import { Divider, palette, space, type } from '../../ui';
-import { SummaryRow } from './CardParts';
 import { columnWidths, FONT, GAP, type Cell, type TableRow } from './columnWidths';
 
 /** A line only breaks between the date and the time, not before "am". */

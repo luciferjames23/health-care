@@ -1,10 +1,11 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { renderRouter } from 'expo-router/testing-library';
 
+import * as SecureStore from 'expo-secure-store';
 import { AxiosError, type AxiosAdapter, type AxiosResponse } from 'axios';
 
 import { api, publicApi } from '../api/client';
-import { saveTokens } from '../storage/tokens';
+import { clearTokens, saveTokens } from '../storage/tokens';
 import { routes } from '../testUtils/routes';
 
 jest.mock('../config', () => ({ API_BASE_URL: 'https://api.test' }));
@@ -21,6 +22,13 @@ jest.mock('expo-secure-store', () => {
 
 // renderRouter switches Jest to fake timers.
 const settle = () => act(async () => void (await jest.advanceTimersByTimeAsync(500)));
+
+const HOSPITAL = { name: 'Example Hospital', primary_color: '#0F766E', languages: [], logo_url: 'https://example.org/logo.png' };
+
+beforeEach(() => {
+  publicApi.defaults.adapter = async (config) =>
+    ({ config, status: 200, data: HOSPITAL, statusText: '', headers: {} }) as AxiosResponse;
+});
 
 async function open(initialUrl: string) {
   await renderRouter(routes, { initialUrl });
@@ -109,6 +117,11 @@ test('a signed-out start opens the phone screen; code, sign in and sign out work
   expect(screen.getByText(/Resend code in/)).toBeTruthy();
   expect(screen.getByText('Back')).toBeTruthy();
 
+  const boxes = () => screen.getAllByTestId('code-box', { includeHiddenElements: true });
+  expect(boxes()).toHaveLength(6);
+  await fireEvent.changeText(screen.getByLabelText('6-digit code'), '12-3');
+  for (const [index, digit] of ['1', '2', '3', ''].entries()) expect(boxes()[index]).toHaveTextContent(digit);
+  expect(screen.getByRole('button', { name: 'Verify' })).toBeDisabled();
   await fireEvent.changeText(screen.getByLabelText('6-digit code'), '123456');
   await fireEvent.press(screen.getByText('Verify'));
   await settle();
@@ -117,4 +130,14 @@ test('a signed-out start opens the phone screen; code, sign in and sign out work
   await signOut();
   await settle();
   expect(screen.getByLabelText('Mobile number')).toBeTruthy();
+});
+
+test('the sign-in screen has the logo and the name of the hospital, or its initial without a logo', async () => {
+  await clearTokens();
+  await SecureStore.deleteItemAsync('hospital_config');
+  await open('/');
+  expect(screen.getByText('Example Hospital')).toBeTruthy();
+  await fireEvent(screen.getByTestId('hospital-logo'), 'error');
+  expect(screen.queryByTestId('hospital-logo')).toBeNull();
+  expect(screen.getByText('E', { includeHiddenElements: true })).toBeTruthy();
 });

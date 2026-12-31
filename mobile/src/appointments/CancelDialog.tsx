@@ -5,9 +5,11 @@ import { api } from '../api/client';
 import { errorKey, errorText } from '../api/errors';
 import { useSingleRequest } from '../auth/useSingleRequest';
 import { Popup } from '../components/Popup';
-import { ActionButton, colors, ReasonInput } from '../components/ui';
+import { Notice } from '../components/Notice';
+import { ActionButton, ReasonInput } from '../components/ui';
 import { useTranslate } from '../i18n/LanguageContext';
 import type { TextKey } from '../i18n/strings';
+import { palette, radius, space, type } from '../ui';
 import { useAppointmentChanges } from './ChangesContext';
 
 // The server requires a reason, but here it is optional. In English for the hospital's staff.
@@ -52,8 +54,8 @@ export function CancelDialog({ bookingId, onClose, onDone }: CancelDialogProps) 
         <Text style={styles.title}>{t('cancelQuestion')}</Text>
         <Text style={styles.text}>{t('cancelExplained')}</Text>
         <ReasonInput label={t('reasonForCancelling')} value={reason} onChangeText={setReason} editable={!busy} />
-        {error && <Text style={styles.error}>{errorText(error, t)}</Text>}
-        <ActionButton title={t('yesCancel')} onPress={() => void cancel()} busy={busy} />
+        {error && <Notice tone="danger" text={errorText(error, t)} />}
+        <ActionButton title={t('yesCancel')} danger onPress={() => void cancel()} busy={busy} />
         <ActionButton title={t('keepAppointment')} onPress={close} disabled={busy} secondary />
       </ScrollView>
     </Popup>
@@ -61,9 +63,8 @@ export function CancelDialog({ bookingId, onClose, onDone }: CancelDialogProps) 
 }
 
 const styles = StyleSheet.create({
-  sheet: { flexGrow: 0, borderRadius: 12, backgroundColor: colors.card },
-  content: { padding: 20, gap: 12 },
-  title: { color: colors.text, fontSize: 18, fontWeight: '700' },
-  text: { color: colors.text },
-  error: { color: colors.error, fontSize: 16 },
+  sheet: { flexGrow: 0, borderRadius: radius.l, backgroundColor: palette.card },
+  content: { padding: space.l, gap: space.m },
+  title: { ...type.heading, color: palette.text },
+  text: { ...type.body, color: palette.text },
 });

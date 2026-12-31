@@ -9,14 +9,19 @@ import type { Patient } from '../../../api/types';
 import { useAuth } from '../../../auth/AuthContext';
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import { LanguagePicker } from '../../../components/LanguagePicker';
-import { ActionButton, colors, Detail, LoadState, Row } from '../../../components/ui';
+import { SummaryRow } from '../../../components/CardParts';
+import { PersonSummary } from '../../../components/PersonSummary';
+import { Notice } from '../../../components/Notice';
+import { ActionButton, LoadState } from '../../../components/ui';
 import { askPermission, permission, pushSupported, registerPush, unregisterPush } from '../../../notifications/push';
 import { numberText } from '../../../i18n/strings';
 import { ageText, GENDERS, relationshipLabel, toGender } from '../../../patients/family';
 import { MAX_DEPENDENTS } from '../../../patients/limits';
 import { usePatients } from '../../../patients/PatientContext';
 import { LANGUAGE_NAMES } from '../../../storage/chatLanguage';
-import { DevLine, useTheme } from '../../../ui';
+import {
+  Avatar, Card, DevLine, Divider, ErrorBanner, IconBubble, ListGroup, ListRow, palette, SectionTitle, space, TOUCH, type, useTheme,
+} from '../../../ui';
 
 const NOTICES = { added: 'memberAdded', saved: 'memberSaved' } as const;
 
@@ -48,54 +53,57 @@ export default function ProfileScreen() {
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      {!!notice && notice in NOTICES && (
-        <Text accessibilityLiveRegion="polite" style={styles.notice}>
-          {t(NOTICES[notice])}
-        </Text>
-      )}
+      {!!notice && notice in NOTICES && <Notice tone="success" text={t(NOTICES[notice])} />}
       <LoadState
         loading={!patients && !error}
+        skeletons={2}
         error={patients ? null : error}
         empty={!patients?.length}
         emptyText={t('noPatients')}
+        emptyIcon="people-outline"
         onRetry={() => void reload()}
       >
         {self && <SelfCard patient={self} onEdit={() => edit(self)} />}
-        <Text accessibilityRole="header" style={styles.heading}>
-          {t('familyMembers')}
-        </Text>
+        <SectionTitle>{t('familyMembers')}</SectionTitle>
         {/* The last refresh failed, but the earlier list is still there. */}
-        {error && (
-          <>
-            <Text style={styles.error}>{errorText(error, t)}</Text>
-            <ActionButton title={t('tryAgain')} onPress={() => void reload()} busy={busy} secondary />
-          </>
-        )}
-        {family.map((patient) => (
-          <Row
-            key={patient.id}
-            title={patient.name}
-            subtitle={[
-              t(relationshipLabel(patient.relationship)),
-              ageText(patient.date_of_birth, t),
-              `${t('patientId')}: ${patientId(patient)}`,
-            ].join(' · ')}
-            onPress={() => edit(patient)}
-          />
-        ))}
+        {error && <ErrorBanner text={errorText(error, t)} onRetry={() => void reload()} retrying={busy} />}
         {!family.length && <Text style={styles.muted}>{t('noFamilyMembers')}</Text>}
-        {full ? (
-          <Text style={styles.muted}>{t('familyLimit', { max: MAX_DEPENDENTS })}</Text>
-        ) : (
-          <ActionButton title={t('addFamilyMember')} onPress={() => router.push('/profile/add')} secondary />
-        )}
+        <ListGroup>
+          {family.map((patient) => (
+            <ListRow
+              key={patient.id}
+              flat
+              leading={<Avatar name={patient.name} size={40} />}
+              title={patient.name}
+              subtitle={[
+                t(relationshipLabel(patient.relationship)),
+                ageText(patient.date_of_birth, t),
+                `${t('patientId')}: ${patientId(patient)}`,
+              ].join(' · ')}
+              onPress={() => edit(patient)}
+            />
+          ))}
+          {!full && <ListRow flat icon="person-add-outline" title={t('addFamilyMember')} onPress={() => router.push('/profile/add')} />}
+        </ListGroup>
+        {full && <Text style={styles.muted}>{t('familyLimit', { max: MAX_DEPENDENTS })}</Text>}
       </LoadState>
 
       <View style={styles.gap} />
-      <Row title={t('language')} subtitle={LANGUAGE_NAMES[language]} onPress={() => setDialog('language')} />
+      <ListGroup>
+        <ListRow
+          flat
+          icon="language-outline"
+          title={t('language')}
+          subtitle={LANGUAGE_NAMES[language]}
+          onPress={() => setDialog('language')}
+        />
+        <NotificationsSwitch />
+        <ListRow flat icon="help-circle-outline" title={t('help')} onPress={() => router.navigate('/help')} />
+      </ListGroup>
       {!languageSaved && !accountBusy && accountError && <Text style={styles.muted}>{t('languageNotSaved')}</Text>}
-      <NotificationsSwitch />
-      <ActionButton title={t('signOut')} onPress={() => setDialog('signOut')} secondary />
+      <ListGroup>
+        <ListRow flat danger icon="log-out-outline" title={t('signOut')} onPress={() => setDialog('signOut')} />
+      </ListGroup>
       {__DEV__ && (
         <DevLine>{t('version', { version: Constants.expoConfig?.version ?? '-', build: buildNumber() })}</DevLine>
       )}
@@ -110,21 +118,22 @@ function SelfCard({ patient, onEdit }: { patient: Patient; onEdit: () => void })
   const { t, canEditSelf } = useAccount();
   const gender = GENDERS.find(({ value }) => value === toGender(patient.gender));
   return (
-    <View style={styles.card}>
-      <Detail label={t('name')} value={patient.name} />
-      <Detail label={t('age')} value={ageText(patient.date_of_birth, t)} />
-      <Detail label={t('gender')} value={gender ? t(gender.label) : t('unknown')} />
-      <Detail label={t('patientId')} value={patientId(patient)} />
+    <Card>
+      <PersonSummary name={patient.name} lines={[t('self')]} />
+      <Divider />
+      <SummaryRow label={t('age')} value={ageText(patient.date_of_birth, t)} />
+      <SummaryRow label={t('gender')} value={gender ? t(gender.label) : t('unknown')} />
+      <SummaryRow label={t('patientId')} value={patientId(patient)} />
       <MobileNumber />
-      {canEditSelf && <ActionButton title={t('edit')} onPress={onEdit} secondary />}
-    </View>
+      {canEditSelf && <ActionButton title={t('edit')} icon="create-outline" onPress={onEdit} secondary />}
+    </Card>
   );
 }
 
 /** The app only gets the last 4 digits from the server. */
 function MobileNumber() {
   const { t, language, phoneLast4, busy, error, reload } = useAccount();
-  if (phoneLast4) return <Detail label={t('mobileNumber')} value={numberText(`•••••• ${phoneLast4}`, language)} />;
+  if (phoneLast4) return <SummaryRow label={t('mobileNumber')} value={numberText(`•••••• ${phoneLast4}`, language)} />;
   return (
     <View style={styles.number}>
       <Text style={styles.muted}>{t('mobileNumber')}</Text>
@@ -176,6 +185,7 @@ function NotificationsSwitch() {
 
   return (
     <View style={styles.switchRow}>
+      <IconBubble name="notifications-outline" size={20} />
       <View style={styles.switchText}>
         <Text style={styles.switchTitle}>{t('notifications')}</Text>
         {!supported && <Text style={styles.muted}>{t('notificationsUnavailable')}</Text>}
@@ -224,17 +234,14 @@ function SignOutDialog({ onClose }: { onClose: () => void }) {
 }
 
 const styles = StyleSheet.create({
-  container: { padding: 16, gap: 10 },
-  card: { padding: 16, gap: 12, borderRadius: 8, backgroundColor: colors.card },
-  heading: { marginTop: 12, color: colors.text, fontSize: 18, fontWeight: '700' },
-  notice: { color: '#166534', fontSize: 16, fontWeight: '600' },
-  muted: { color: colors.muted },
-  error: { color: colors.error },
-  number: { gap: 6 },
+  container: { padding: space.l, paddingBottom: space.xxl, gap: space.m },
+  muted: { ...type.small, color: palette.muted },
+  error: { ...type.small, color: palette.danger },
+  number: { gap: space.s },
   spinner: { alignSelf: 'flex-start' },
-  gap: { height: 12 },
-  switchRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 8, backgroundColor: colors.card },
-  switchText: { flex: 1, gap: 4 },
-  switchTitle: { color: colors.text, fontSize: 16, fontWeight: '600' },
-  link: { fontWeight: '600' },
+  gap: { height: space.s },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: space.m, padding: space.l },
+  switchText: { flex: 1, gap: 2 },
+  switchTitle: { ...type.strong, color: palette.text },
+  link: { ...type.strong, minHeight: TOUCH, textAlignVertical: 'center', paddingVertical: space.m },
 });

@@ -1,10 +1,12 @@
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, Text } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { ActionButton, colors } from '../../../components/ui';
+import { SummaryRow } from '../../../components/CardParts';
+import { ActionButton } from '../../../components/ui';
 import { formatWhen } from '../../../formatDate';
 import { useTranslate } from '../../../i18n/LanguageContext';
 import { usePatients } from '../../../patients/PatientContext';
+import { Card, IconBubble, palette, space, type } from '../../../ui';
 
 type Params = {
   bookingId?: string;
@@ -24,11 +26,18 @@ export default function SuccessScreen() {
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.title}>{t('appointmentBooked')}</Text>
-      <Text style={styles.booking}>{bookingId}</Text>
-      {!!patientName && <Text style={styles.text}>{patientName}</Text>}
-      {!!doctorName && <Text style={styles.text}>{doctorName}</Text>}
-      <Text style={styles.text}>{formatWhen(t, date, time)}</Text>
+      <View style={styles.top}>
+        <IconBubble name="checkmark" size={40} tone="success" />
+        <Text accessibilityRole="header" maxFontSizeMultiplier={1.1} style={styles.title}>
+          {t('appointmentBooked')}
+        </Text>
+      </View>
+      <Card>
+        <SummaryRow label={t('bookingNumber')} value={bookingId} />
+        {!!patientName && <SummaryRow label={t('patient')} value={patientName} />}
+        {!!doctorName && <SummaryRow label={t('doctor')} value={doctorName} />}
+        <SummaryRow label={t('dateAndTime')} value={formatWhen(t, date, time)} />
+      </Card>
       <ActionButton
         title={t('myAppointments')}
         onPress={() => {
@@ -45,8 +54,7 @@ export default function SuccessScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { padding: 24, gap: 12 },
-  title: { color: '#15803D', fontSize: 22, fontWeight: '700' },
-  booking: { color: colors.text, fontSize: 20, fontWeight: '700' },
-  text: { color: colors.text, fontSize: 16 },
+  container: { padding: space.l, gap: space.l },
+  top: { alignItems: 'center', gap: space.m, paddingVertical: space.l },
+  title: { ...type.title, color: palette.success, textAlign: 'center' },
 });

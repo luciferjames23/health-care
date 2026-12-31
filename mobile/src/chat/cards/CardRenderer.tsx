@@ -14,16 +14,18 @@ import type {
   SlotPickerCard,
 } from '../../api/types';
 import { StatusBadge } from '../../appointments/StatusBadge';
+import { CardHeader, SummaryRow } from '../../components/CardParts';
+import { ChipGrid } from '../../components/ChipGrid';
+import { PersonSummary } from '../../components/PersonSummary';
 import { ReasonInput } from '../../components/ui';
-import { formatAmount, formatClock, formatDate } from '../../formatDate';
+import { formatAmount, formatClock, formatDate, unbroken } from '../../formatDate';
 import { useTranslate } from '../../i18n/LanguageContext';
 import type { TextKey, Translate } from '../../i18n/strings';
 import { yearsText } from '../../patients/family';
-import { Avatar, Badge, Button, Card, Chip, palette, radius, space, type as text, useTheme } from '../../ui';
+import { Badge, Button, Card, palette, radius, space, type as text, useTheme } from '../../ui';
 import { FileButton } from '../FileButton';
 import { AppointmentTable } from './AppointmentTable';
 import { BillingDetails } from './BillingDetails';
-import { CardHeader, SummaryRow } from './CardParts';
 import { ContactDetails } from './ContactDetails';
 
 /** Sends an action from this card. `title` is shown as the user's message. */
@@ -96,7 +98,7 @@ function Fallback({ textKey }: { textKey: TextKey }) {
 
 const joined = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' · ');
 const when = (t: Translate, date?: string, time?: string) =>
-  joined(date && formatDate(t, date, true), time && formatClock(t, time).replace(/ /g, '\u00A0')); // not a new line before "am"
+  joined(date && formatDate(t, date, true), time && unbroken(formatClock(t, time)));
 
 function DoctorList({ card, disabled, choose }: CardProps<DoctorListCard>) {
   const t = useTranslate();
@@ -116,17 +118,7 @@ function DoctorList({ card, disabled, choose }: CardProps<DoctorListCard>) {
         ];
         return (
           <Card key={doctor.id}>
-            <View style={styles.doctor}>
-              <Avatar name={doctor.name} />
-              <View style={styles.about}>
-                <Text style={styles.title}>{doctor.name}</Text>
-                {lines.map((line, index) => !!line && (
-                  <Text key={index} style={styles.label}>
-                    {line}
-                  </Text>
-                ))}
-              </View>
-            </View>
+            <PersonSummary name={doctor.name} lines={lines} />
             {!!doctor.next_date && <Badge tone="success" label={t('nextFree', { date: formatDate(t, doctor.next_date) })} />}
             <Button
               title={t('select')}
@@ -142,30 +134,8 @@ function DoctorList({ card, disabled, choose }: CardProps<DoctorListCard>) {
   );
 }
 
-/** From this font scale on, one chip less is in a row. */
+/** From this font scale on, the old and the new details are below each other. */
 const LARGE = 1.3;
-
-interface GridChip {
-  key: string;
-  label: string;
-  chosen?: boolean;
-  onPress: () => void;
-}
-
-/** Chips of the same width, in straight columns. */
-function ChipGrid({ chips, inRow, disabled }: { chips: GridChip[]; inRow: number; disabled: boolean }) {
-  const { fontScale } = useWindowDimensions();
-  const columns = fontScale > LARGE ? inRow - 1 : inRow;
-  return (
-    <View style={styles.grid}>
-      {chips.map((chip) => (
-        <View key={chip.key} style={[styles.cell, { width: `${100 / columns}%` }]}>
-          <Chip label={chip.label} chosen={chip.chosen} disabled={disabled} onPress={chip.onPress} fill />
-        </View>
-      ))}
-    </View>
-  );
-}
 
 function Slots({ card, disabled, choose }: CardProps<SlotPickerCard>) {
   const t = useTranslate();
@@ -386,9 +356,6 @@ function Buttons({ buttons, disabled, onPress }: ButtonsProps) {
 
 const styles = StyleSheet.create({
   list: { gap: space.m },
-  doctor: { flexDirection: 'row', alignItems: 'center', gap: space.m },
-  about: { flex: 1 },
-  title: { ...text.strong, color: palette.text, fontWeight: '700' },
   label: { ...text.small, color: palette.muted },
   note: { ...text.body, color: palette.text },
   item: { ...text.strong, color: palette.text },
@@ -396,7 +363,4 @@ const styles = StyleSheet.create({
   sidesBelow: { flexDirection: 'column' },
   side: { flex: 1, gap: space.xs, padding: space.m, borderRadius: radius.m, borderWidth: 1, borderColor: palette.border },
   sideBelow: { flex: 0 },
-  // The space between the chips is half in every cell.
-  grid: { flexDirection: 'row', flexWrap: 'wrap', margin: -space.xs },
-  cell: { padding: space.xs },
 });

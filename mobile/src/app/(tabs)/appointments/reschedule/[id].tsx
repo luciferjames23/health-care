@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Alert, KeyboardAvoidingView, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, type ScrollView } from 'react-native';
 
 import { api } from '../../../../api/client';
 import { errorKey, errorText } from '../../../../api/errors';
@@ -8,17 +8,20 @@ import type { Appointment, AppointmentReschedule } from '../../../../api/types';
 import { useGet } from '../../../../api/useGet';
 import { useAppointmentChanges } from '../../../../appointments/ChangesContext';
 import { useSingleRequest } from '../../../../auth/useSingleRequest';
+import { SummaryRow } from '../../../../components/CardParts';
+import { PersonSummary } from '../../../../components/PersonSummary';
+import { FormScreen } from '../../../../components/FormScreen';
+import { Notice } from '../../../../components/Notice';
 import { SlotPicker } from '../../../../components/SlotPicker';
-import { ActionButton, colors, Detail, LoadState, ReasonInput } from '../../../../components/ui';
+import { ActionButton, LoadState, ReasonInput } from '../../../../components/ui';
 import { formatWhen } from '../../../../formatDate';
 import { useTranslate } from '../../../../i18n/LanguageContext';
+import { Card, Divider } from '../../../../ui';
 
 // The chosen time cannot be booked: load the times again and choose another one.
 const CHOOSE_AGAIN = ['SLOT_TAKEN', 'SLOT_IN_PAST', 'DOCTOR_UNAVAILABLE'];
 // The server requires a reason, but here it is optional. In English for the hospital's staff. The patient can see it in a notification.
 const DEFAULT_REASON = 'Rescheduled by the patient in the mobile app';
-// About the height of the status bar and title bar above this screen.
-const HEADER_SPACE = 100;
 
 export default function RescheduleScreen() {
   const router = useRouter();
@@ -72,62 +75,47 @@ export default function RescheduleScreen() {
   };
 
   return (
-    <KeyboardAvoidingView style={styles.screen} behavior="padding" keyboardVerticalOffset={HEADER_SPACE}>
-      <ScrollView ref={scroll} contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-        <LoadState loading={loading} error={loadError} empty={!data} emptyText="" onRetry={reload}>
-          {data && (
-            <View style={styles.card}>
-              <Detail label={t('doctor')} value={[data.doctor_name, data.department].filter(Boolean).join(', ') || '-'} />
-              <Detail
-                label={t('currentDateAndTime')}
-                value={formatWhen(t, data.date, data.time) || '-'}
-              />
-            </View>
-          )}
-          {data?.can_reschedule && data.doctor_id ? (
-            <>
-              {error && !chosen && <Text style={styles.error}>{errorText(error, t)}</Text>}
-              <SlotPicker
-                doctorId={data.doctor_id}
-                version={String(attempt)}
-                chosenTime={chosen?.time}
-                disabled={busy}
-                onDate={() => {
-                  clearError();
-                  setChosen(null);
-                }}
-                onTime={(date, time) => {
-                  clearError();
-                  setChosen({ date, time });
-                }}
-              />
-              {chosen && (
-                <View style={styles.form}>
-                  <Detail label={t('newDateAndTime')} value={formatWhen(t, chosen.date, chosen.time)} />
-                  <ReasonInput
-                    label={t('reasonForRescheduling')}
-                    value={reason}
-                    onChangeText={setReason}
-                    editable={!busy}
-                  />
-                  {error && <Text style={styles.error}>{errorText(error, t)}</Text>}
-                  <ActionButton title={t('confirmNewTime')} onPress={() => void reschedule()} busy={busy} />
-                </View>
-              )}
-            </>
-          ) : (
-            <Text style={styles.error}>{t(errorKey('CANNOT_RESCHEDULE'))}</Text>
-          )}
-        </LoadState>
-      </ScrollView>
-    </KeyboardAvoidingView>
+    <FormScreen
+      scrollRef={scroll}
+      footer={chosen && <ActionButton title={t('confirmNewTime')} onPress={() => void reschedule()} busy={busy} />}
+    >
+      <LoadState loading={loading} skeletons={2} error={loadError} empty={!data} emptyText="" onRetry={reload}>
+        {data && (
+          <Card>
+            <PersonSummary name={data.doctor_name ?? '-'} lines={[data.department]} />
+            <Divider />
+            <SummaryRow label={t('currentDateAndTime')} value={formatWhen(t, data.date, data.time) || '-'} />
+            {chosen && <SummaryRow label={t('newDateAndTime')} value={formatWhen(t, chosen.date, chosen.time)} />}
+          </Card>
+        )}
+        {data?.can_reschedule && data.doctor_id ? (
+          <>
+            {error && !chosen && <Notice tone="danger" text={errorText(error, t)} />}
+            <SlotPicker
+              doctorId={data.doctor_id}
+              version={String(attempt)}
+              chosenTime={chosen?.time}
+              disabled={busy}
+              onDate={() => {
+                clearError();
+                setChosen(null);
+              }}
+              onTime={(date, time) => {
+                clearError();
+                setChosen({ date, time });
+              }}
+            />
+            {chosen && (
+              <>
+                <ReasonInput label={t('reasonForRescheduling')} value={reason} onChangeText={setReason} editable={!busy} />
+                {error && <Notice tone="danger" text={errorText(error, t)} />}
+              </>
+            )}
+          </>
+        ) : (
+          <Notice tone="danger" text={t(errorKey('CANNOT_RESCHEDULE'))} />
+        )}
+      </LoadState>
+    </FormScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  container: { padding: 16 },
-  card: { padding: 16, gap: 12, borderRadius: 8, backgroundColor: colors.card },
-  form: { marginTop: 20, gap: 12 },
-  error: { color: colors.error, fontSize: 16, fontWeight: '600', marginTop: 12 },
-});

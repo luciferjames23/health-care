@@ -316,14 +316,25 @@ test('a family member can be edited, but not the patient ID', async () => {
   expect(screen.getByRole('button', { name: 'Mina Test' })).toBeTruthy();
 });
 
-test('the Save button can be scrolled above the tab bar and the safe area', async () => {
+test('the Save button stays below the form, so that it is always visible', async () => {
   await open('/profile/edit/2');
-  // A phone with a navigation bar: 49 for the tab bar and 48 for the safe area.
-  const layout = { x: 0, y: 0, width: 400, height: 97 };
-  await fireEvent(screen.getByLabelText('Chat'), 'layout', { nativeEvent: { layout } });
-  const form = screen.getByTestId('member-form');
-  expect(StyleSheet.flatten(form.props.contentContainerStyle).paddingBottom).toBe(16 + 97);
-  expect(within(form).getByRole('button', { name: 'Save' })).toBeEnabled();
+  expect(within(screen.getByTestId('form-footer')).getByRole('button', { name: 'Save' })).toBeEnabled();
+  expect(within(screen.getByTestId('member-form')).queryByRole('button', { name: 'Save' })).toBeNull();
+});
+
+test('a field that was left shows what is wrong with it, before saving', async () => {
+  await open('/profile/add');
+  await fireEvent.changeText(screen.getByLabelText('First name'), '123');
+  expect(screen.queryByText('The name must contain letters')).toBeNull();
+  await fireEvent(screen.getByLabelText('First name'), 'blur');
+  expect(screen.getByText('The name must contain letters')).toBeTruthy();
+  expect(screen.queryByText('Choose the gender')).toBeNull();
+});
+
+test('the profile leads to Help', async () => {
+  await open();
+  await tap('Help');
+  expect(screen).toHavePathname('/help');
 });
 
 test('own details: edited with a confirm step, and the new name is on every screen', async () => {

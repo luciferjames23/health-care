@@ -1,14 +1,17 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet } from 'react-native';
 
 import { errorKey } from '../../../../api/errors';
 import type { DoctorDetail } from '../../../../api/types';
 import { useGet } from '../../../../api/useGet';
+import { PersonSummary } from '../../../../components/PersonSummary';
+import { Notice } from '../../../../components/Notice';
 import { SlotPicker } from '../../../../components/SlotPicker';
-import { colors, LoadState } from '../../../../components/ui';
+import { LoadState } from '../../../../components/ui';
 import { formatAmount } from '../../../../formatDate';
 import { useTranslate } from '../../../../i18n/LanguageContext';
+import { Card, space } from '../../../../ui';
 
 /**
  * `rejected` is the error code when the confirm screen sent the user back to choose another time.
@@ -44,7 +47,7 @@ export default function DoctorScreen() {
     <ScrollView contentContainerStyle={styles.container}>
       <LoadState loading={doctor.loading} error={doctor.error} empty={!doctor.data} emptyText="" onRetry={doctor.reload}>
         {doctor.data && <DoctorCard doctor={doctor.data} />}
-        {!!rejected && attempt !== handled && <Text style={styles.notice}>{t(errorKey(rejected))}</Text>}
+        {!!rejected && attempt !== handled && <Notice tone="danger" text={t(errorKey(rejected))} />}
 
         <SlotPicker doctorId={id} version={attempt} onTime={choose} />
       </LoadState>
@@ -59,23 +62,12 @@ function DoctorCard({ doctor }: { doctor: DoctorDetail }) {
     [doctor.specialization, doctor.qualification].filter(Boolean).join(' · '),
     doctor.experience_years != null && t('yearsOfExperience', { count: doctor.experience_years }),
     doctor.consultation_fee != null && `${t('consultationFee')}: ${formatAmount(doctor.consultation_fee)}`,
-  ].filter(Boolean);
+  ];
   return (
-    <View style={styles.card}>
-      <Text style={styles.name}>{doctor.name}</Text>
-      {lines.map((line, index) => (
-        <Text key={index} style={styles.detail}>
-          {line}
-        </Text>
-      ))}
-    </View>
+    <Card>
+      <PersonSummary name={doctor.name} lines={lines} />
+    </Card>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { padding: 16 },
-  card: { padding: 16, gap: 4, borderRadius: 8, backgroundColor: colors.card },
-  name: { color: colors.text, fontSize: 18, fontWeight: '700' },
-  detail: { color: colors.muted },
-  notice: { color: colors.error, fontSize: 16, fontWeight: '600', marginTop: 16 },
-});
+const styles = StyleSheet.create({ container: { padding: space.l, gap: space.m } });

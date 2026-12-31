@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useTranslate } from '../i18n/LanguageContext';
 import type { TextKey } from '../i18n/strings';
-import { palette, radius, space, TOUCH, type, useTheme } from '../ui';
+import { Field, palette, radius, space, TOUCH, type, useTheme } from '../ui';
 
 interface ChoiceProps<T> {
   label: string;
@@ -10,15 +10,15 @@ interface ChoiceProps<T> {
   value: T | null;
   onChange: (value: T) => void;
   disabled: boolean;
+  error?: string | null;
 }
 
 /** One of a few options, as chips. */
-export function Choice<T extends string>({ label, options, value, onChange, disabled }: ChoiceProps<T>) {
+export function Choice<T extends string>({ label, options, value, onChange, disabled, error }: ChoiceProps<T>) {
   const t = useTranslate();
   const colors = useTheme();
   return (
-    <View style={styles.field}>
-      <Text style={styles.label}>{label}</Text>
+    <Field label={label} error={error}>
       <View style={styles.options}>
         {options.map((option) => {
           const chosen = option.value === value;
@@ -37,13 +37,11 @@ export function Choice<T extends string>({ label, options, value, onChange, disa
           );
         })}
       </View>
-    </View>
+    </Field>
   );
 }
 
 const styles = StyleSheet.create({
-  field: { gap: space.xs },
-  label: { ...type.small, color: palette.muted, fontWeight: '600' },
   options: { flexDirection: 'row', flexWrap: 'wrap', gap: space.s },
   option: {
     maxWidth: '100%',

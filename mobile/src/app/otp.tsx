@@ -1,28 +1,23 @@
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-} from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { publicApi } from '../api/client';
 import { errorText } from '../api/errors';
 import type { OtpRequestResult, OtpVerifyNewUser, OtpVerifyResult } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
-import { onlyDigits } from '../auth/phone';
+import { CodeInput } from '../auth/CodeInput';
 import { useSingleRequest } from '../auth/useSingleRequest';
-import { ActionButton } from '../components/ui';
+import { FormScreen } from '../components/FormScreen';
+import { Notice } from '../components/Notice';
+import { filled } from '../hospital/contact';
+import { HospitalLogo } from '../hospital/HospitalLogo';
 import { InactiveRecord } from '../hospital/InactiveRecord';
-import { useTranslate } from '../i18n/LanguageContext';
+import { usePublicHospital } from '../hospital/usePublicHospital';
+import { useLanguage } from '../i18n/LanguageContext';
+import { numberText } from '../i18n/strings';
 import { getDeviceId } from '../storage/deviceId';
-
-// About the height of the status bar and title bar above this screen.
-const HEADER_SPACE = 100;
+import { Button, palette, space, type } from '../ui';
 
 type Params = { phone?: string; expiresAt?: string; resendAt?: string };
 
@@ -35,7 +30,8 @@ export default function OtpScreen() {
 
 function OtpForm({ phone, firstExpiresAt, firstResendAt }: { phone: string; firstExpiresAt: number; firstResendAt: number }) {
   const router = useRouter();
-  const t = useTranslate();
+  const { t, language } = useLanguage();
+  const hospital = usePublicHospital();
   const { signIn, startRegistration } = useAuth();
   const { busy, error, run } = useSingleRequest();
   const [otp, setOtp] = useState('');
@@ -83,41 +79,36 @@ function OtpForm({ phone, firstExpiresAt, firstResendAt }: { phone: string; firs
   const goBack = () => (router.canGoBack() ? router.back() : router.replace('/login'));
 
   return (
-    <KeyboardAvoidingView style={styles.screen} behavior="padding" keyboardVerticalOffset={HEADER_SPACE}>
-      <ScrollView style={styles.screen} contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-        <Text style={styles.text}>{t('codeSentTo', { phone })}</Text>
-        <TextInput
-          style={styles.input}
-          accessibilityLabel={t('sixDigitCode')}
-          placeholder="000000"
-          placeholderTextColor="#6B7280"
-          keyboardType="number-pad"
-          textContentType="oneTimeCode"
-          autoComplete={Platform.OS === 'android' ? 'sms-otp' : 'one-time-code'}
-          autoFocus
-          value={otp}
-          onChangeText={(text) => setOtp(onlyDigits(text).slice(0, 6))}
-          editable={!busy}
-        />
-        <Text style={styles.text}>
-          {expiresIn > 0 ? t('codeExpiresIn', { time: formatTime(expiresIn) }) : t('codeExpired')}
-        </Text>
-        {error?.error_code === 'RECORD_INACTIVE' ? (
-          <InactiveRecord />
-        ) : (
-          error && <Text style={styles.error}>{errorText(error, t)}</Text>
-        )}
-        <ActionButton title={t('verify')} onPress={verify} disabled={busy || otp.length !== 6 || expiresIn === 0} />
-        <ActionButton
+    <FormScreen
+      aboveTabs={false}
+      footer={
+        <Button title={t('verify')} onPress={verify} loading={busy} disabled={ otp.length !== 6 || expiresIn === 0} />
+      }
+    >
+      <View style={styles.logo}>
+        <HospitalLogo url={filled(hospital?.logo_url)} name={hospital?.name} size={64} />
+      </View>
+      <Text style={styles.text}>{t('codeSentTo', { phone: numberText(phone, language) })}</Text>
+      <CodeInput label={t('sixDigitCode')} value={otp} onChange={setOtp} disabled={busy} invalid={!!error || expiresIn === 0} />
+      <Text style={[styles.text, styles.time]}>
+        {expiresIn > 0 ? t('codeExpiresIn', { time: formatTime(expiresIn) }) : t('codeExpired')}
+      </Text>
+      {error?.error_code === 'RECORD_INACTIVE' ? (
+        <InactiveRecord />
+      ) : (
+        error && <Notice tone="danger" text={errorText(error, t)} />
+      )}
+      <View style={styles.other}>
+        <Button
           title={resendIn > 0 ? t('resendCodeIn', { seconds: resendIn }) : t('resendCode')}
+          icon="refresh"
           onPress={resend}
           disabled={busy || resendIn > 0}
-          secondary
+          variant="secondary"
         />
-        <ActionButton title={t('back')} onPress={goBack} disabled={busy} secondary />
-        {busy && <ActivityIndicator />}
-      </ScrollView>
-    </KeyboardAvoidingView>
+        <Button title={t('back')} onPress={goBack} disabled={busy} variant="text" />
+      </View>
+    </FormScreen>
   );
 }
 
@@ -130,20 +121,8 @@ function formatTime(seconds: number): string {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#F3F4F6' },
-  container: { padding: 24, gap: 12 },
-  text: { color: '#111827', fontSize: 16 },
-  input: {
-    borderWidth: 1,
-    borderColor: '#6B7280',
-    backgroundColor: '#FFFFFF',
-    color: '#111827',
-    borderRadius: 8,
-    padding: 12,
-    fontSize: 24,
-    letterSpacing: 8,
-    textAlign: 'center',
-    direction: 'ltr',
-  },
-  error: { color: '#B91C1C' },
+  logo: { alignItems: 'center', marginTop: space.m },
+  text: { ...type.body, color: palette.text, textAlign: 'center' },
+  time: { color: palette.muted },
+  other: { gap: space.s },
 });

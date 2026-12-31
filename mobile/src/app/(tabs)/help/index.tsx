@@ -1,13 +1,16 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, type ComponentRef } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { useAccount } from '../../../account/AccountContext';
-import { ActionButton, colors, Detail, LoadState } from '../../../components/ui';
+import { SummaryRow } from '../../../components/CardParts';
+import { Notice } from '../../../components/Notice';
+import { ActionButton, LoadState } from '../../../components/ui';
 import { filled, openDialler, openMap, phoneNumber } from '../../../hospital/contact';
 import { EmergencyButton } from '../../../hospital/EmergencyButton';
 import { useHospital } from '../../../hospital/HospitalContext';
 import { numberText, type TextKey } from '../../../i18n/strings';
+import { Card, ListGroup, ListRow, SectionTitle, space } from '../../../ui';
 
 /** `notice` is set after asking for a call back. `section` scrolls to the hospital's details. */
 type Params = { notice?: 'callback'; section?: 'hospital' };
@@ -39,58 +42,49 @@ export default function HelpScreen() {
 
   return (
     <ScrollView ref={scroll} contentContainerStyle={styles.container} onContentSizeChange={showSection}>
-      {notice === 'callback' && (
-        <Text accessibilityLiveRegion="polite" style={styles.notice}>
-          {t('callbackSaved')}
-        </Text>
-      )}
+      {notice === 'callback' && <Notice tone="success" text={t('callbackSaved')} />}
       <EmergencyButton />
 
-      <Text accessibilityRole="header" style={styles.heading}>
-        {t('talkToStaff')}
-      </Text>
-      {desk && <ActionButton title={t('callFrontDesk')} subtitle={numberText(desk, language)} onPress={() => void openDialler(desk, t)} />}
-      <ActionButton title={t('requestCallback')} onPress={() => router.push('/help/callback')} secondary />
-      <ActionButton title={t('askInChat')} onPress={() => router.navigate('/chat')} secondary />
+      <SectionTitle>{t('talkToStaff')}</SectionTitle>
+      <ListGroup>
+        {desk && (
+          <ListRow
+            flat
+            icon="call-outline"
+            title={t('callFrontDesk')}
+            subtitle={numberText(desk, language)}
+            onPress={() => void openDialler(desk, t)}
+          />
+        )}
+        <ListRow flat icon="time-outline" title={t('requestCallback')} onPress={() => router.push('/help/callback')} />
+        <ListRow flat icon="chatbubble-ellipses-outline" title={t('askInChat')} onPress={() => router.navigate('/chat')} />
+      </ListGroup>
 
-      <Text
-        accessibilityRole="header"
-        style={styles.heading}
+      <View
         onLayout={({ nativeEvent }) => {
           hospitalAt.current = nativeEvent.layout.y;
           showSection();
         }}
       >
-        {t('hospitalInformation')}
-      </Text>
+        <SectionTitle>{t('hospitalInformation')}</SectionTitle>
+      </View>
       <LoadState
         loading={!config && !error}
         error={config ? null : error}
         empty={!known.length && !map}
         emptyText={t('noHospitalInformation')}
+        emptyIcon="business-outline"
         onRetry={() => void reload()}
       >
-        <View style={styles.card}>
+        <Card>
           {known.map(([label, value]) => (
-            <Detail key={label} label={t(label)} value={numberText(value, language)} />
+            <SummaryRow key={label} label={t(label)} value={numberText(value, language)} />
           ))}
-          {map && <ActionButton title={t('openInMaps')} onPress={() => void openMap(map, t)} secondary />}
-        </View>
+          {map && <ActionButton title={t('openInMaps')} icon="navigate-outline" onPress={() => void openMap(map, t)} secondary />}
+        </Card>
       </LoadState>
     </ScrollView>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { padding: 16, gap: 12 },
-  notice: { padding: 12, borderRadius: 8, backgroundColor: '#DCFCE7', color: '#166534' },
-  heading: { marginTop: 8, color: colors.text, fontSize: 18, fontWeight: '700' },
-  card: {
-    gap: 12,
-    padding: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.card,
-  },
-});
+const styles = StyleSheet.create({ container: { padding: space.l, paddingBottom: space.xxl, gap: space.m } });

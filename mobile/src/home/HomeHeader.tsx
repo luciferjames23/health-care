@@ -1,16 +1,15 @@
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PatientSwitcher } from '../components/PatientSwitcher';
 import { filled } from '../hospital/contact';
 import { EmergencyButton } from '../hospital/EmergencyButton';
 import { useHospital } from '../hospital/HospitalContext';
+import { HospitalLogo } from '../hospital/HospitalLogo';
 import { useTranslate } from '../i18n/LanguageContext';
-import { nameWords } from '../patients/family';
 import { usePatients } from '../patients/PatientContext';
-import { Avatar, IconBubble, palette, radius, Skeleton, space, TOUCH, type } from '../ui';
+import { Avatar, IconBubble, palette, Skeleton, space, TOUCH, type } from '../ui';
 
 const LOGO = 44;
 /** From this font scale on, the patient and the emergency button are below each other when they need the room. */
@@ -29,7 +28,7 @@ export function HomeHeader() {
   return (
     <View style={[styles.header, { paddingTop: top + space.s }]}>
       <View style={styles.row}>
-        <Logo key={config?.logo_url} url={filled(config?.logo_url)} name={config?.name} />
+        <HospitalLogo url={filled(config?.logo_url)} name={config?.name} size={LOGO} />
         <View style={styles.name}>
           {config ? (
             <Text accessibilityRole="header" maxFontSizeMultiplier={1.4} style={styles.title}>
@@ -58,25 +57,6 @@ export function HomeHeader() {
   );
 }
 
-/** The hospital's logo, or its initial when there is none or it cannot be loaded. */
-function Logo({ url, name }: { url: string | null; name: string | undefined }) {
-  const [failed, setFailed] = useState(false);
-  if (!url?.startsWith('https://') || failed) {
-    // Only before the name is known there is no initial either.
-    return name ? <Avatar name={nameWords(name)[0] ?? name} size={LOGO} /> : <IconBubble name="medkit" size={LOGO / 2} />;
-  }
-  return (
-    <Image
-      testID="hospital-logo"
-      accessibilityIgnoresInvertColors
-      source={{ uri: url }}
-      resizeMode="contain"
-      onError={() => setFailed(true)}
-      style={styles.logo}
-    />
-  );
-}
-
 const styles = StyleSheet.create({
   header: { gap: space.s, paddingHorizontal: space.l, paddingBottom: space.m, backgroundColor: palette.card },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.m },
@@ -84,7 +64,6 @@ const styles = StyleSheet.create({
   wrap: { flexWrap: 'wrap' },
   // A long name gives way, never the word on this button.
   emergency: { flexShrink: 0, maxWidth: '100%' },
-  logo: { width: LOGO, height: LOGO, borderRadius: radius.m },
   name: { flex: 1 },
   title: { ...type.heading, color: palette.text },
   profile: { minWidth: TOUCH, minHeight: TOUCH, alignItems: 'center', justifyContent: 'center' },

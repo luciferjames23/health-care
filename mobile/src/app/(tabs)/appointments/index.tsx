@@ -1,3 +1,4 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, useState, type ComponentRef } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -8,11 +9,13 @@ import { useGet } from '../../../api/useGet';
 import { useRefreshOnReturn } from '../../../api/useRefreshOnReturn';
 import { useAppointmentChanges } from '../../../appointments/ChangesContext';
 import { StatusBadge } from '../../../appointments/StatusBadge';
-import { colors, LoadState } from '../../../components/ui';
+import { PersonSummary } from '../../../components/PersonSummary';
+import { Notice } from '../../../components/Notice';
+import { LoadState } from '../../../components/ui';
 import { formatWhen } from '../../../formatDate';
 import { useTranslate } from '../../../i18n/LanguageContext';
 import { usePatients } from '../../../patients/PatientContext';
-import { useTheme } from '../../../ui';
+import { palette, radius, shadow, space, TOUCH, type, useTheme } from '../../../ui';
 
 type Scope = 'upcoming' | 'past';
 
@@ -73,7 +76,7 @@ export default function AppointmentsScreen() {
 
   return (
     <View style={styles.screen}>
-      <View style={[styles.segments, { borderColor: primary }]}>
+      <View style={styles.segments}>
         {(['upcoming', 'past'] as const).map((item) => (
           <Pressable
             key={item}
@@ -83,7 +86,9 @@ export default function AppointmentsScreen() {
             onPress={() => setScope(item)}
             style={[styles.segment, item === scope && { backgroundColor: primary }]}
           >
-            <Text style={[styles.segmentText, { color: item === scope ? colors.card : primary }]}>{t(item)}</Text>
+            <Text maxFontSizeMultiplier={1.6} style={[styles.segmentText, item === scope && styles.segmentChosen]}>
+              {t(item)}
+            </Text>
           </Pressable>
         ))}
       </View>
@@ -94,18 +99,25 @@ export default function AppointmentsScreen() {
         refreshControl={<RefreshControl refreshing={pulling} onRefresh={pullToRefresh} />}
       >
         {/* A refresh failed, but the earlier list is still there. */}
-        {list.data && list.error && <Text style={styles.error}>{errorText(list.error, t)}</Text>}
+        {list.data && list.error && <Notice tone="danger" text={errorText(list.error, t)} />}
         <LoadState
           loading={selected ? list.loading : !patients && !patientsError}
+          skeletons={3}
           error={!selected ? patientsError : list.data ? null : list.error}
           empty={!list.data?.length}
           emptyText={t(!selected ? 'noPatients' : scope === 'past' ? 'noPast' : 'noUpcoming')}
+          emptyIcon="calendar-outline"
+          emptyAction={
+            selected && scope === 'upcoming'
+              ? { title: t('bookAnAppointment'), onPress: () => router.navigate('/book') }
+              : undefined
+          }
           onRetry={retry}
         >
           {list.data?.map((item) => {
             const isNew = item.booking_id === booked;
             return (
-              <Card
+              <AppointmentCard
                 key={item.booking_id}
                 appointment={item}
                 withYear={scope === 'past'}
@@ -129,7 +141,7 @@ interface CardProps {
   onPress: () => void;
 }
 
-function Card({ appointment, withYear, highlighted, onLayout, onPress }: CardProps) {
+function AppointmentCard({ appointment, withYear, highlighted, onLayout, onPress }: CardProps) {
   const t = useTranslate();
   const { primary } = useTheme();
   const { booking_id, doctor_name, department, date, time, status } = appointment;
@@ -140,11 +152,13 @@ function Card({ appointment, withYear, highlighted, onLayout, onPress }: CardPro
       testID={`appointment-${booking_id}`}
       onLayout={onLayout && ((event) => onLayout(event.nativeEvent.layout.y))}
       onPress={onPress}
-      style={({ pressed }) => [styles.card, highlighted && { borderColor: primary, borderWidth: 2 }, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.card, highlighted && { borderColor: primary }, pressed && styles.pressed]}
     >
-      <Text style={styles.doctor}>{doctor_name ?? t('doctor')}</Text>
-      {!!department && <Text style={styles.department}>{department}</Text>}
-      <Text style={styles.when}>{formatWhen(t, date, time, withYear)}</Text>
+      <PersonSummary name={doctor_name ?? t('doctor')} lines={[department]} />
+      <View style={styles.when}>
+        <Ionicons name="time-outline" color={palette.muted} size={20} />
+        <Text style={styles.whenText}>{formatWhen(t, date, time, withYear)}</Text>
+      </View>
       <StatusBadge status={status} />
     </Pressable>
   );
@@ -154,27 +168,28 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   segments: {
     flexDirection: 'row',
-    margin: 16,
+    flexWrap: 'wrap', // one below the other when the font is too large for both
+    margin: space.l,
     marginBottom: 0,
-    borderRadius: 8,
-    borderWidth: 1,
-    backgroundColor: colors.card,
-    overflow: 'hidden',
+    padding: space.xs,
+    gap: space.xs,
+    borderRadius: radius.l,
+    backgroundColor: palette.divider,
   },
-  segment: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 12 },
-  segmentText: { fontSize: 15, fontWeight: '600', textAlign: 'center' },
-  list: { flexGrow: 1, padding: 16, gap: 10 },
-  error: { color: colors.error, textAlign: 'center' },
+  segment: { flexGrow: 1, minWidth: '45%', minHeight: TOUCH, alignItems: 'center', justifyContent: 'center', padding: space.s, borderRadius: radius.m },
+  segmentText: { ...type.strong, color: palette.muted, textAlign: 'center' },
+  segmentChosen: { color: palette.onPrimary },
+  list: { flexGrow: 1, padding: space.l, gap: space.m },
   card: {
-    padding: 16,
-    gap: 6,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.card,
+    padding: space.l,
+    gap: space.m,
+    borderRadius: radius.l,
+    borderWidth: 2,
+    borderColor: palette.card,
+    backgroundColor: palette.card,
+    ...shadow,
   },
   pressed: { opacity: 0.6 },
-  doctor: { color: colors.text, fontSize: 16, fontWeight: '700' },
-  department: { color: colors.muted },
-  when: { color: colors.text, fontSize: 15 },
+  when: { flexDirection: 'row', alignItems: 'center', gap: space.s },
+  whenText: { ...type.strong, flex: 1, color: palette.text },
 });

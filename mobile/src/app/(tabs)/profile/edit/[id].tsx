@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet } from 'react-native';
 
 import { useAccount } from '../../../../account/AccountContext';
 import { api } from '../../../../api/client';
@@ -8,12 +8,14 @@ import { toApiError } from '../../../../api/errors';
 import type { PatientDetail, PatientOpen, PatientUpdate } from '../../../../api/types';
 import { useGet } from '../../../../api/useGet';
 import { useAppointmentChanges } from '../../../../appointments/ChangesContext';
-import { colors, Detail, LoadState } from '../../../../components/ui';
+import { CardHeader, SummaryRow } from '../../../../components/CardParts';
+import { Notice } from '../../../../components/Notice';
+import { LoadState } from '../../../../components/ui';
 import { numberText } from '../../../../i18n/strings';
 import { changedDetails, toGender, toRelationship, type MemberValues } from '../../../../patients/family';
 import { MemberForm } from '../../../../patients/MemberForm';
 import { usePatients } from '../../../../patients/PatientContext';
-import { tones } from '../../../../ui';
+import { Card, space } from '../../../../ui';
 
 /** The details of the signed-in patient or of a family member. */
 export default function EditDetailsScreen() {
@@ -53,55 +55,49 @@ export default function EditDetailsScreen() {
     if (open.current) router.dismissTo({ pathname: '/profile', params: { notice: 'saved' } });
   };
 
+  const waiting = loading || (isSelf && canEditSelf === null && accountBusy);
+  if (patient && !waiting && (!isSelf || canEditSelf)) {
+    return (
+      <MemberForm
+        initial={{
+          firstName: patient.first_name,
+          lastName: patient.last_name,
+          dateOfBirth: patient.date_of_birth ?? '',
+          gender: toGender(patient.gender),
+          relationship: toRelationship(patient.relationship),
+        }}
+        editedId={patient.id}
+        withRelationship={!isSelf}
+        onSave={save}
+      >
+        <Card>
+          <CardHeader icon="lock-closed-outline" title={t(isSelf ? 'mobileNumberFixed' : 'patientIdFixed')} />
+          <SummaryRow label={t('patientId')} value={patient.patient_code || String(patient.id)} />
+          {isSelf && (
+            <SummaryRow
+              label={t('mobileNumber')}
+              value={phoneLast4 ? numberText(`•••••• ${phoneLast4}`, language) : t('unknown')}
+            />
+          )}
+        </Card>
+        {patient.has_coming_appointment && <Notice text={t('deskSeesChanges')} />}
+      </MemberForm>
+    );
+  }
   return (
-    <LoadState
-      loading={loading || (isSelf && canEditSelf === null && accountBusy)}
-      error={patient ? null : error}
-      empty={!patient}
-      emptyText={t('unknown')}
-      onRetry={reload}
-    >
-      {isSelf && !canEditSelf ? (
-        <Text style={styles.message}>{t('onlyHospitalCanChange')}</Text>
-      ) : (
-        patient && (
-          <MemberForm
-            initial={{
-              firstName: patient.first_name,
-              lastName: patient.last_name,
-              dateOfBirth: patient.date_of_birth ?? '',
-              gender: toGender(patient.gender),
-              relationship: toRelationship(patient.relationship),
-            }}
-            editedId={patient.id}
-            withRelationship={!isSelf}
-            onSave={save}
-          >
-            <View style={styles.locked}>
-              <Detail label={`🔒 ${t('patientId')}`} value={patient.patient_code || String(patient.id)} />
-              {isSelf ? (
-                <>
-                  <Detail
-                    label={`🔒 ${t('mobileNumber')}`}
-                    value={phoneLast4 ? numberText(`•••••• ${phoneLast4}`, language) : t('unknown')}
-                  />
-                  <Text style={styles.muted}>{t('mobileNumberFixed')}</Text>
-                </>
-              ) : (
-                <Text style={styles.muted}>{t('patientIdFixed')}</Text>
-              )}
-            </View>
-            {patient.has_coming_appointment && <Text style={styles.note}>{t('deskSeesChanges')}</Text>}
-          </MemberForm>
-        )
-      )}
-    </LoadState>
+    <ScrollView contentContainerStyle={styles.container}>
+      <LoadState
+        loading={waiting}
+        skeletons={2}
+        error={patient ? null : error}
+        empty={!patient}
+        emptyText={t('unknown')}
+        onRetry={reload}
+      >
+        <Notice text={t('onlyHospitalCanChange')} />
+      </LoadState>
+    </ScrollView>
   );
 }
 
-const styles = StyleSheet.create({
-  message: { padding: 24, color: colors.text, textAlign: 'center' },
-  locked: { padding: 14, gap: 8, borderRadius: 8, backgroundColor: '#E5E7EB' },
-  muted: { color: colors.muted },
-  note: { padding: 12, borderRadius: 8, backgroundColor: tones.info.background, color: colors.text },
-});
+const styles = StyleSheet.create({ container: { padding: space.l } });

@@ -1,21 +1,16 @@
-import { useBottomTabBarHeight } from 'expo-router/js-tabs';
 import { useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useAccount } from '../account/AccountContext';
 import { errorText } from '../api/errors';
 import { useSingleRequest } from '../auth/useSingleRequest';
-import { Choice } from '../components/Choice';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { DateField } from '../components/DateField';
-import { ActionButton, colors } from '../components/ui';
+import { FormScreen } from '../components/FormScreen';
+import { Notice } from '../components/Notice';
+import { ActionButton } from '../components/ui';
 import type { TextKey } from '../i18n/strings';
-import { checkMember, findDuplicate, GENDERS, RELATIONSHIPS, type MemberValues } from './family';
+import { checkMember, findDuplicate, type MemberValues } from './family';
+import { MemberFields } from './MemberFields';
 import { usePatients } from './PatientContext';
-
-// About the height of the status bar and title bar above this screen.
-const HEADER_SPACE = 100;
-const PADDING = 16;
 
 interface Props {
   initial: MemberValues;
@@ -32,7 +27,6 @@ interface Props {
 export function MemberForm({ initial, editedId, withRelationship = true, onSave, children }: Props) {
   const { t } = useAccount();
   const { patients } = usePatients();
-  const tabBarHeight = useBottomTabBarHeight(); // with the safe area below it
   const { busy, error, run, clearError } = useSingleRequest();
   const [values, setValues] = useState(initial);
   const [checked, setChecked] = useState(false);
@@ -69,104 +63,31 @@ export function MemberForm({ initial, editedId, withRelationship = true, onSave,
     else void send();
   };
 
-  const fieldError = (field: keyof MemberValues) => {
-    const key = checked && errors[field];
-    return key ? <Text style={styles.error}>{t(key)}</Text> : null;
-  };
-
-  const nameField = (field: 'firstName' | 'lastName', label = t(field)) => (
-    <View style={styles.field}>
-      <Text style={styles.label}>{label}</Text>
-      <TextInput
-        style={styles.input}
-        accessibilityLabel={t(field)}
-        autoCapitalize="words"
-        autoCorrect={false}
-        maxLength={50} // the server's limit
-        value={values[field]}
-        onChangeText={(text) => change({ [field]: text })}
-        editable={!busy}
-      />
-      {fieldError(field)}
-    </View>
-  );
-
   return (
-    <KeyboardAvoidingView style={styles.screen} behavior="padding" keyboardVerticalOffset={HEADER_SPACE}>
-      <ScrollView
-        testID="member-form"
-        contentContainerStyle={[styles.container, { paddingBottom: PADDING + tabBarHeight }]}
-        keyboardShouldPersistTaps="handled"
-      >
-        {children}
-        {nameField('firstName')}
-        {nameField('lastName', `${t('lastName')} ${t('optional')}`)}
-        <View style={styles.field}>
-          <Text style={styles.label}>{t('dateOfBirth')}</Text>
-          <DateField
-            label={t('dateOfBirth')}
-            value={values.dateOfBirth}
-            onChange={(dateOfBirth) => change({ dateOfBirth })}
-            disabled={busy}
-          />
-          {fieldError('dateOfBirth')}
-        </View>
-        <Choice
-          label={t('gender')}
-          options={GENDERS}
-          value={values.gender}
-          onChange={(gender) => change({ gender })}
-          disabled={busy}
+    <FormScreen testID="member-form" footer={<ActionButton title={t('save')} onPress={save} busy={busy} />}>
+      {children}
+      <MemberFields
+        values={values}
+        errors={errors}
+        showAll={checked}
+        onChange={change}
+        disabled={busy}
+        maxNameLength={50}
+        withRelationship={withRelationship}
+      />
+      {problem ? <Notice tone="danger" text={t(problem)} /> : error && <Notice tone="danger" text={errorText(error, t)} />}
+      {confirming && (
+        <ConfirmDialog
+          title={t('confirmChange')}
+          confirmTitle={t('continue')}
+          cancelTitle={t('cancel')}
+          onConfirm={() => {
+            setConfirming(false);
+            void send();
+          }}
+          onClose={() => setConfirming(false)}
         />
-        {fieldError('gender')}
-        {withRelationship && (
-          <>
-            <Choice
-              label={t('relationship')}
-              options={RELATIONSHIPS}
-              value={values.relationship}
-              onChange={(relationship) => change({ relationship })}
-              disabled={busy}
-            />
-            {fieldError('relationship')}
-          </>
-        )}
-        {(problem || error) && (
-          <Text accessibilityLiveRegion="polite" style={styles.error}>
-            {problem ? t(problem) : error && errorText(error, t)}
-          </Text>
-        )}
-        <ActionButton title={t('save')} onPress={save} busy={busy} />
-        {confirming && (
-          <ConfirmDialog
-            title={t('confirmChange')}
-            confirmTitle={t('continue')}
-            cancelTitle={t('cancel')}
-            onConfirm={() => {
-              setConfirming(false);
-              void send();
-            }}
-            onClose={() => setConfirming(false)}
-          />
-        )}
-      </ScrollView>
-    </KeyboardAvoidingView>
+      )}
+    </FormScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  container: { padding: PADDING, gap: 14 },
-  field: { gap: 6 },
-  label: { color: colors.muted },
-  input: {
-    padding: 14,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 8,
-    backgroundColor: colors.card,
-    color: colors.text,
-    fontSize: 16,
-  },
-  error: { color: colors.error },
-});

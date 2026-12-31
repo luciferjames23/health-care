@@ -1,23 +1,22 @@
 import { Redirect, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 
 import { publicApi } from '../api/client';
 import { errorText } from '../api/errors';
 import type { RegisterBody, RegisterResult } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { useSingleRequest } from '../auth/useSingleRequest';
-import { Choice } from '../components/Choice';
-import { DateField } from '../components/DateField';
-import { ActionButton, colors } from '../components/ui';
+import { FormScreen } from '../components/FormScreen';
+import { Notice } from '../components/Notice';
 import { InactiveRecord } from '../hospital/InactiveRecord';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { TextKey } from '../i18n/strings';
-import { checkRegistration, GENDERS, tidy, type MemberValues } from '../patients/family';
+import { checkRegistration, tidy, type MemberValues } from '../patients/family';
+import { MemberFields } from '../patients/MemberFields';
 import { saveChatLanguage } from '../storage/chatLanguage';
+import { Button, palette, type } from '../ui';
 
-// About the height of the status bar and title bar above this screen.
-const HEADER_SPACE = 100;
 const EMPTY: MemberValues = { firstName: '', lastName: '', dateOfBirth: '', gender: null, relationship: null };
 
 const ERRORS: Record<string, TextKey> = {
@@ -71,79 +70,20 @@ function RegisterForm({ token }: { token: string }) {
 
   const cancel = () => (router.canGoBack() ? router.back() : router.replace('/login'));
 
-  const fieldError = (field: keyof MemberValues) => {
-    const key = checked && errors[field];
-    return key ? <Text style={styles.error}>{t(key)}</Text> : null;
-  };
-
-  const nameField = (field: 'firstName' | 'lastName', label = t(field)) => (
-    <View style={styles.field}>
-      <Text style={styles.label}>{label}</Text>
-      <TextInput
-        style={styles.input}
-        accessibilityLabel={t(field)}
-        autoCapitalize="words"
-        autoCorrect={false}
-        maxLength={60} // the server's limit
-        value={values[field]}
-        onChangeText={(text) => change({ [field]: text })}
-        editable={!busy}
-      />
-      {fieldError(field)}
-    </View>
-  );
-
   return (
-    <KeyboardAvoidingView style={styles.screen} behavior="padding" keyboardVerticalOffset={HEADER_SPACE}>
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-        <Text style={styles.note}>{t('registrationNote')}</Text>
-        {nameField('firstName')}
-        {nameField('lastName', `${t('lastName')} ${t('optional')}`)}
-        <View style={styles.field}>
-          <Text style={styles.label}>{t('dateOfBirth')}</Text>
-          <DateField
-            label={t('dateOfBirth')}
-            value={values.dateOfBirth}
-            onChange={(dateOfBirth) => change({ dateOfBirth })}
-            disabled={busy}
-          />
-          {fieldError('dateOfBirth')}
-        </View>
-        <Choice
-          label={t('gender')}
-          options={GENDERS}
-          value={values.gender}
-          onChange={(gender) => change({ gender })}
-          disabled={busy}
+    <FormScreen aboveTabs={false} footer={<Button title={t('register')} onPress={save} loading={busy} />}>
+      <Text style={styles.note}>{t('registrationNote')}</Text>
+      <MemberFields values={values} errors={errors} showAll={checked} onChange={change} disabled={busy} maxNameLength={60} />
+      {error?.error_code === 'RECORD_INACTIVE' && <InactiveRecord />}
+      {error && error.error_code !== 'RECORD_INACTIVE' && (
+        <Notice
+          tone="danger"
+          text={error.error_code === 'NOT_REGISTERED' ? errorText(error, t) : t(ERRORS[error.error_code] ?? 'registrationFailed')}
         />
-        {fieldError('gender')}
-        {error?.error_code === 'RECORD_INACTIVE' && <InactiveRecord />}
-        {error && error.error_code !== 'RECORD_INACTIVE' && (
-          <Text accessibilityLiveRegion="polite" style={styles.error}>
-            {error.error_code === 'NOT_REGISTERED' ? errorText(error, t) : t(ERRORS[error.error_code] ?? 'registrationFailed')}
-          </Text>
-        )}
-        <ActionButton title={t('register')} onPress={save} busy={busy} />
-        <ActionButton title={t('cancel')} onPress={cancel} disabled={busy} secondary />
-      </ScrollView>
-    </KeyboardAvoidingView>
+      )}
+      <Button title={t('cancel')} onPress={cancel} disabled={busy} variant="text" />
+    </FormScreen>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
-  container: { padding: 24, gap: 14 },
-  note: { color: colors.text, fontSize: 16 },
-  field: { gap: 6 },
-  label: { color: colors.muted },
-  input: {
-    padding: 14,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 8,
-    backgroundColor: colors.card,
-    color: colors.text,
-    fontSize: 16,
-  },
-  error: { color: colors.error },
-});
+const styles = StyleSheet.create({ note: { ...type.body, color: palette.text } });

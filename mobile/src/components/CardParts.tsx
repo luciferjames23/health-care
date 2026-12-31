@@ -1,6 +1,6 @@
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
-import { IconBubble, palette, space, type, type IconName, type Tone } from '../../ui';
+import { IconBubble, palette, space, type, type IconName, type Tone } from '../ui';
 
 /** From this font scale on, a label and its value are below each other. */
 const LARGE = 1.3;
@@ -13,7 +13,7 @@ interface CardHeaderProps {
   tone?: Tone;
 }
 
-/** The first line of every card in the chat. */
+/** The first line of a card. */
 export function CardHeader({ icon, title, subtitle, tone }: CardHeaderProps) {
   return (
     <View style={styles.header}>

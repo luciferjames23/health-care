@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { publicApi } from '../api/client';
 import type { HospitalConfig } from '../api/types';
-import { ActionButton, colors } from '../components/ui';
+import { Notice } from '../components/Notice';
+import { ActionButton } from '../components/ui';
 import { useLanguage } from '../i18n/LanguageContext';
 import { numberText } from '../i18n/strings';
 import { getSavedHospital } from '../storage/hospitalConfig';
+import { space } from '../ui';
 import { openDialler, phoneNumber } from './contact';
 
 /** Before signing in: only the front desk can help with a number whose patients are all inactive. */
@@ -33,15 +35,10 @@ export function InactiveRecord() {
   const desk = phoneNumber(config?.support_phone);
   return (
     <View style={styles.box}>
-      <Text accessibilityLiveRegion="polite" style={styles.text}>
-        {t('recordInactive')}
-      </Text>
-      {desk && <ActionButton title={t('callFrontDesk')} subtitle={numberText(desk, language)} onPress={() => void openDialler(desk, t)} />}
+      <Notice tone="danger" text={t('recordInactive')} />
+      {desk && <ActionButton title={t('callFrontDesk')} icon="call" subtitle={numberText(desk, language)} onPress={() => void openDialler(desk, t)} />}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  box: { gap: 12 },
-  text: { color: colors.error, fontSize: 16 },
-});
+const styles = StyleSheet.create({ box: { gap: space.m } });

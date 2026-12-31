@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { publicApi } from '../api/client';
@@ -9,15 +9,19 @@ import type { OtpRequestResult } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { cleanNumber, DEFAULT_COUNTRY_CODE, onlyDigits, phoneProblem } from '../auth/phone';
 import { useSingleRequest } from '../auth/useSingleRequest';
-import { ActionButton, colors } from '../components/ui';
+import { Notice } from '../components/Notice';
 import { API_BASE_URL, API_URL_STATUS, DEV_BUILD } from '../config';
+import { filled } from '../hospital/contact';
+import { HospitalLogo } from '../hospital/HospitalLogo';
+import { usePublicHospital } from '../hospital/usePublicHospital';
 import { useTranslate } from '../i18n/LanguageContext';
 import type { TextKey } from '../i18n/strings';
-import { DevLine } from '../ui';
+import { Button, DevLine, Field, palette, radius, space, TOUCH, type } from '../ui';
 
 export default function PhoneScreen() {
   const router = useRouter();
   const t = useTranslate();
+  const hospital = usePublicHospital();
   const { sessionExpired } = useAuth();
   const { busy, error, run, clearError } = useSingleRequest();
   const [countryCode, setCountryCode] = useState(DEFAULT_COUNTRY_CODE);
@@ -55,42 +59,50 @@ export default function PhoneScreen() {
     <SafeAreaView style={styles.screen}>
       <KeyboardAvoidingView style={styles.screen} behavior="padding">
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-          <Text style={styles.title}>{t('signIn')}</Text>
-          {sessionExpired && <Text style={styles.error}>{t('sessionExpired')}</Text>}
-          <Text style={styles.text}>{t('enterMobileNumber')}</Text>
-          <View style={styles.row}>
-            <Text style={styles.plus}>+</Text>
-            <TextInput
-              style={[styles.input, styles.code]}
-              accessibilityLabel={t('countryCode')}
-              keyboardType="number-pad"
-              value={countryCode}
-              onChangeText={(text) => {
-                setCountryCode(onlyDigits(text).slice(0, 3));
-                clearMessages();
-              }}
-              editable={!busy}
-            />
-            <TextInput
-              style={[styles.input, styles.number]}
-              accessibilityLabel={t('mobileNumber')}
-              placeholder={t('mobileNumber')}
-              placeholderTextColor="#6B7280"
-              keyboardType="number-pad"
-              autoComplete="tel"
-              textContentType="telephoneNumber"
-              value={number}
-              onChangeText={(text) => {
-                setNumber(cleanNumber(text, countryCode));
-                clearMessages();
-              }}
-              editable={!busy}
-            />
+          <View style={styles.brand}>
+            <HospitalLogo url={filled(hospital?.logo_url)} name={hospital?.name} size={88} />
+            {!!hospital && <Text style={styles.hospital}>{hospital.name}</Text>}
           </View>
-          {message && <Text style={styles.error}>{message}</Text>}
-          <ActionButton title={t('sendCode')} onPress={sendCode} disabled={busy || !number || !API_BASE_URL} />
+          <View>
+            <Text accessibilityRole="header" style={styles.title}>
+              {t('signIn')}
+            </Text>
+            <Text style={styles.text}>{t('enterMobileNumber')}</Text>
+          </View>
+          {sessionExpired && <Notice text={t('sessionExpired')} />}
+          <Field label={t('mobileNumber')} error={message}>
+            <View style={styles.row}>
+              <Text style={styles.plus}>+</Text>
+              <TextInput
+                style={[styles.input, styles.code]}
+                accessibilityLabel={t('countryCode')}
+                maxFontSizeMultiplier={1.4} // all ten digits stay visible
+                keyboardType="number-pad"
+                value={countryCode}
+                onChangeText={(text) => {
+                  setCountryCode(onlyDigits(text).slice(0, 3));
+                  clearMessages();
+                }}
+                editable={!busy}
+              />
+              <TextInput
+                style={[styles.input, styles.number, !!message && styles.invalid]}
+                accessibilityLabel={t('mobileNumber')}
+                maxFontSizeMultiplier={1.4}
+                keyboardType="number-pad"
+                autoComplete="tel"
+                textContentType="telephoneNumber"
+                value={number}
+                onChangeText={(text) => {
+                  setNumber(cleanNumber(text, countryCode));
+                  clearMessages();
+                }}
+                editable={!busy}
+              />
+            </View>
+          </Field>
+          <Button title={t('sendCode')} onPress={sendCode} loading={busy} disabled={!number || !API_BASE_URL} />
           {__DEV__ && <DevLine>API URL: {API_URL_STATUS} | Build {DEV_BUILD}</DevLine>}
-          {busy && <ActivityIndicator />}
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -99,22 +111,26 @@ export default function PhoneScreen() {
 
 // Every text has its own color: Android's default one turns white when the phone is in dark mode.
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
-  container: { flexGrow: 1, justifyContent: 'center', padding: 24, gap: 12 },
-  title: { color: colors.text, fontSize: 26, fontWeight: '700' },
-  text: { color: colors.text },
-  row: { direction: 'ltr', flexDirection: 'row', alignItems: 'center', gap: 8 }, // a number is never turned around
-  plus: { color: colors.text, fontSize: 18 },
+  screen: { flex: 1, backgroundColor: palette.background },
+  container: { flexGrow: 1, justifyContent: 'center', padding: space.xl, gap: space.xl },
+  brand: { alignItems: 'center', gap: space.m },
+  hospital: { ...type.heading, color: palette.text, textAlign: 'center' },
+  title: { ...type.display, color: palette.text },
+  text: { ...type.body, color: palette.muted },
+  row: { direction: 'ltr', flexDirection: 'row', alignItems: 'center', gap: space.s }, // a number is never turned around
+  plus: { ...type.heading, color: palette.text },
   input: {
-    borderWidth: 1,
-    borderColor: '#6B7280',
-    borderRadius: 8,
-    padding: 12,
-    backgroundColor: colors.card,
-    color: colors.text,
-    fontSize: 18,
+    minHeight: TOUCH + space.s,
+    paddingHorizontal: space.m,
+    paddingVertical: space.m,
+    borderWidth: 1.5,
+    borderColor: palette.border,
+    borderRadius: radius.m,
+    backgroundColor: palette.card,
+    color: palette.text,
+    fontSize: 20,
   },
-  code: { width: 64, textAlign: 'center' },
-  number: { flex: 1 },
-  error: { color: '#B91C1C' },
+  code: { flex: 1, minWidth: 0, textAlign: 'center' },
+  number: { flex: 3, minWidth: 0 },
+  invalid: { borderColor: palette.danger },
 });

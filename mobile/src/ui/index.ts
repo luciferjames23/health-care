@@ -10,6 +10,7 @@ export { ErrorBanner } from './ErrorBanner';
 export { Field, FormField } from './FormField';
 export { IconBubble, type IconName } from './Icon';
 export { IconButton } from './IconButton';
+export { ListGroup } from './ListGroup';
 export { ListRow } from './ListRow';
 export { headerOptions, ScreenHeader } from './ScreenHeader';
 export { SectionTitle } from './SectionTitle';

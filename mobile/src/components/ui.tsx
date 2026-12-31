@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { errorText, type AppError } from '../api/errors';
 import { useTranslate } from '../i18n/LanguageContext';
-import { Button, EmptyState, ErrorBanner, FormField, ListRow, palette, space, type, useTheme, type IconName } from '../ui';
+import { Button, EmptyState, ErrorBanner, FormField, palette, SkeletonCard, space, type IconName } from '../ui';
 
 /** The colours that every hospital has. The primary colour is the hospital's own: see useTheme. */
 export const colors = {
@@ -25,25 +25,13 @@ interface ActionButtonProps {
   secondary?: boolean;
   /** Red. */
   danger?: boolean;
+  icon?: IconName;
   /** Disabled without a spinner, while another button's request is running. */
   disabled?: boolean;
 }
 
 export function ActionButton({ busy, secondary, danger, ...button }: ActionButtonProps) {
   return <Button {...button} loading={busy} variant={danger ? 'danger' : secondary ? 'secondary' : 'primary'} />;
-}
-
-/** A tappable card in a list. */
-export const Row = ListRow;
-
-/** A label with its value below. */
-export function Detail({ label, value }: { label: string; value: string }) {
-  return (
-    <View>
-      <Text style={styles.label}>{label}</Text>
-      <Text style={styles.value}>{value}</Text>
-    </View>
-  );
 }
 
 interface ReasonInputProps {
@@ -74,15 +62,17 @@ interface LoadStateProps {
   empty: boolean;
   emptyText: string;
   emptyIcon?: IconName;
+  emptyAction?: { title: string; onPress: () => void };
+  /** How many cards are shown while it loads. */
+  skeletons?: number;
   onRetry: () => void;
   children: ReactNode;
 }
 
-/** Spinner, error with "Try again", empty text, or the content. */
-export function LoadState({ loading, error, empty, emptyText, emptyIcon, onRetry, children }: LoadStateProps) {
+/** Skeletons, error with "Try again", empty text, or the content. */
+export function LoadState({ loading, error, empty, emptyText, emptyIcon, emptyAction, skeletons = 1, onRetry, children }: LoadStateProps) {
   const t = useTranslate();
-  const { primary } = useTheme();
-  if (loading) return <ActivityIndicator accessibilityLabel={t('loading')} size="large" color={primary} style={styles.state} />;
+  if (loading) return <SkeletonCard count={skeletons} />;
   if (error) {
     return (
       <View style={styles.state}>
@@ -90,12 +80,10 @@ export function LoadState({ loading, error, empty, emptyText, emptyIcon, onRetry
       </View>
     );
   }
-  if (empty) return emptyText ? <EmptyState icon={emptyIcon} text={emptyText} /> : null;
+  if (empty) return emptyText ? <EmptyState icon={emptyIcon} text={emptyText} action={emptyAction} /> : null;
   return children;
 }
 
 const styles = StyleSheet.create({
-  label: { ...type.small, color: colors.muted },
-  value: { ...type.strong, color: colors.text },
   state: { marginVertical: space.l },
 });

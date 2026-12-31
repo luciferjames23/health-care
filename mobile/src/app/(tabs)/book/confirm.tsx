@@ -1,16 +1,21 @@
 import { randomUUID } from 'expo-crypto';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert } from 'react-native';
 
 import { api } from '../../../api/client';
 import { errorText } from '../../../api/errors';
 import type { Appointment, AppointmentCreate, Patient } from '../../../api/types';
 import { useSingleRequest } from '../../../auth/useSingleRequest';
-import { ActionButton, colors, Detail, ReasonInput } from '../../../components/ui';
+import { SummaryRow } from '../../../components/CardParts';
+import { PersonSummary } from '../../../components/PersonSummary';
+import { FormScreen } from '../../../components/FormScreen';
+import { Notice } from '../../../components/Notice';
+import { ActionButton, ReasonInput } from '../../../components/ui';
 import { formatClock, formatDate } from '../../../formatDate';
 import { useTranslate } from '../../../i18n/LanguageContext';
 import { usePatients } from '../../../patients/PatientContext';
+import { Card, Divider } from '../../../ui';
 
 type Params = { doctorId?: string; doctorName?: string; department?: string; date?: string; time?: string };
 
@@ -18,9 +23,6 @@ type Params = { doctorId?: string; doctorName?: string; department?: string; dat
 const CHOOSE_AGAIN = ['SLOT_TAKEN', 'SLOT_IN_PAST', 'DOCTOR_UNAVAILABLE'];
 // The server may have saved the booking although no clear answer arrived.
 const OUTCOME_UNKNOWN = ['NETWORK_ERROR', 'INTERNAL_ERROR', 'UNKNOWN'];
-
-// About the height of the status bar and title bar above this screen.
-const HEADER_SPACE = 100;
 
 export default function ConfirmScreen() {
   const { doctorId, doctorName, department, date, time } = useLocalSearchParams<Params>();
@@ -112,42 +114,35 @@ function ConfirmForm({ doctorId, doctorName, department, date, time }: ConfirmFo
   };
 
   return (
-    <KeyboardAvoidingView style={styles.screen} behavior="padding" keyboardVerticalOffset={HEADER_SPACE}>
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-        <View style={styles.card}>
-          <Detail label={t('patient')} value={patient?.name ?? t('notLoadedYet')} />
-          <Detail label={t('doctor')} value={[doctorName, department].filter(Boolean).join(', ')} />
-          <Detail label={t('date')} value={formatDate(t, date)} />
-          <Detail label={t('time')} value={formatClock(t, time)} />
-        </View>
-        <ReasonInput label={t('reasonForVisit')} value={reason} onChangeText={setReason} editable={!sent} />
-        {error && <Text style={styles.error}>{errorText(error, t)}</Text>}
-        {error && sent && !busy && (
-          <Text style={styles.hint}>
-            {t('bookingUnclear')}
-          </Text>
-        )}
-        {patient ? (
+    <FormScreen
+      footer={
+        patient ? (
           <ActionButton title={t('confirmBooking')} onPress={() => void confirm()} busy={busy} />
         ) : (
+          <ActionButton title={t('loadPatients')} onPress={() => void reload()} busy={loadingPatients} />
+        )
+      }
+    >
+      <Card>
+        {!!doctorName && (
           <>
-            {!loadingPatients && (
-              <Text style={styles.error}>
-                {patientsError ? errorText(patientsError, t) : t(patients ? 'noPatients' : 'patientsNotLoaded')}
-              </Text>
-            )}
-            <ActionButton title={t('loadPatients')} onPress={() => void reload()} busy={loadingPatients} />
+            <PersonSummary name={doctorName} lines={[department]} />
+            <Divider />
           </>
         )}
-      </ScrollView>
-    </KeyboardAvoidingView>
+        <SummaryRow label={t('patient')} value={patient?.name ?? t('notLoadedYet')} />
+        <SummaryRow label={t('date')} value={formatDate(t, date)} />
+        <SummaryRow label={t('time')} value={formatClock(t, time)} />
+      </Card>
+      <ReasonInput label={t('reasonForVisit')} value={reason} onChangeText={setReason} editable={!sent} />
+      {error && <Notice tone="danger" text={errorText(error, t)} />}
+      {error && sent && !busy && <Notice text={t('bookingUnclear')} />}
+      {!patient && !loadingPatients && (
+        <Notice
+          tone="danger"
+          text={patientsError ? errorText(patientsError, t) : t(patients ? 'noPatients' : 'patientsNotLoaded')}
+        />
+      )}
+    </FormScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  container: { padding: 16, gap: 12 },
-  card: { padding: 16, gap: 12, borderRadius: 8, backgroundColor: colors.card },
-  error: { color: colors.error, fontSize: 16 },
-  hint: { color: colors.muted },
-});

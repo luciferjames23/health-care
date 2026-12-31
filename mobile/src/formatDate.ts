@@ -15,11 +15,16 @@ function parts(date: string): [number, number, number] | null {
 
 /** "2026-12-18" -> "Fri 18 Dec", or "Fri 18 Dec 2026" with the year. The date is the hospital's and is never converted to the phone's timezone. */
 export function formatDate(t: Translate, date: string, withYear = false): string {
+  const found = dateParts(t, date);
+  return found ? t(withYear ? 'dateLong' : 'dateShort', { ...found, year: Number(date.slice(0, 4)) }) : date;
+}
+
+/** The parts of a date for a calendar tile, or null when it is not a date. */
+export function dateParts(t: Translate, date: string): { weekday: string; day: number; month: string } | null {
   const found = parts(date);
-  if (!found) return date;
+  if (!found) return null;
   const [year, month, day] = found;
-  const weekday = t(DAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()]);
-  return t(withYear ? 'dateLong' : 'dateShort', { weekday, day, month: t(MONTHS[month - 1]), year });
+  return { weekday: t(DAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()]), day, month: t(MONTHS[month - 1]) };
 }
 
 /** "2026-10-13" -> "13 Oct 2026", for use inside a sentence or a title. */
@@ -78,9 +83,12 @@ export function formatTime(t: Translate, time: Date): string {
   return formatClock(t, `${time.getHours()}:${String(time.getMinutes()).padStart(2, '0')}`);
 }
 
+/** Keeps a short text on one line, such as "9:30 am". */
+export const unbroken = (text: string) => text.replace(/ /g, '\u00A0');
+
 /** Date and time of an appointment, as far as they are known. */
 export function formatWhen(t: Translate, date?: string | null, time?: string | null, withYear = false): string {
-  return [date && formatDate(t, date, withYear), time && formatClock(t, time)].filter(Boolean).join(', ');
+  return [date && formatDate(t, date, withYear), time && unbroken(formatClock(t, time))].filter(Boolean).join(', ');
 }
 
 /** 1500 -> "₹1,500" and 150000.5 -> "₹1,50,000.50", in every language with the digits 0-9. */
