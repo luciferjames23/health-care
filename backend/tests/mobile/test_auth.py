@@ -67,12 +67,14 @@ def test_template_name_from_env(client, registered, whatsapp, monkeypatch):
     assert whatsapp.sent[-1]["template"] == "hospital_otp_v2"
 
 
-def test_unknown_phone_not_registered(client, registered, whatsapp):
+def test_unknown_phone_not_registered(client, registered, whatsapp, monkeypatch):
+    monkeypatch.setenv("SELF_REGISTRATION_ENABLED", "false")
     assert_error(request_otp(client, "+919000000001"), 404, "NOT_REGISTERED")
     assert registered.otps == [] and whatsapp.sent == []
 
 
-def test_inactive_patient_not_registered(client, fake_db, whatsapp):
+def test_inactive_patient_not_registered(client, fake_db, whatsapp, monkeypatch):
+    monkeypatch.setenv("SELF_REGISTRATION_ENABLED", "false")
     fake_db.add_patient(1, phone=PHONE, status="INACTIVE")
     assert_error(request_otp(client), 404, "NOT_REGISTERED")
 
@@ -143,9 +145,10 @@ def test_mock_mode_logs_without_code(client, registered, whatsapp, caplog, monke
 
 # ─── DEV_FIXED_OTP ───────────────────────────────────────────────────────────
 
-def test_dev_fixed_otp(client, registered, whatsapp, monkeypatch):
+def test_dev_fixed_otp(client, registered, whatsapp, monkeypatch, caplog):
     monkeypatch.setenv("DEV_FIXED_OTP", "123456")
     assert request_otp(client).status_code == 202
+    assert "DEV_FIXED_OTP" in caplog.text and "123456" not in caplog.text
     assert whatsapp.sent == []  # nothing sent
     assert verify(client, "123456").status_code == 200
 

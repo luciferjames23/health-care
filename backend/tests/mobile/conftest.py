@@ -41,11 +41,12 @@ def fake_db(monkeypatch):
 
 @pytest.fixture
 def clock(monkeypatch):
-    from mobile_api.services import otp_service, token_service
+    from mobile_api.services import otp_service, registration_service, token_service
 
     c = Clock()
     monkeypatch.setattr(otp_service, "_now", c)
     monkeypatch.setattr(token_service, "_now", c)
+    monkeypatch.setattr(registration_service, "_now", c)
     return c
 
 
@@ -60,7 +61,7 @@ def whatsapp(monkeypatch):
 
 @pytest.fixture
 def mobile_env(monkeypatch):
-    for name in ("DEV_FIXED_OTP", "ENVIRONMENT", "MOBILE_OTP_TEMPLATE_NAME"):
+    for name in ("DEV_FIXED_OTP", "ENVIRONMENT", "MOBILE_OTP_TEMPLATE_NAME", "SELF_REGISTRATION_ENABLED"):
         monkeypatch.delenv(name, raising=False)
 
 

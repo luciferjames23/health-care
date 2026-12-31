@@ -21,6 +21,13 @@ def get_current_account(credentials: HTTPAuthorizationCredentials = Depends(_bea
     return payload["phone"]
 
 
+def get_registration_token(credentials: HTTPAuthorizationCredentials = Depends(_bearer)) -> str:
+    """The bearer token of POST /auth/register. registration_service checks it: no other kind is accepted."""
+    if not credentials or credentials.scheme.lower() != "bearer" or not credentials.credentials:
+        raise MobileError(401, UNAUTHORIZED, "Please request a new code")
+    return credentials.credentials
+
+
 def require_patient_access(
     patient_id: int = Path(..., ge=1),
     phone: str = Depends(get_current_account),

@@ -1,4 +1,4 @@
-"""Per-IP limit for POST /auth/otp/request, on top of the per-phone limits in otp_service.
+"""Per-IP limits for POST /auth/otp/request and /auth/register, on top of the per-phone limits.
 
 Counts are kept in this process's memory: they restart at zero when the server restarts, and
 each worker process counts separately.
@@ -18,6 +18,7 @@ WINDOW_SECONDS = 3600
 MAX_TRACKED_IPS = 10_000  # bounds memory; the IP that has been quiet the longest is dropped first
 
 _hits: "OrderedDict[str, deque]" = OrderedDict()  # ordered by each IP's latest counted request
+_registrations: "OrderedDict[str, deque]" = OrderedDict()  # the same, for /auth/register
 _lock = threading.Lock()
 
 
@@ -37,22 +38,22 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def _allow(ip: str) -> bool:
+def _allow(ip: str, hits: "OrderedDict[str, deque]" = _hits) -> bool:
     now = _clock()
     with _lock:
-        while _hits and next(iter(_hits.values()))[-1] <= now - WINDOW_SECONDS:
-            _hits.popitem(last=False)
-        times = _hits.get(ip)
+        while hits and next(iter(hits.values()))[-1] <= now - WINDOW_SECONDS:
+            hits.popitem(last=False)
+        times = hits.get(ip)
         if times is None:
-            if len(_hits) >= MAX_TRACKED_IPS:
-                _hits.popitem(last=False)
-            times = _hits[ip] = deque()
+            if len(hits) >= MAX_TRACKED_IPS:
+                hits.popitem(last=False)
+            times = hits[ip] = deque()
         while times and times[0] <= now - WINDOW_SECONDS:
             times.popleft()
         if len(times) >= MAX_REQUESTS:
             return False  # refused requests are not counted, so waiting always helps
         times.append(now)
-        _hits.move_to_end(ip)
+        hits.move_to_end(ip)
         return True
 
 
@@ -60,9 +61,16 @@ def reset() -> None:
     """For tests."""
     with _lock:
         _hits.clear()
+        _registrations.clear()
 
 
 def limit_otp_requests(request: Request) -> None:
     """Route dependency."""
     if not _allow(client_ip(request)):
         raise MobileError(429, RATE_LIMITED, "Too many codes requested. Please try again later.")
+
+
+def limit_registrations(request: Request) -> None:
+    """Route dependency."""
+    if not _allow(client_ip(request), _registrations):
+        raise MobileError(429, RATE_LIMITED, "Too many registrations. Please try again later.")

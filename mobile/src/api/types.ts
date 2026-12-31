@@ -42,6 +42,24 @@ export interface OtpVerifyResult extends TokenPair {
   patients: Patient[];
 }
 
+/** The code was right, but the number has no patient yet: the person can register. */
+export interface OtpVerifyNewUser {
+  is_new_user: true;
+  registration_token: string;
+  expires_in: number;
+}
+
+export interface RegisterBody {
+  first_name: string;
+  last_name: string;
+  date_of_birth: string;
+  gender: Gender;
+}
+
+export interface RegisterResult extends OtpVerifyResult {
+  patient: Patient;
+}
+
 // Account
 export interface Account {
   phone_last4: string;

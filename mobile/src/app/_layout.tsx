@@ -2,10 +2,12 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View } from 'react-native';
 
+import { useTranslate } from '../account/AccountContext';
 import { AuthProvider, useAuth } from '../auth/AuthContext';
 
 function RootNavigator() {
   const { loading, signedIn } = useAuth();
+  const t = useTranslate();
   if (loading) {
     return (
       <View style={{ flex: 1, justifyContent: 'center' }}>
@@ -23,6 +25,7 @@ function RootNavigator() {
       <Stack.Protected guard={!signedIn} redirectTo="(tabs)">
         <Stack.Screen name="login" options={{ title: 'Sign in' }} />
         <Stack.Screen name="otp" options={{ headerShown: true, title: 'Enter code', headerBackTitle: 'Back' }} />
+        <Stack.Screen name="register" options={{ headerShown: true, title: t('welcome'), headerBackTitle: 'Back' }} />
       </Stack.Protected>
     </Stack>
   );

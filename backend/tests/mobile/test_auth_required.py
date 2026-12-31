@@ -16,7 +16,9 @@ PUBLIC = {
     ("POST", f"{PREFIX}/auth/otp/verify"),
     ("POST", f"{PREFIX}/auth/refresh"),
 }
-CONTRACT_ENDPOINTS = 28
+# Needs a registration token, not a session: see test_registration.py.
+REGISTER = ("POST", f"{PREFIX}/auth/register")
+CONTRACT_ENDPOINTS = 29
 
 
 def all_endpoints():
@@ -26,7 +28,7 @@ def all_endpoints():
 
 
 ENDPOINTS = all_endpoints()
-PROTECTED = [e for e in ENDPOINTS if e not in PUBLIC]
+PROTECTED = [e for e in ENDPOINTS if e not in PUBLIC and e != REGISTER]
 
 
 def call(client, method, path, **kwargs):

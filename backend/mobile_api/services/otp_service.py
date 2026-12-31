@@ -4,7 +4,7 @@
 - Valid 5 minutes; 5 wrong attempts lock the code (OTP_LOCKED; request a new one).
 - New request: at least 30 s after the previous one, at most 5 per phone per hour.
 - Requesting a new code invalidates any earlier unused code of that phone.
-- The OTP is never logged, except when DEV_FIXED_OTP is in use (then it is not secret).
+- The OTP is never logged.
 """
 import hashlib
 import hmac
@@ -18,11 +18,11 @@ from typing import Any, Dict, Optional
 
 from api import auth_helper
 from mobile_api.errors import (
-    NOT_REGISTERED, OTP_EXPIRED, OTP_INVALID, OTP_LOCKED, RATE_LIMITED, VALIDATION_ERROR,
+    OTP_EXPIRED, OTP_INVALID, OTP_LOCKED, RATE_LIMITED, VALIDATION_ERROR,
     INTERNAL_ERROR, MobileError,
 )
-from mobile_api.services import db, patient_scope, repo, token_service
-from utils.phone_utils import to_canonical_e164, to_meta_digits
+from mobile_api.services import db, patient_scope, registration_service, repo, token_service
+from utils.phone_utils import is_valid_mobile, to_canonical_e164, to_meta_digits
 
 logger = logging.getLogger("mobile_api.otp")
 
@@ -91,7 +91,7 @@ def _whatsapp_client():
 def deliver_otp(phone: str, code: str, fixed: bool) -> bool:
     """Send the code. Returns True when the user can be expected to receive it."""
     if fixed:
-        logger.warning("OTP for %s is DEV_FIXED_OTP (%s); nothing sent", mask_phone(phone), code)
+        logger.warning("OTP for %s is DEV_FIXED_OTP; nothing sent", mask_phone(phone))
         return True
 
     whatsapp_client = _whatsapp_client()
@@ -125,7 +125,10 @@ def request_otp(raw_phone: str) -> Dict[str, Any]:
 
     with db.transaction() as cur:
         if patient_scope.load_account_patients(phone, cur=cur).primary_id is None:
-            raise MobileError(404, NOT_REGISTERED, "This phone number is not registered with the hospital")
+            if not registration_service.enabled():
+                raise registration_service.not_registered()
+            if not is_valid_mobile(phone):
+                raise MobileError(422, VALIDATION_ERROR, "phone: enter a valid mobile number")
 
         repo.lock_phone(cur, phone)
         latest = repo.otp_latest(cur, phone)
@@ -172,7 +175,9 @@ def verify_otp(raw_phone: str, code: str, device_id: Optional[str]) -> Dict[str,
         repo.otp_consume(cur, row["id"], now)
         account = patient_scope.load_account_patients(phone, cur=cur)
         if account.primary_id is None:
-            raise MobileError(404, NOT_REGISTERED, "This phone number is not registered with the hospital")
+            if not registration_service.enabled():
+                raise registration_service.not_registered()
+            return registration_service.issue_token(cur, phone, device_id)
 
         tokens = token_service.issue_tokens(cur, phone, account.primary_id, device_id)
         return {**tokens, "patients": account.summaries()}

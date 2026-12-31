@@ -1,5 +1,6 @@
 """Pydantic models for the mobile API (docs/MOBILE_BUILD_PLAN.md)."""
 import re
+import unicodedata
 from datetime import date
 from typing import Annotated, List, Literal, Optional, Union
 
@@ -71,6 +72,13 @@ class OtpVerifyOut(TokenPairOut):
     patients: List[PatientSummaryOut]
 
 
+class OtpVerifyNewUserOut(BaseModel):
+    """The code was right, but the number has no patient yet: see POST /auth/register."""
+    is_new_user: Literal[True]
+    registration_token: str
+    expires_in: int
+
+
 class RefreshTokenIn(BaseModel):
     refresh_token: str = Field(..., min_length=20, max_length=200)
 
@@ -140,6 +148,28 @@ Email = Annotated[str, Field(max_length=100), AfterValidator(_email)]
 
 def _raise(message: str):
     raise ValueError(message)
+
+
+def _only_letters(value: str) -> str:
+    # Letters and vowel signs of every script, and what is written inside names.
+    if not all(unicodedata.category(ch)[0] in "LM" or ch in " .'’-" for ch in value):
+        raise ValueError("can only have letters")
+    return value
+
+
+RegistrationName = Annotated[str, Field(max_length=60), AfterValidator(_clean_name), AfterValidator(_only_letters)]
+
+
+class RegisterIn(BaseModel):
+    """Anything else that is sent, such as a phone number, is ignored."""
+    first_name: Annotated[RegistrationName, AfterValidator(lambda v: v or _raise("must not be empty"))]
+    last_name: RegistrationName = ""
+    date_of_birth: IsoDate
+    gender: Gender
+
+
+class RegisterOut(OtpVerifyOut):
+    patient: PatientSummaryOut  # the one that was registered, or was there already
 
 
 class PatientDetailOut(PatientSummaryOut):

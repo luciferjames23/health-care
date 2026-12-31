@@ -21,12 +21,14 @@ import ProfileScreen from '../app/(tabs)/profile/index';
 import RootLayout from '../app/_layout';
 import PhoneScreen from '../app/login';
 import OtpScreen from '../app/otp';
+import RegisterScreen from '../app/register';
 
 /** Every route of the app, for renderRouter in tests. Layouts with settings are whole modules. */
 export const routes = {
   _layout: RootLayout,
   login: PhoneScreen,
   otp: OtpScreen,
+  register: RegisterScreen,
   '(tabs)/_layout': TabsLayout,
   '(tabs)/index': HomeScreen,
   '(tabs)/appointments/_layout': appointmentsLayout,

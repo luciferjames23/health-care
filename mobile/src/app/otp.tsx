@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 
 import { publicApi } from '../api/client';
-import type { OtpRequestResult, OtpVerifyResult } from '../api/types';
+import type { OtpRequestResult, OtpVerifyNewUser, OtpVerifyResult } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { onlyDigits } from '../auth/phone';
 import { useSingleRequest } from '../auth/useSingleRequest';
@@ -32,7 +32,7 @@ export default function OtpScreen() {
 
 function OtpForm({ phone, firstExpiresAt, firstResendAt }: { phone: string; firstExpiresAt: number; firstResendAt: number }) {
   const router = useRouter();
-  const { signIn } = useAuth();
+  const { signIn, startRegistration } = useAuth();
   const { busy, error, run } = useSingleRequest();
   const [otp, setOtp] = useState('');
   // Points in time rather than counters, so the countdown stays right while the app is in the background.
@@ -51,8 +51,17 @@ function OtpForm({ phone, firstExpiresAt, firstResendAt }: { phone: string; firs
   const verify = () =>
     run(async () => {
       const device_id = await getDeviceId();
-      const { data } = await publicApi.post<OtpVerifyResult>('/auth/otp/verify', { phone, otp, device_id });
-      await signIn(data);
+      const { data } = await publicApi.post<OtpVerifyResult | OtpVerifyNewUser>('/auth/otp/verify', {
+        phone,
+        otp,
+        device_id,
+      });
+      if ('is_new_user' in data) {
+        startRegistration(data.registration_token);
+        router.replace('/register'); // the code is used, so "back" goes to the phone screen
+      } else {
+        await signIn(data);
+      }
     });
 
   const resend = async () => {

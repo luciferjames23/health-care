@@ -140,6 +140,18 @@ def to_canonical_e164(phone_input: Optional[str], default_region: str = "IN") ->
     return e164 if valid and e164 else ""
 
 
+def is_valid_mobile(e164: str) -> bool:
+    """Stricter than to_canonical_e164, which also accepts landlines and numbers that are only possible."""
+    if phonenumbers is None:
+        return bool(e164)
+    try:
+        number = phonenumbers.parse(e164, None)
+    except phonenumbers.NumberParseException:
+        return False
+    return phonenumbers.is_valid_number(number) and phonenumbers.number_type(number) in (
+        phonenumbers.PhoneNumberType.MOBILE, phonenumbers.PhoneNumberType.FIXED_LINE_OR_MOBILE)
+
+
 def to_meta_digits(phone_input: Optional[str], default_region: str = "IN") -> str:
     """
     Returns provider-ready phone digits without '+' for Meta WhatsApp Cloud API dispatch.

@@ -16,7 +16,13 @@ interface AuthState {
   sessionExpired: boolean;
   /** Patients from the login response. Null after an app restart: they are not stored on the phone. */
   loginPatients: Patient[] | null;
-  signIn: (result: OtpVerifyResult) => Promise<void>;
+  /** For a verified number without a patient. Only kept in memory. */
+  registrationToken: string | null;
+  startRegistration: (token: string) => void;
+  /** The patient ID to show once, after registering. */
+  newPatientCode: string | null;
+  clearNewPatientCode: () => void;
+  signIn: (result: OtpVerifyResult, newPatientCode?: string | null) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -28,10 +34,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [sessionExpired, setSessionExpired] = useState(false);
   const [loginPatients, setLoginPatients] = useState<Patient[] | null>(null);
 
+  const [registrationToken, setRegistrationToken] = useState<string | null>(null);
+  const [newPatientCode, setNewPatientCode] = useState<string | null>(null);
+
   const endSession = useCallback((expired: boolean) => {
     setSignedIn(false);
     setSessionExpired(expired);
     setLoginPatients(null);
+    setNewPatientCode(null);
     void clearSelectedPatientId();
     void clearLanguage();
     deleteChatFiles();
@@ -51,12 +61,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => setSessionExpiredHandler(() => {});
   }, [signedIn, endSession]);
 
-  const signIn = useCallback(async (result: OtpVerifyResult) => {
+  const signIn = useCallback(async (result: OtpVerifyResult, patientCode: string | null = null) => {
     await saveTokens(result);
     setLoginPatients(result.patients);
+    setNewPatientCode(patientCode);
+    setRegistrationToken(null);
     setSessionExpired(false);
     setSignedIn(true);
   }, []);
+
+  const clearNewPatientCode = useCallback(() => setNewPatientCode(null), []);
 
   const signOut = useCallback(async () => {
     const revoke = async () => {
@@ -79,8 +93,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [endSession]);
 
   const value = useMemo(
-    () => ({ loading, signedIn, sessionExpired, loginPatients, signIn, signOut }),
-    [loading, signedIn, sessionExpired, loginPatients, signIn, signOut],
+    () => ({
+      loading, signedIn, sessionExpired, loginPatients, registrationToken, startRegistration: setRegistrationToken,
+      newPatientCode, clearNewPatientCode, signIn, signOut,
+    }),
+    [
+      loading, signedIn, sessionExpired, loginPatients, registrationToken, newPatientCode, clearNewPatientCode, signIn,
+      signOut,
+    ],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

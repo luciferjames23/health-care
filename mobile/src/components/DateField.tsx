@@ -2,7 +2,7 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import { useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { useAccount } from '../account/AccountContext';
+import { useTranslate } from '../account/AccountContext';
 import { formatDay } from '../formatDate';
 import { oldestDate, toIsoDate } from '../patients/family';
 import { ActionButton, colors } from './ui';
@@ -19,7 +19,7 @@ interface Props {
 
 /** A date that is not in the future. Android opens a dialog, iOS shows the wheels below the field. */
 export function DateField({ label, value, onChange, disabled = false }: Props) {
-  const { t } = useAccount();
+  const t = useTranslate();
   const [open, setOpen] = useState(false);
   const [year, month, day] = (value || FIRST_SHOWN).split('-').map(Number);
   const ios = Platform.OS === 'ios';

@@ -25,8 +25,10 @@ def ticker(monkeypatch):
 
 
 @pytest.fixture
-def ask(client, ticker):
-    """Unregistered phones: an allowed request answers 404, a limited one 429."""
+def ask(client, ticker, monkeypatch):
+    """Unregistered phones without self-registration: an allowed request answers 404, a limited one 429."""
+    monkeypatch.setenv("SELF_REGISTRATION_ENABLED", "false")
+
     def send(peer="10.0.0.5", forwarded=None, host=None, body=None, **headers):
         headers = {k.replace("_", "-"): v for k, v in headers.items()}
         if forwarded is not None:

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { ActivityIndicator, Button, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useTranslate } from '../account/AccountContext';
 import { publicApi } from '../api/client';
 import { notConfiguredMessage } from '../api/errors';
 import type { OtpRequestResult } from '../api/types';
@@ -14,6 +15,7 @@ import { API_BASE_URL, API_URL_STATUS, DEV_BUILD } from '../config';
 
 export default function PhoneScreen() {
   const router = useRouter();
+  const t = useTranslate();
   const { sessionExpired } = useAuth();
   const { busy, error, run, clearError } = useSingleRequest();
   const [countryCode, setCountryCode] = useState(DEFAULT_COUNTRY_CODE);
@@ -52,7 +54,7 @@ export default function PhoneScreen() {
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
           <Text style={styles.title}>Sign in</Text>
           {sessionExpired && <Text style={styles.error}>Session expired. Please sign in again.</Text>}
-          <Text style={styles.text}>Enter the mobile number registered with the hospital.</Text>
+          <Text style={styles.text}>{t('enterMobileNumber')}</Text>
           <View style={styles.row}>
             <Text style={styles.plus}>+</Text>
             <TextInput

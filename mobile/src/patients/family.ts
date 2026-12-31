@@ -79,7 +79,7 @@ export interface MemberValues {
 
 export type MemberErrors = Partial<Record<keyof MemberValues, TextKey>>;
 
-const tidy = (name: string) => name.trim().replace(/\s+/g, ' ');
+export const tidy = (name: string) => name.trim().replace(/\s+/g, ' ');
 // Letters of every script count, so this only refuses names of digits and punctuation.
 const hasLetters = (name: string) => /[^\d\s!-/:-@[-`{-~]/.test(name);
 
@@ -96,6 +96,17 @@ export function checkMember(values: MemberValues, needsRelationship: boolean, to
   else if (values.dateOfBirth < toIsoDate(oldestDate(today))) errors.dateOfBirth = 'dateTooOld';
   if (!values.gender) errors.gender = 'chooseGender';
   if (needsRelationship && !values.relationship) errors.relationship = 'chooseRelationship';
+  return errors;
+}
+
+// ASCII digits and punctuation, except what is written inside names: . ' -
+const NOT_IN_NAMES = /[!-&(-,/-@[-`{-~]/;
+
+/** For a new patient who registers in the app. */
+export function checkRegistration(values: MemberValues, today = new Date()): MemberErrors {
+  const errors = checkMember(values, false, today);
+  if (!errors.firstName && NOT_IN_NAMES.test(values.firstName)) errors.firstName = 'nameOnlyLetters';
+  if (!errors.lastName && NOT_IN_NAMES.test(values.lastName)) errors.lastName = 'nameOnlyLetters';
   return errors;
 }
 

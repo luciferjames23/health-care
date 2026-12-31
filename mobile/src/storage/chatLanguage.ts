@@ -20,6 +20,12 @@ export function isLanguage(value: unknown): value is ChatLanguage {
   return typeof value === 'string' && Object.hasOwn(LANGUAGE_NAMES, value);
 }
 
+/** The language the phone is set to, for the screens before signing in. English when the app does not have it. */
+export function phoneLanguage(): ChatLanguage {
+  const code = Intl.DateTimeFormat().resolvedOptions().locale.split('-')[0];
+  return isLanguage(code) ? code : 'en';
+}
+
 // Failures are ignored: the app is then in English, or in the language of the account.
 
 async function read(key: string): Promise<ChatLanguage | null> {

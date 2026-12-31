@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Button, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { colors } from '../../components/ui';
+import { useAccount } from '../../account/AccountContext';
+import { useAuth } from '../../auth/AuthContext';
+import { ActionButton, colors } from '../../components/ui';
 import { DEV_BUILD } from '../../config';
 import { formatTime } from '../../formatDate';
 import { EmergencyButton } from '../../hospital/EmergencyButton';
@@ -40,6 +42,7 @@ export default function HomeScreen() {
         contentContainerStyle={styles.container}
         refreshControl={<RefreshControl refreshing={pulling} onRefresh={pullToRefresh} />}
       >
+        <Registered />
         {config ? (
           <>
             <Text style={[styles.title, { color: config.primary_color }]}>{config.name}</Text>
@@ -64,6 +67,19 @@ export default function HomeScreen() {
         )}
         <Patients />
       </ScrollView>
+    </View>
+  );
+}
+
+/** Once, after registering in the app. */
+function Registered() {
+  const { newPatientCode, clearNewPatientCode } = useAuth();
+  const { t } = useAccount();
+  if (!newPatientCode) return null;
+  return (
+    <View accessibilityLiveRegion="polite" style={styles.registered}>
+      <Text style={styles.registeredText}>{t('registered', { id: newPatientCode })}</Text>
+      <ActionButton title={t('close')} onPress={clearNewPatientCode} secondary />
     </View>
   );
 }
@@ -119,6 +135,8 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   emergency: { paddingHorizontal: 24, paddingTop: 12 },
   container: { padding: 24, gap: 8 },
+  registered: { padding: 16, gap: 12, borderRadius: 8, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.card },
+  registeredText: { color: colors.text, fontSize: 16, fontWeight: '600' },
   title: { fontSize: 26, fontWeight: '700' },
   text: { color: colors.text },
   heading: { color: colors.text, fontSize: 16, fontWeight: '600', marginTop: 16 },

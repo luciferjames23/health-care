@@ -1,9 +1,10 @@
 import { useBottomTabBarHeight } from 'expo-router/js-tabs';
 import { useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useAccount } from '../account/AccountContext';
 import { useSingleRequest } from '../auth/useSingleRequest';
+import { Choice } from '../components/Choice';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { DateField } from '../components/DateField';
 import { ActionButton, colors } from '../components/ui';
@@ -152,41 +153,6 @@ export function MemberForm({ initial, editedId, withRelationship = true, onSave,
   );
 }
 
-interface ChoiceProps<T> {
-  label: string;
-  options: { value: T; label: TextKey }[];
-  value: T | null;
-  onChange: (value: T) => void;
-  disabled: boolean;
-}
-
-function Choice<T extends string>({ label, options, value, onChange, disabled }: ChoiceProps<T>) {
-  const { t } = useAccount();
-  return (
-    <View style={styles.field}>
-      <Text style={styles.label}>{label}</Text>
-      <View style={styles.options}>
-        {options.map((option) => {
-          const chosen = option.value === value;
-          return (
-            <Pressable
-              key={option.value}
-              accessibilityRole="radio"
-              accessibilityLabel={`${label}: ${t(option.label)}`}
-              accessibilityState={{ checked: chosen, disabled }}
-              disabled={disabled}
-              onPress={() => onChange(option.value)}
-              style={[styles.option, chosen && styles.chosen]}
-            >
-              <Text style={[styles.optionText, chosen && styles.chosenText]}>{t(option.label)}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   container: { padding: PADDING, gap: 14 },
@@ -201,17 +167,5 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontSize: 16,
   },
-  options: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  option: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 20,
-    backgroundColor: colors.card,
-  },
-  chosen: { borderColor: colors.primary, backgroundColor: colors.primary },
-  optionText: { color: colors.text, fontSize: 15 },
-  chosenText: { color: '#FFFFFF', fontWeight: '600' },
   error: { color: colors.error },
 });

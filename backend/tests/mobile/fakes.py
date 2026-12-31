@@ -33,7 +33,8 @@ class Clock:
 
 class FakeDB:
     _TABLES = ("patients", "patient_changes", "callbacks", "escalations", "otps", "refresh_tokens", "appointments", "notifications", "audit", "_ids",
-               "devices", "account_settings", "notification_log", "push_tickets")
+               "devices", "account_settings", "notification_log", "push_tickets", "registrations",
+               "registration_audit")
 
     def __init__(self):
         self.patients = []
@@ -42,6 +43,8 @@ class FakeDB:
         self.escalations = []
         self.otps = []
         self.refresh_tokens = []
+        self.registrations = []
+        self.registration_audit = []
         self.departments = []
         self.doctors = []
         self.shifts = []
@@ -207,6 +210,38 @@ class FakeDB:
 
     def patient_set_language(self, cur, patient_id, language):
         next(p for p in self.patients if p["id"] == patient_id)["preferred_language"] = language
+
+    # ── self-registration ──
+    def registration_insert(self, cur, phone, token_hash, scope, device_id, expires_at, now):
+        self.registrations.append({"id": len(self.registrations) + 1, "phone": phone, "token_hash": token_hash,
+                                   "scope": scope, "device_id": device_id, "expires_at": expires_at, "used_at": None,
+                                   "patient_id": None, "created_patient": False, "created_at": now})
+
+    def registration_get_for_update(self, cur, token_hash):
+        return next((dict(r) for r in self.registrations if r["token_hash"] == token_hash), None)
+
+    def registration_use(self, cur, token_id, patient_id, created, now):
+        next(r for r in self.registrations if r["id"] == token_id).update(
+            used_at=now, patient_id=patient_id, created_patient=created)
+
+    def registration_count_since(self, cur, phone, since):
+        return sum(r["phone"] == phone and r["created_patient"] and r["used_at"] > since for r in self.registrations)
+
+    def patient_find_identical(self, cur, first_name, last_name, date_of_birth, phone):
+        def key(*names):
+            return [n.strip().lower() for n in names]
+        return next((p["id"] for p in self.patients if p["status"] == "ACTIVE" and last10(p["phone"]) == last10(phone)
+                     and key(p["first_name"], p["last_name"]) == key(first_name, last_name)
+                     and p["date_of_birth"] == date_of_birth), None)
+
+    def patient_register(self, cur, *, first_name, last_name, date_of_birth, gender, phone):
+        pid = max((p["id"] for p in self.patients), default=0) + 1
+        self.add_patient(pid, phone, first_name=first_name, last_name=last_name, date_of_birth=date_of_birth,
+                         gender=gender, patient_code=f"MER-PAT-{pid:07d}")
+        return pid
+
+    def patient_registration_audit(self, cur, patient_id, now):
+        self.registration_audit.append({"patient_id": patient_id, "channel": "MOBILE_APP", "created_at": now})
 
     def dependent_insert(self, cur, *, first_name, last_name, date_of_birth, gender, phone,
                          guardian_patient_id, relationship):
@@ -629,6 +664,8 @@ def connect_appointment_service(monkeypatch, fake_db):
 
 
 REPO_FUNCTIONS = [
+    "registration_insert", "registration_get_for_update", "registration_use", "registration_count_since",
+    "patient_find_identical", "patient_register", "patient_registration_audit",
     "lock_phone", "otp_latest", "otp_count_since", "otp_invalidate_active", "otp_insert", "otp_delete",
     "otp_set_attempts", "otp_consume", "refresh_insert", "refresh_get_for_update", "refresh_rotate",
     "refresh_revoke", "refresh_revoke_all", "patients_for_phone",

@@ -122,7 +122,7 @@ def register_new_patient(
     city: Optional[str] = None,
     state: Optional[str] = None,
     pincode: Optional[str] = None,
-    blood_group: Optional[str] = "O+",
+    blood_group: Optional[str] = None,
     preferred_language: Optional[str] = "English",
     emergency_contact_name: Optional[str] = None,
     emergency_contact_phone: Optional[str] = None,
@@ -141,6 +141,7 @@ def register_new_patient(
     - Multiple different patients sharing the same phone number each receive unique IDs.
     - Invalidates phone-to-patient lookup caches.
     - Returns the saved database record.
+    - Blood group and address stay empty when they are not given: never store made-up clinical data.
     """
     should_close_conn = False
     if conn is None:
@@ -190,9 +191,9 @@ def register_new_patient(
         """
         cur.execute(insert_sql, (
             new_id, canonical_code, fn, ln, dob_val, gen,
-            ph_canon, wa_canon, email, address or "Chennai Metropolitan Area",
-            city or "Chennai", state or "Tamil Nadu", pincode or "600001",
-            emergency_contact_name, emergency_contact_phone, blood_group or "O+",
+            ph_canon, wa_canon, email, address,
+            city, state, pincode,
+            emergency_contact_name, emergency_contact_phone, blood_group,
             preferred_language or "English", marital_status, guardian_patient_id, guardian_phone,
             relationship_to_contact, is_dependent
         ))

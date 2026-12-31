@@ -207,10 +207,37 @@ def patient_set_language(cur, patient_id: int, language: str) -> None:
     )
 
 
+def patient_find_identical(cur, first_name: str, last_name: str, date_of_birth, phone: str) -> Optional[int]:
+    """The duplicate check of the WhatsApp registration: same phone, name and date of birth."""
+    from services import patient_service
+
+    found = patient_service.find_identical_registered_patient(cur, first_name, last_name, date_of_birth.isoformat(), phone)
+    return int(found[0]) if found else None
+
+
+def patient_register(cur, *, first_name: str, last_name: str, date_of_birth, gender: str, phone: str) -> int:
+    """Created by the hospital's shared registration service, in this transaction."""
+    from services import patient_service
+
+    saved = patient_service.register_new_patient(
+        first_name=first_name, last_name=last_name, date_of_birth=date_of_birth.isoformat(), gender=gender,
+        phone=phone, whatsapp_number=phone, preferred_language="ENGLISH", conn=cur.connection,
+    )
+    return int(saved["id"])
+
+
+def patient_registration_audit(cur, patient_id: int, now) -> None:
+    """Without the name, phone or date of birth."""
+    cur.execute(
+        "INSERT INTO audit_logs (action, entity_type, entity_id, new_values, reason, created_at) "
+        "VALUES ('CREATE_PATIENT', 'patients', %s, %s, 'Self-registration in the mobile app', %s)",
+        (patient_id, json.dumps({"channel": "MOBILE_APP"}), now),
+    )
+
+
 def dependent_insert(cur, *, first_name: str, last_name: str, date_of_birth, gender: str, phone: str,
                      guardian_patient_id: int, relationship: str) -> int:
-    """Same columns as the WhatsApp dependent insert. patient_service.register_new_patient is
-    not used because it stores a made-up blood group ('O+') and address when none is given."""
+    """Same columns as the WhatsApp dependent insert."""
     from services import patient_service
 
     new_id, patient_code = patient_service.get_next_canonical_patient_id(cur)
@@ -279,6 +306,40 @@ def insurance_valid(cur, patient_id: int, today) -> Optional[str]:
     )
     row = cur.fetchone()
     return row[0] if row else None
+
+
+# ─── mobile_registration_tokens ──────────────────────────────────────────────
+
+def registration_insert(cur, phone: str, token_hash: str, scope: str, device_id: Optional[str], expires_at, now) -> None:
+    cur.execute(
+        "INSERT INTO mobile_registration_tokens (phone, token_hash, scope, device_id, expires_at, created_at) "
+        "VALUES (%s, %s, %s, %s, %s, %s)",
+        (phone, token_hash, scope, device_id, expires_at, now),
+    )
+
+
+def registration_get_for_update(cur, token_hash: str) -> Optional[Dict[str, Any]]:
+    cur.execute(
+        "SELECT id, phone, scope, device_id, expires_at, used_at, patient_id FROM mobile_registration_tokens "
+        "WHERE token_hash = %s FOR UPDATE",
+        (token_hash,),
+    )
+    return _row(cur, cur.fetchone())
+
+
+def registration_use(cur, token_id: int, patient_id: int, created: bool, now) -> None:
+    cur.execute(
+        "UPDATE mobile_registration_tokens SET used_at = %s, patient_id = %s, created_patient = %s WHERE id = %s",
+        (now, patient_id, created, token_id),
+    )
+
+
+def registration_count_since(cur, phone: str, since) -> int:
+    cur.execute(
+        "SELECT COUNT(*) FROM mobile_registration_tokens WHERE phone = %s AND created_patient AND used_at > %s",
+        (phone, since),
+    )
+    return int(cur.fetchone()[0])
 
 
 # ─── mobile_idempotency_keys ─────────────────────────────────────────────────

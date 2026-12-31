@@ -1,12 +1,15 @@
-"""Auth: OTP request/verify, refresh, logout (contract #2-5)."""
+"""Auth: OTP request/verify, self-registration, refresh, logout (contract #2-5)."""
+from typing import Union
+
 from fastapi import APIRouter, Depends, Response
 
-from mobile_api.deps import get_current_account
+from mobile_api.deps import get_current_account, get_registration_token
 from mobile_api.errors import MobileRoute
 from mobile_api.schemas import (
-    OtpRequestIn, OtpRequestOut, OtpVerifyIn, OtpVerifyOut, RefreshTokenIn, TokenPairOut,
+    OtpRequestIn, OtpRequestOut, OtpVerifyIn, OtpVerifyNewUserOut, OtpVerifyOut, RefreshTokenIn,
+    RegisterIn, RegisterOut, TokenPairOut,
 )
-from mobile_api.services import ip_rate_limit, otp_service, token_service
+from mobile_api.services import ip_rate_limit, otp_service, registration_service, token_service
 
 router = APIRouter(route_class=MobileRoute, tags=["Mobile: Auth"])
 
@@ -17,9 +20,16 @@ def otp_request(body: OtpRequestIn):
     return otp_service.request_otp(body.phone)
 
 
-@router.post("/auth/otp/verify", response_model=OtpVerifyOut)
+@router.post("/auth/otp/verify", response_model=Union[OtpVerifyOut, OtpVerifyNewUserOut])
 def otp_verify(body: OtpVerifyIn):
     return otp_service.verify_otp(body.phone, body.otp, body.device_id)
+
+
+@router.post("/auth/register", response_model=RegisterOut,
+             dependencies=[Depends(ip_rate_limit.limit_registrations)])
+def register(body: RegisterIn, token: str = Depends(get_registration_token)):
+    """Needs the registration token of /auth/otp/verify as bearer token. The phone number comes from it."""
+    return registration_service.register(token, body.first_name, body.last_name, body.date_of_birth, body.gender)
 
 
 @router.post("/auth/refresh", response_model=TokenPairOut)

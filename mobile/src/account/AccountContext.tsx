@@ -10,6 +10,7 @@ import {
   getChatLanguage,
   getServerLanguage,
   isLanguage,
+  phoneLanguage,
   saveChatLanguage,
   saveServerLanguage,
 } from '../storage/chatLanguage';
@@ -135,6 +136,13 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     ],
   );
   return <AccountContext.Provider value={value}>{children}</AccountContext.Provider>;
+}
+
+const translateForPhone: Translate = (key, values) => translate(phoneLanguage(), key, values);
+
+/** Also for the screens before signing in, which use the language of the phone. */
+export function useTranslate(): Translate {
+  return useContext(AccountContext)?.t ?? translateForPhone;
 }
 
 export function useAccount(): AccountState {

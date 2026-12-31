@@ -1,4 +1,4 @@
-"""Static checks for the mobile migrations 050-062 (no database needed).
+"""Static checks for the mobile migrations 050-062 and 067 (no database needed).
 
 The SQL itself was verified against a throwaway PostgreSQL 17 instance: tables with
 migration-style CHECKs get widened under the same name, tables without CHECKs are left
@@ -27,6 +27,7 @@ FILES = {
     "060": "060_mobile_patient_changes.sql",
     "061": "061_mobile_callback_requests.sql",
     "062": "062_mobile_push_notifications.sql",
+    "067": "067_mobile_registration_tokens.sql",
 }
 
 
@@ -48,12 +49,11 @@ def columns(sql, table):
 def test_files_exist_and_sort_after_existing_migrations():
     sql_files = sorted(f for f in os.listdir(MIGRATIONS_DIR) if f.endswith(".sql"))
     mobile_files = list(FILES.values())
-    start = sql_files.index(mobile_files[0])
-    assert sql_files[start:start + len(mobile_files)] == mobile_files
-    assert start > sql_files.index("049_create_whatsapp_flow_tokens.sql")
+    assert [f for f in sql_files if f in mobile_files] == mobile_files
+    assert sql_files.index(mobile_files[0]) > sql_files.index("049_create_whatsapp_flow_tokens.sql")
 
 
-@pytest.mark.parametrize("key", ["050", "051", "052", "054", "055", "056", "057", "059", "060", "061", "062"])
+@pytest.mark.parametrize("key", ["050", "051", "052", "054", "055", "056", "057", "059", "060", "061", "062", "067"])
 def test_table_migrations_are_idempotent(key):
     sql = sql_only(read(key))
     creates = re.findall(r"CREATE\s+(?:UNIQUE\s+)?(TABLE|INDEX)\s+(IF NOT EXISTS)?", sql, re.I)
@@ -101,6 +101,13 @@ def test_060_patient_changes_shape():
         "id", "patient_id", "changed_by_account", "field_name", "old_value", "new_value", "changed_at",
     ]
     assert cols["patient_id"] == "patient_id BIGINT NOT NULL REFERENCES patients(id)"
+
+
+def test_067_registration_tokens_shape():
+    cols = columns(sql_only(read("067")), "mobile_registration_tokens")
+    assert list(cols) == ["id", "phone", "token_hash", "scope", "device_id", "expires_at", "used_at", "patient_id",
+                          "created_patient", "created_at"]
+    assert cols["token_hash"] == "token_hash TEXT UNIQUE NOT NULL"
 
 
 def test_053_targets_and_new_values():
