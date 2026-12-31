@@ -69,18 +69,18 @@ def _answer(turn: Turn, data: Data, text: str, cards: List[Dict[str, Any]], chip
     return Answer(text, INTENTS[data["mode"]], list(chips), cards=cards, reset=True)
 
 
-def _front_desk(turn: Turn) -> str:
+def front_desk(turn: Turn) -> str:
     number = hospital_info.support_phone()
     return say(turn, chat_texts.FRONT_DESK, name=number) if number else say(turn, chat_texts.FRONT_DESK_NO_NUMBER)
 
 
 # ─── For whom ────────────────────────────────────────────────────────────────
 
-def _several(turn: Turn) -> bool:
+def several(turn: Turn) -> bool:
     return len(patient_scope.load_account_patients(turn.phone).ids) > 1
 
 
-def _named_patients(turn: Turn, text: str) -> Optional[List[Dict[str, Any]]]:
+def named_patients(turn: Turn, text: str) -> Optional[List[Dict[str, Any]]]:
     """The family members the text means, None when it names nobody."""
     relations, people = chat_booking.family_mention(text), chat_booking.account(turn)
     if relations is not None:
@@ -125,7 +125,7 @@ def _item(turn: Turn, appointment: Appointment) -> Dict[str, Any]:
     status = appointment["status"] or ""
     return {**{k: appointment[k] for k in ("booking_id", "doctor_name", "department", "date", "time", "status")},
             "status_label": say(turn, STATUSES[status]) if status in STATUSES else status.capitalize() or "-",
-            "patient_name": appointment["patient_name"] if _several(turn) else None}
+            "patient_name": appointment["patient_name"] if several(turn) else None}
 
 
 def _row(turn: Turn, appointment: Appointment) -> Dict[str, Any]:
@@ -151,7 +151,7 @@ def _table(turn: Turn, data: Data, rows: List[Appointment], scope: str, text: st
 def _list_chips(turn: Turn, scope: str) -> List[Dict[str, str]]:
     chips = [] if scope == UPCOMING else chat_booking.menu_chips(turn, "btn_my_appts")
     chips += [{"id": f"ma_{s}", "title": say(turn, SCOPES[s].title)} for s in (PAST, CANCELLED) if s != scope]
-    if _several(turn):
+    if several(turn):
         chips.append({"id": "ma_whom", "title": say(turn, chat_texts.OTHER_PATIENT)})
     return chips + chat_booking.menu_chips(turn, "btn_main_menu")
 
@@ -164,7 +164,7 @@ def _list(turn: Turn, data: Data, note: str = "", only: Optional[List[Appointmen
         can = _changeable(rows, mode)
         if not can:
             chat_flow.save(turn, FLOW, DONE, data)
-            text = join(note, say(turn, chat_texts.NOTHING_TO_CHANGE), _front_desk(turn) if rows else "")
+            text = join(note, say(turn, chat_texts.NOTHING_TO_CHANGE), front_desk(turn) if rows else "")
             chips = chat_booking.menu_chips(turn, "btn_book_appt", "btn_my_appts", "btn_main_menu")
             return _answer(turn, data, text, [], chips)
         if len(can) == 1 and not note:
@@ -217,7 +217,7 @@ def start(turn: Turn, mode: str, text: str = "", booking_ids: Optional[List[str]
     if booking_ids is not None:
         note, text = say(turn, chat_texts.APPOINTMENT_NOT_FOUND), ""
 
-    named = _named_patients(turn, text)
+    named = named_patients(turn, text)
     if named is not None and len(named) != 1:
         return _ask_patient(turn, data, "" if named else say(turn, chat_texts.UNKNOWN_FAMILY))
     patient_id = named[0]["id"] if named else None
@@ -272,7 +272,7 @@ def _refuse(turn: Turn, data: Data, appointment: Appointment, note: str) -> Answ
     text = chat_texts.CANNOT_CANCEL if data["mode"] == CANCEL else chat_texts.CANNOT_RESCHEDULE
     chat_flow.save(turn, FLOW, DONE, {"mode": data["mode"], "patient_id": data["patient_id"]})
     card = {"type": "appointment_actions", "appointment": _item(turn, appointment), "buttons": []}
-    return _answer(turn, data, join(note, say(turn, text, name=appointment["booking_id"]), _front_desk(turn)), [card],
+    return _answer(turn, data, join(note, say(turn, text, name=appointment["booking_id"]), front_desk(turn)), [card],
                    chat_booking.menu_chips(turn, "btn_book_appt", "btn_my_appts", "btn_main_menu"))
 
 
@@ -538,7 +538,7 @@ def _wanted_scope(turn: Turn, text: str) -> Optional[str]:
 
 
 def _scoped(turn: Turn, scope: str, text: str = "") -> Answer:
-    data, named = {"mode": VIEW, "scope": scope}, _named_patients(turn, text)
+    data, named = {"mode": VIEW, "scope": scope}, named_patients(turn, text)
     if named is None:
         patient_id = _known_patient(turn)
     else:

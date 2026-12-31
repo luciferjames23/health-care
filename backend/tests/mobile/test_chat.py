@@ -207,12 +207,12 @@ def test_bad_input(chat, agent, body):
 
 def test_tap_keeps_the_button_id_and_is_saved_with_its_title(chat, agent):
     agent.answers = [{"response": "Menu", "intent": "GREETING",
-                      "interactive_buttons": [{"id": "btn_my_bill", "title": "My Bill"}]},
+                      "interactive_buttons": [{"id": "btn_map", "title": "Map"}]},
                      {"response": "None yet", "intent": "BILLING"}]
     chat("hi")
-    chat(quick_reply_id="btn_my_bill")
-    assert (agent.calls[1]["button"], agent.calls[1]["text"]) == ("btn_my_bill", "My Bill")
-    assert seen(chat) == [("user", "hi"), ("assistant", "Menu"), ("user", "My Bill"),
+    chat(quick_reply_id="btn_map")
+    assert (agent.calls[1]["button"], agent.calls[1]["text"]) == ("btn_map", "Map")
+    assert seen(chat) == [("user", "hi"), ("assistant", "Menu"), ("user", "Map"),
                           ("assistant", "None yet")]
 
 
@@ -250,9 +250,8 @@ def test_handover_without_calling_the_agent(chat, agent, body, intent):
     assert [role for role, _ in seen(chat)] == ["user", "assistant"]
 
 
-@pytest.mark.parametrize("text", ["show my payment history", "what should I bring to my appointment",
-                                  "lab report status", "cancellation fee", "visiting hours", "show my bill",
-                                  "what is the doctor schedule"])
+@pytest.mark.parametrize("text", ["what should I bring to my appointment",
+                                  "lab report status", "cancellation fee", "visiting hours", "what is the doctor schedule"])
 def test_normal_questions_reach_the_agent(chat, agent, text):
     assert chat(text).status_code == 200
     assert len(agent.calls) == 1
@@ -1626,7 +1625,7 @@ def test_old_confirm_card_does_not_book(chat, agent, fake_db, service):
     assert cards(new)[0]["type"] == cards(r)[0]["type"] == "confirm_booking" and fake_db.appointments == []
 
 
-@pytest.mark.parametrize("text", ["visiting hours", "show my bill", "do you accept insurance"])
+@pytest.mark.parametrize("text", ["visiting hours", "cardiology timings"])
 def test_questions_in_between_keep_the_booking(chat, agent, fake_db, service, text):
     _, r = to_confirm(chat)
     chat(text)

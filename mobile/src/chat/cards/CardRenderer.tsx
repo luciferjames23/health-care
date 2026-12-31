@@ -19,6 +19,7 @@ import { ActionButton, colors, Detail, ReasonInput, Row } from '../../components
 import { formatDate } from '../../formatDate';
 import { FileButton } from '../FileButton';
 import { AppointmentTable } from './AppointmentTable';
+import { BillingDetails } from './BillingDetails';
 import { ContactDetails } from './ContactDetails';
 
 /** Sends an action from this card. `title` is shown as the user's message. */
@@ -68,6 +69,11 @@ export function CardRenderer({ card, disabled, onTap }: CardRendererProps) {
       return <RecordSummary card={card} />;
     case 'contact':
       return <ContactDetails card={card} />;
+    case 'bill_table':
+    case 'balance_summary':
+    case 'payment_table':
+    case 'insurance_status':
+      return <BillingDetails card={card} />;
     default:
       // A newer server can send types that this version of the app does not know.
       return <Fallback text="This part of the answer cannot be shown. Please update or reload the app." />;

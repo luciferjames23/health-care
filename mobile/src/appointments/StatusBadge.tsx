@@ -9,6 +9,14 @@ const STATUSES: Record<string, { label: string; color: string; background: strin
   NO_SHOW: { label: 'Missed', color: '#92400E', background: '#FEF3C7' },
 };
 
+/** Of bills and insurance policies. The chat sends their names. */
+const BILLING_COLORS: Record<string, typeof GREY> = {
+  PAID: { color: '#166534', background: '#DCFCE7' },
+  PARTLY_PAID: { color: '#92400E', background: '#FEF3C7' },
+  UNPAID: { color: '#991B1B', background: '#FEE2E2' },
+  ACTIVE: { color: '#166534', background: '#DCFCE7' },
+};
+
 const GREY = { color: '#374151', background: '#E5E7EB' };
 
 /** In the chat a booked appointment is shown as pending, and a cancelled one is not an alarm. */
@@ -28,7 +36,7 @@ interface StatusBadgeProps {
 
 export function StatusBadge({ status, label, small = false }: StatusBadgeProps) {
   const known = STATUSES[status ?? ''] ?? { label: status || 'Unknown', ...GREY };
-  const { color, background } = (label && CHAT_COLORS[status ?? '']) || known;
+  const { color, background } = (label && (CHAT_COLORS[status ?? ''] ?? BILLING_COLORS[status ?? ''])) || known;
   return <Text style={[styles.badge, small && styles.small, { color, backgroundColor: background }]}>{label ?? known.label}</Text>;
 }
 

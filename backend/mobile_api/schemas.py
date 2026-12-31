@@ -533,9 +533,102 @@ class ContactCardOut(_CardOut):
     links: List[ContactLinkOut] = []
 
 
+class _BillingCardOut(_CardOut):
+    """Only `type` and `row_count` are kept for the history. Amounts are texts such as "₹1,250.00"."""
+    row_count: int
+    title: Optional[str] = None
+    patient_name: Optional[str] = None
+
+
+class BillColumnsOut(BaseModel):
+    """The names of the columns, in the chat's language. Like this in the cards below."""
+    date: str
+    bill_no: str
+    description: str
+    amount: str
+    status: str
+
+
+class BillRowOut(BaseModel):
+    date: Optional[str] = None
+    bill_no: str
+    description: str
+    amount: str
+    status: Literal["PAID", "PARTLY_PAID", "UNPAID"]
+    status_label: str
+
+
+class BillTableCardOut(_BillingCardOut):
+    type: Literal["bill_table"]
+    columns: Optional[BillColumnsOut] = None
+    bills: List[BillRowOut] = []
+
+
+class BalanceColumnsOut(BaseModel):
+    total_due: str
+    unpaid_bills: str
+    oldest_unpaid: str
+
+
+class BalanceSummaryCardOut(_BillingCardOut):
+    type: Literal["balance_summary"]
+    columns: Optional[BalanceColumnsOut] = None
+    total_due: Optional[str] = None
+    unpaid_bills: Optional[int] = None
+    oldest_unpaid: Optional[str] = None
+
+
+class PaymentColumnsOut(BaseModel):
+    date: str
+    method: str
+    amount: str
+    reference: str
+
+
+class PaymentRowOut(BaseModel):
+    date: Optional[str] = None
+    method: str
+    amount: str
+    reference: Optional[str] = None  # the last 4 characters
+    note: Optional[str] = None  # that it was refunded
+
+
+class PaymentTableCardOut(_BillingCardOut):
+    type: Literal["payment_table"]
+    columns: Optional[PaymentColumnsOut] = None
+    payments: List[PaymentRowOut] = []
+
+
+class InsuranceColumnsOut(BaseModel):
+    provider: str
+    policy_no: str
+    status: str
+
+
+class PolicyRowOut(BaseModel):
+    provider: str
+    policy_no: Optional[str] = None  # the last 4 characters
+    status: str
+    status_label: str
+
+
+class VisitInsuranceOut(BaseModel):
+    date: Optional[str] = None
+    status_label: str
+
+
+class InsuranceStatusCardOut(_BillingCardOut):
+    type: Literal["insurance_status"]
+    columns: Optional[InsuranceColumnsOut] = None
+    policies: List[PolicyRowOut] = []
+    visits_title: Optional[str] = None
+    visits: List[VisitInsuranceOut] = []
+
+
 ChatCardOut = Annotated[
     Union[DoctorListCardOut, SlotPickerCardOut, ConfirmBookingCardOut, BookingConfirmedCardOut,
-          AppointmentTableCardOut, AppointmentActionsCardOut, FileCardOut, RecordSummaryCardOut, ContactCardOut],
+          AppointmentTableCardOut, AppointmentActionsCardOut, FileCardOut, RecordSummaryCardOut, ContactCardOut,
+          BillTableCardOut, BalanceSummaryCardOut, PaymentTableCardOut, InsuranceStatusCardOut],
     Field(discriminator="type"),
 ]
 

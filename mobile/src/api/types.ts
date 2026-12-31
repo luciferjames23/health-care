@@ -350,6 +350,54 @@ export interface ContactCard extends CardBase {
   links: { kind: 'call' | 'map' | 'help'; title: string; target?: string }[];
 }
 
+/** Read-only. Amounts are ready to show. Cards from the history only have `type` and `row_count`. */
+interface BillingCardBase extends CardBase {
+  row_count: number;
+  title?: string;
+  patient_name?: string;
+}
+
+export interface BillTableCard extends BillingCardBase {
+  type: 'bill_table';
+  /** The names of the columns, in the chat's language. */
+  columns?: { date: string; bill_no: string; description: string; amount: string; status: string };
+  bills?: {
+    date?: string;
+    bill_no: string;
+    description: string;
+    amount: string;
+    status: string;
+    status_label: string;
+  }[];
+}
+
+export interface BalanceSummaryCard extends BillingCardBase {
+  type: 'balance_summary';
+  columns?: { total_due: string; unpaid_bills: string; oldest_unpaid: string };
+  total_due?: string;
+  unpaid_bills?: number;
+  oldest_unpaid?: string;
+}
+
+export interface PaymentTableCard extends BillingCardBase {
+  type: 'payment_table';
+  columns?: { date: string; method: string; amount: string; reference: string };
+  /** `reference` is the last 4 characters. `note` says that it was refunded. */
+  payments?: { date?: string; method: string; amount: string; reference?: string; note?: string }[];
+}
+
+export interface InsuranceStatusCard extends BillingCardBase {
+  type: 'insurance_status';
+  columns?: { provider: string; policy_no: string; status: string };
+  /** `policy_no` is the last 4 characters. */
+  policies?: { provider: string; policy_no?: string; status: string; status_label: string }[];
+  visits_title?: string;
+  /** What was said about insurance when booking. */
+  visits?: { date?: string; status_label: string }[];
+}
+
+export type BillingCard = BillTableCard | BalanceSummaryCard | PaymentTableCard | InsuranceStatusCard;
+
 export type ChatCard =
   | DoctorListCard
   | SlotPickerCard
@@ -359,7 +407,8 @@ export type ChatCard =
   | AppointmentActionsCard
   | FileCard
   | RecordSummaryCard
-  | ContactCard;
+  | ContactCard
+  | BillingCard;
 
 export interface QuickReply {
   id: string;
@@ -389,6 +438,6 @@ export interface ChatHistoryItem {
   role: string;
   text: string;
   created_at?: string | null;
-  /** Without files and medical results, which are not kept. */
+  /** Without files and medical results, which are not kept. Of billing cards only the type and number of rows. */
   cards?: ChatCard[];
 }

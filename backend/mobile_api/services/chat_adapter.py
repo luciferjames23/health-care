@@ -8,8 +8,9 @@ The agent (agent/agent_service.py) is called unchanged. This module adds what th
     without the agent;
   - health records, discharge summaries and X-rays (chat_records) too, and hospital information, the front
     desk and call-back requests (chat_help);
-  - paying and editing people are not possible in the chat. The agent's payments are simulated and would
-    be stored as SUCCESS although nobody paid;
+  - bills, payments and insurance (chat_billing) as well. Nothing can be paid in the chat: the agent's payments
+    are simulated and would be stored as SUCCESS although nobody paid;
+  - editing people is not possible in the chat;
   - booking ids typed by the user must belong to the account (the agent does not check this).
 """
 import logging
@@ -26,8 +27,8 @@ import utils.cache_service as cache_service
 from mobile_api.errors import CHAT_FAILED, FORBIDDEN_PATIENT, MobileError
 from mobile_api.schemas import ChatCardOut
 from mobile_api.services import (
-    chat_appointments, chat_booking, chat_files, chat_help, chat_records, chat_routing, chat_texts, db, patient_scope,
-    repo,
+    chat_appointments, chat_billing, chat_booking, chat_files, chat_help, chat_records, chat_routing, chat_texts, db,
+    patient_scope, repo,
 )
 from mobile_api.services.chat_flow import Answer, Turn
 from utils.phone_utils import to_meta_digits
@@ -46,11 +47,7 @@ BOOKING_INTENTS = {"BOOK_APPOINTMENT", "DEPENDENT_PATIENT", "APPOINTMENT_CONFIRM
 PEOPLE_INTENTS = {"PATIENT_IDENTIFICATION", "REGISTER_PATIENT", "PATIENT_REGISTRATION"}
 PAYMENT_STATES = {"PAYMENT_METHOD_REQUIRED", "MOCK_PAYMENT_PROMPT"}
 
-# kind -> (intent returned to the app, message)
-HANDOFF = {
-    "pay": ("BILLING_AND_PAYMENTS", chat_texts.PAY),
-    "people": ("PATIENT_PROFILE", chat_texts.PEOPLE),
-}
+PEOPLE_INTENT = "PATIENT_PROFILE"
 
 _BOOK_BUTTONS = ("btn_book_appt", "btn_book_another", "btn_confirm_appt", "btn_confirm_booking", "btn_self")
 _PEOPLE_BUTTONS = (
@@ -265,8 +262,9 @@ def _menu_title(button: str, language: str) -> str:
 def _handoff_answer(kind: str, turn: Turn) -> Answer:
     if kind == "book":
         return chat_booking.start(turn)
-    intent, message = HANDOFF[kind]
-    return Answer(chat_texts.app_text(message, turn.language), intent, reset=True)
+    if kind == "pay":
+        return chat_billing.pay(turn)
+    return Answer(chat_texts.app_text(chat_texts.PEOPLE, turn.language), PEOPLE_INTENT, reset=True)
 
 
 def _convert(result: Dict[str, Any], state: Dict[str, Any], turn: Turn, question: str) -> Answer:
@@ -286,7 +284,7 @@ def _convert(result: Dict[str, Any], state: Dict[str, Any], turn: Turn, question
         name = patient.get("first_name") or "the selected patient"
         return Answer(f"This chat is about {name}. To ask about another family member, please choose them in the "
                        f"app. If you did not mean a family member, please ask again without the name.",
-                       HANDOFF["people"][0], reset=True)
+                       PEOPLE_INTENT, reset=True)
 
     ids = [str(b.get("id", "")).lower() for b in buttons or [] if isinstance(b, dict)]
     mode = chat_appointments.offers_appointments(ids) or (
@@ -310,7 +308,10 @@ def _convert(result: Dict[str, Any], state: Dict[str, Any], turn: Turn, question
     if (intent in PEOPLE_INTENTS or state.get("profile_update_field")
             or any(i.startswith("btn_select_pat") for i in ids)):
         return _handoff_answer("people", turn)
-    text = chat_texts.translate(text, language)
+    billing = chat_billing.instead_of(turn, intent, text, question)
+    if billing:
+        return billing
+    text = chat_billing.with_counter(turn, chat_texts.translate(text, language))
     files = chat_files.attachments(phone, patient["id"], result)
     if files:
         text = f"{text}\n\n{chat_texts.app_text(chat_texts.FILE_READY, language)}"
@@ -330,7 +331,9 @@ def _record_turn(conversation_id: int, after_id: int, patient_text: str, reply: 
         for row in rows:
             if row["message_text"] == wanted.get(row["sender_type"]):
                 kept[row["sender_type"]] = row["id"]
-        repo.chat_hide(cur, [r["id"] for r in rows if r["sender_type"] in wanted and r["id"] not in kept.values()])
+        # The agent's own text about bills has the amounts.
+        repo.chat_hide(cur, [r["id"] for r in rows if r["sender_type"] in wanted and r["id"] not in kept.values()],
+                       "Billing information, not kept" if intent == chat_billing.INTENT else None)
         if "PATIENT" not in kept:
             repo.chat_add(cur, conversation_id, "PATIENT", patient_text, language, intent, before=rows)
         if "AI_AGENT" not in kept:
@@ -344,7 +347,8 @@ _CARD = TypeAdapter(ChatCardOut)
 
 def _save_cards(conversation_id: int, after_id: int, cards: List[Dict[str, Any]]) -> None:
     """The patient has the answer already, so a failure here must not look like a failed message."""
-    cards = [_CARD.validate_python(c).model_dump(exclude_none=True) for c in cards if c["type"] not in _NOT_KEPT]
+    cards = [{"type": c["type"], "row_count": c["row_count"]} if c["type"] in chat_billing.CARD_TYPES
+             else _CARD.validate_python(c).model_dump(exclude_none=True) for c in cards if c["type"] not in _NOT_KEPT]
     if not cards:
         return
     try:
@@ -455,7 +459,7 @@ def _turn(phone: str, patient: Dict[str, Any], account_ids, text: Optional[str],
 
     awaiting = "AWAITING_BOOKING_ID" in (state.get("pending_stage"), state.get("previous_question"))
     remembered = str((state.get("entities") or {}).get("booking_id") or "").replace("-", "").upper()
-    references = _references(text, button, awaiting)
+    references = _references(chat_billing.without_bill_numbers(text), button, awaiting)
     _check_references(references + ([remembered] if remembered else []), account_ids)
 
     with db.transaction() as cur:
@@ -466,6 +470,7 @@ def _turn(phone: str, patient: Dict[str, Any], account_ids, text: Optional[str],
     if not emergency and (button or not _is_medical_advice(text, language)):
         handoff = _handoff_for(button, text)
         booking = (chat_help.message(turn, button, text)
+                   or (chat_billing.message(turn, button, text) if handoff in (None, "pay") else None)
                    or _appointments(turn, button, text, references, handoff)
                    or (chat_records.message(turn, button, text) if not handoff else None)
                    or _booking(turn, button, text, handoff))
@@ -480,7 +485,7 @@ def _turn(phone: str, patient: Dict[str, Any], account_ids, text: Optional[str],
 
     if answer is None and not with_agent:
         if not emergency:
-            raise MobileError(409, CHAT_FAILED, "For this family member the chat can only show records and book or change appointments, because "
+            raise MobileError(409, CHAT_FAILED, "For this family member the chat can only show records and bills and book or change appointments, because "
                                                 "they are registered with a different phone number.")
         answer = Answer(f"{_languages().translate_response('EMERGENCY_GUIDANCE', language)}\n\n108 / 112",
                         "EMERGENCY_GUIDANCE")

@@ -6,6 +6,7 @@ import type { ChatLanguage } from '../api/types';
  * The chat is translated by the server.
  */
 const en = {
+  billingNotKept: 'Rows shown here: {count}. They are not saved in the chat. Ask again to see them.',
   profile: 'Profile',
   openProfile: 'Open profile',
   backToHome: 'Back to Home',
@@ -129,6 +130,7 @@ export type Translate = (key: TextKey, values?: Record<string, string | number>)
 // The same words as in the chat (backend/mobile_api/services/chat_texts.py).
 const translations: Record<Exclude<ChatLanguage, 'en'>, Partial<Record<TextKey, string>>> = {
   ta: {
+    billingNotKept: 'இங்கே காட்டப்பட்ட வரிசைகள்: {count}. இவை உரையாடலில் சேமிக்கப்படுவதில்லை. பார்க்க மீண்டும் கேளுங்கள்.',
     spouse: 'துணைவர்',
     familyMember: 'குடும்ப உறுப்பினர்',
     emergency: 'அவசரநிலை',
@@ -194,6 +196,7 @@ const translations: Record<Exclude<ChatLanguage, 'en'>, Partial<Record<TextKey, 
     close: 'மூடு',
   },
   hi: {
+    billingNotKept: 'यहां दिखाई गई पंक्तियां: {count}। ये चैट में सहेजी नहीं जातीं। देखने के लिए फिर से पूछें।',
     spouse: 'पति/पत्नी',
     familyMember: 'परिवार का सदस्य',
     emergency: 'आपातकाल',
@@ -259,6 +262,7 @@ const translations: Record<Exclude<ChatLanguage, 'en'>, Partial<Record<TextKey, 
     close: 'बंद करें',
   },
   te: {
+    billingNotKept: 'ఇక్కడ చూపిన వరుసలు: {count}. ఇవి చాట్‌లో సేవ్ చేయబడవు. చూడటానికి మళ్లీ అడగండి.',
     spouse: 'జీవిత భాగస్వామి',
     familyMember: 'కుటుంబ సభ్యుడు',
     emergency: 'అత్యవసరం',
@@ -324,6 +328,7 @@ const translations: Record<Exclude<ChatLanguage, 'en'>, Partial<Record<TextKey, 
     close: 'మూసివేయండి',
   },
   ml: {
+    billingNotKept: 'ഇവിടെ കാണിച്ച വരികൾ: {count}. ഇവ ചാറ്റിൽ സൂക്ഷിക്കുന്നില്ല. കാണാൻ വീണ്ടും ചോദിക്കുക.',
     spouse: 'പങ്കാളി',
     familyMember: 'കുടുംബാംഗം',
     emergency: 'അടിയന്തരം',
@@ -389,6 +394,7 @@ const translations: Record<Exclude<ChatLanguage, 'en'>, Partial<Record<TextKey, 
     close: 'അടയ്ക്കുക',
   },
   kn: {
+    billingNotKept: 'ಇಲ್ಲಿ ತೋರಿಸಿದ ಸಾಲುಗಳು: {count}. ಇವು ಚಾಟ್‌ನಲ್ಲಿ ಉಳಿಯುವುದಿಲ್ಲ. ನೋಡಲು ಮತ್ತೆ ಕೇಳಿ.',
     spouse: 'ಸಂಗಾತಿ',
     familyMember: 'ಕುಟುಂಬದ ಸದಸ್ಯ',
     emergency: 'ತುರ್ತು',
@@ -454,6 +460,7 @@ const translations: Record<Exclude<ChatLanguage, 'en'>, Partial<Record<TextKey, 
     close: 'ಮುಚ್ಚಿ',
   },
   ur: {
+    billingNotKept: 'یہاں دکھائی گئی قطاریں: {count}۔ یہ چیٹ میں محفوظ نہیں ہوتیں۔ دیکھنے کے لیے دوبارہ پوچھیں۔',
     spouse: 'شریک حیات',
     familyMember: 'خاندان کا فرد',
     emergency: 'ہنگامی',

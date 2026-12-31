@@ -305,6 +305,12 @@ class FakeDB:
     def appointment_set_insurance(self, cur, booking_id, status):
         self.appointment(booking_id)["insurance_status"] = status
 
+    def insurance_at_booking(self, cur, patient_id, limit):
+        rows = [a for a in self.appointments if a["patient_id"] == patient_id and a.get("insurance_status")
+                and a["status"] not in ("CANCELLED", "RESCHEDULED")]
+        rows.sort(key=lambda a: (a["date"], a["time"], a["id"]), reverse=True)
+        return [{"date": a["date"], "insurance_status": a["insurance_status"]} for a in rows[:limit]]
+
     def _records(self, kind, patient_id, limit):
         return [dict(r) for r in self.records.get((kind, patient_id), [])][:limit]
 
@@ -451,10 +457,11 @@ class FakeDB:
     def chat_messages_after(self, cur, conversation_id, after_id):
         return [dict(m) for m in self.messages if m["conversation_id"] == conversation_id and m["id"] > after_id]
 
-    def chat_hide(self, cur, message_ids):
+    def chat_hide(self, cur, message_ids, instead=None):
         for m in self.messages:
             if m["id"] in message_ids:
                 m["sender_type"] = "SYSTEM"
+                m["message_text"] = instead or m["message_text"]
 
     def chat_add(self, cur, conversation_id, sender, text, language, intent, before=()):
         self.log_message(conversation_id, sender, text)
@@ -677,7 +684,7 @@ REPO_FUNCTIONS = [
     "callback_count_since", "callback_insert", "callback_notify",
     "departments_active", "doctors_active", "doctor_get", "doctor_shifts", "doctor_booked",
     "records_lab", "records_prescriptions", "records_diagnoses", "records_admissions", "records_discharge_summaries",
-    "records_discharge_waiting", "records_xrays", "appointment_set_insurance", "insurance_valid", "appointments_list", "appointment_get", "idempotency_get", "idempotency_put",
+    "records_discharge_waiting", "records_xrays", "appointment_set_insurance", "insurance_valid", "insurance_at_booking", "appointments_list", "appointment_get", "idempotency_get", "idempotency_put",
     "chat_active", "chat_close", "chat_create", "chat_last_message_id", "chat_messages_after", "chat_hide",
     "departments_bookable", "symptom_terms", "flow_get", "flow_save",
     "chat_add", "chat_history", "chat_save_cards", "chat_cards", "appointment_owners", "appointment_booking_ids", "device_upsert", "device_revoke",

@@ -306,6 +306,16 @@ def appointment_set_insurance(cur, booking_id: str, status: str) -> None:
     cur.execute("UPDATE appointments SET insurance_status = %s WHERE booking_id = %s", (status, booking_id))
 
 
+def insurance_at_booking(cur, patient_id: int, limit: int) -> List[Dict[str, Any]]:
+    """What was said about insurance when booking, the latest visits first."""
+    cur.execute(
+        "SELECT appointment_date::date AS date, insurance_status FROM appointments "
+        "WHERE patient_id = %s AND insurance_status IS NOT NULL "
+        "AND COALESCE(status, '') NOT IN ('CANCELLED', 'RESCHEDULED') "
+        "ORDER BY appointment_date DESC, appointment_time DESC, id DESC LIMIT %s", (patient_id, limit))
+    return [_row(cur, r) for r in cur.fetchall()]
+
+
 def insurance_valid(cur, patient_id: int, today) -> Optional[str]:
     """The insurer of a policy that covers today. `status` stays 'Active' after the end date, so both count."""
     cur.execute(
@@ -572,9 +582,13 @@ def chat_messages_after(cur, conversation_id: int, after_id: int) -> List[Dict[s
     return [_row(cur, r) for r in cur.fetchall()]
 
 
-def chat_hide(cur, message_ids: List[int]) -> None:
-    """Keep the rows for staff, but as SYSTEM entries: the app user never saw these texts."""
-    if message_ids:
+def chat_hide(cur, message_ids: List[int], instead: Optional[str] = None) -> None:
+    """Keep the rows for staff, but as SYSTEM entries: the app user never saw these texts.
+    `instead`: replaces a text that must not be kept."""
+    if message_ids and instead:
+        cur.execute("UPDATE messages SET sender_type = 'SYSTEM', message_text = %s WHERE id = ANY(%s)",
+                    (instead, message_ids))
+    elif message_ids:
         cur.execute("UPDATE messages SET sender_type = 'SYSTEM' WHERE id = ANY(%s)", (message_ids,))
 
 

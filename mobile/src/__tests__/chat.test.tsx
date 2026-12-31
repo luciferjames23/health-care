@@ -569,7 +569,7 @@ const CANNOT_SHOW = /cannot be shown|No appointments to show/;
 
 // The backend's tests check that this list has every type it can send.
 test.each(Object.entries(chatCards))('the app can draw a %s card, also from the history', async (type, card) => {
-  const known = { file: /^Discharge summary/, record_summary: 'Item A', contact: 'Call now' }[type] ?? /Dr\. Test/;
+  const known = { file: /^Discharge summary/, record_summary: 'Item A', contact: 'Call now', bill_table: '₹1,250.00', balance_summary: '₹850.00', payment_table: '9876', insurance_status: 'Star Health' }[type] ?? /Dr\. Test/;
   historyAnswers = [async (c) => reply(c, 200, [{ id: 1, role: 'assistant', text: 'Old', cards: [{ type, ...card }] }])];
   answers = [cards({ type, ...card })];
   await open();
@@ -606,6 +606,32 @@ test('rescheduling in the chat can have a reason, and the appointment can be kep
   await fireEvent.changeText(screen.getByLabelText(/^Reason for the change/), ' Travelling ');
   await tap('Confirm');
   expect(sent[1]).toEqual(action('confirm', { reason: 'Travelling' }));
+});
+
+test('bills are a grid with coloured statuses, and of the history only the number of rows', async () => {
+  const { bill_table: bills, insurance_status: insurance } = chatCards;
+  const rows = [
+    { ...bills.bills[0], bill_no: 'INV-2', date: undefined, status: 'PAID', status_label: 'Paid' },
+    ...bills.bills,
+    { ...bills.bills[0], bill_no: 'INV-3', status: 'UNPAID', status_label: 'Unpaid' },
+  ];
+  historyAnswers = [
+    async (c) => reply(c, 200, [{ id: 1, role: 'assistant', text: 'Old', cards: [{ type: 'bill_table', row_count: 7 }] }]),
+  ];
+  answers = [cards({ type: 'bill_table', ...bills, bills: rows }), cards({ type: 'insurance_status', ...insurance, policies: [] })];
+  await open();
+  expect(screen.getByText(/^Rows shown here: 7\./)).toBeTruthy();
+  await send('my bills');
+  for (const text of ['Child', 'My bills', 'Date', 'Description', 'Amount', 'Status', 'Bill no.: INV-1', '-']) {
+    expect(screen.getByText(text)).toBeTruthy();
+  }
+  expect(screen.getByText('Paid')).toHaveStyle({ color: '#166534' });
+  expect(screen.getByText('Partly paid')).toHaveStyle({ color: '#92400E' });
+  expect(screen.getByText('Unpaid')).toHaveStyle({ color: '#991B1B' });
+  expect(screen.queryByRole('button', { name: /pay|invoice/i })).toBeNull();
+  await send('insurance');
+  expect(screen.getByText('Fri 18 Dec 2026: Self-pay')).toBeTruthy();
+  expect(screen.queryByText('Provider')).toBeNull();
 });
 
 test('file and record cards are shown', async () => {

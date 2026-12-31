@@ -165,7 +165,7 @@ def _tapped(turn: Turn, button: str) -> Tuple[str, Answer]:
 
 # ─── Messages and quick replies ──────────────────────────────────────────────
 
-def _is_title(turn: Turn, text: str, buttons: Tuple[str, ...]) -> bool:
+def is_title(turn: Turn, text: str, buttons: Tuple[str, ...]) -> bool:
     """The text is the title of a menu item, typed in the chat's language."""
     import agent.language_service as language_service
     titles = language_service.MENU_BUTTON_TRANSLATIONS.get(turn.language, {})
@@ -191,8 +191,8 @@ def message(turn: Turn, button: Optional[str], text: str) -> Optional[Tuple[str,
         if len(text) > callback_service.MAX_NOTE:
             return text, _ask_note(turn, chat_texts.NOTE_TOO_LONG)
         return text, _save(turn, flow, text)
-    if _INFO_TEXT.fullmatch(text) or _is_title(turn, text, _INFO_BUTTONS):
+    if _INFO_TEXT.fullmatch(text) or is_title(turn, text, _INFO_BUTTONS):
         return text, _info(turn)
-    if _STAFF_TEXT.fullmatch(text) or _is_title(turn, text, _STAFF_BUTTONS):
+    if _STAFF_TEXT.fullmatch(text) or is_title(turn, text, _STAFF_BUTTONS):
         return text, _staff(turn)
     return None

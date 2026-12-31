@@ -137,5 +137,85 @@
         "target": "112"
       }
     ]
+  },
+  "bill_table": {
+    "row_count": 1,
+    "title": "My bills",
+    "patient_name": "Child",
+    "columns": {
+      "date": "Date",
+      "bill_no": "Bill no.",
+      "description": "Description",
+      "amount": "Amount",
+      "status": "Status"
+    },
+    "bills": [
+      {
+        "date": "2026-12-05",
+        "bill_no": "INV-1",
+        "description": "Consultation",
+        "amount": "₹1,250.00",
+        "status": "PARTLY_PAID",
+        "status_label": "Partly paid"
+      }
+    ]
+  },
+  "balance_summary": {
+    "row_count": 1,
+    "title": "Outstanding balance",
+    "patient_name": "Child",
+    "columns": {
+      "total_due": "Total due",
+      "unpaid_bills": "Unpaid bills",
+      "oldest_unpaid": "Oldest unpaid"
+    },
+    "total_due": "₹850.00",
+    "unpaid_bills": 2,
+    "oldest_unpaid": "2026-11-01"
+  },
+  "payment_table": {
+    "row_count": 1,
+    "title": "Payment history",
+    "patient_name": "Child",
+    "columns": {
+      "date": "Date",
+      "method": "Method",
+      "amount": "Amount",
+      "reference": "Reference (last 4)"
+    },
+    "payments": [
+      {
+        "date": "2026-12-06",
+        "method": "UPI",
+        "amount": "₹400.00",
+        "reference": "9876",
+        "note": "Refunded"
+      }
+    ]
+  },
+  "insurance_status": {
+    "row_count": 2,
+    "title": "Insurance status",
+    "patient_name": "Child",
+    "columns": {
+      "provider": "Provider",
+      "policy_no": "Policy no. (last 4)",
+      "status": "Status"
+    },
+    "policies": [
+      {
+        "provider": "Star Health",
+        "policy_no": "5678",
+        "status": "ACTIVE",
+        "status_label": "Active"
+      }
+    ],
+    "visits_title": "Insurance noted at booking",
+    "visits": [
+      {
+        "date": "2026-12-18",
+        "status_label": "Self-pay"
+      }
+    ]
   }
 }

@@ -36,7 +36,8 @@ INSURANCE = {"INSURED": chat_texts.INSURED, "SELF_PAY": chat_texts.SELF_PAY, "NO
 CHANGES = {"doctor": chat_texts.CHANGE_DOCTOR, "time": chat_texts.CHANGE_TIME, "reason": chat_texts.CHANGE_REASON,
            "insurance": chat_texts.CHANGE_INSURANCE, "patient": chat_texts.CHANGE_PATIENT}
 
-_MENU = {"btn_my_appts": "My appointments", "btn_main_menu": "Main Menu", "btn_book_appt": "Book an appointment"}
+_MENU = {"btn_my_appts": "My appointments", "btn_main_menu": "Main Menu", "btn_book_appt": "Book an appointment",
+         "btn_cat_billing": "Billing & Payments"}
 
 # A booking is made of these. A new idempotency key is needed when one of them changes.
 _DETAILS = ("patient_id", "doctor_id", "date", "time", "visit_reason")
@@ -453,7 +454,7 @@ _INSURANCE_WORDS = (
 )
 
 
-def _typed_insurance(turn: Turn, text: str) -> Optional[str]:
+def typed_insurance(turn: Turn, text: str) -> Optional[str]:
     cleaned = text.strip(" .!").lower()
     for status, title in INSURANCE.items():
         if cleaned == say(turn, title).lower():
@@ -578,7 +579,7 @@ def _typed_answer(turn: Turn, flow: Flow, text: str) -> Optional[Answer]:
             return None
         return _next(turn, _with(data, visit_reason=_reason(text)))
     if step == "insurance":
-        status = _typed_insurance(turn, text)
+        status = typed_insurance(turn, text)
         if status:
             return _next(turn, _with(data, insurance=status))
     if step == "confirm":
