@@ -163,7 +163,14 @@ For developers: this file is made from `src/i18n/strings.ts`. Put corrections th
 | bookAnAppointment | Book an appointment | அப்பாயிண்ட்மெண்ட் முன்பதிவு செய் |
 | bookAppointment | Book appointment | அப்பாயிண்ட்மெண்ட் முன்பதிவு |
 | search | Search | தேடு |
-| searchHint | Search doctor, department or symptom | மருத்துவர், துறை அல்லது அறிகுறியைத் தேடு |
+| searchHint | Search doctor or symptom | மருத்துவர் அல்லது அறிகுறியைத் தேடு |
+| forPatient | For {name} | {name} அவர்களுக்கு |
+| today | Today | இன்று |
+| tomorrow | Tomorrow | நாளை |
+| inMinutes | in {count} min | {count} நிமிடத்தில் |
+| inOneHour | in 1 hour | 1 மணி நேரத்தில் |
+| inHours | in {count} hours | {count} மணி நேரத்தில் |
+| directions | Directions | வழி |
 | quickActions | Quick actions | விரைவுச் செயல்கள் |
 | findDoctor | Find a doctor | மருத்துவரைக் கண்டறி |
 | askTheAssistant | Ask the assistant | உதவியாளரிடம் கேள் |
@@ -466,7 +473,14 @@ For developers: this file is made from `src/i18n/strings.ts`. Put corrections th
 | bookAnAppointment | Book an appointment | अपॉइंटमेंट बुक करें |
 | bookAppointment | Book appointment | अपॉइंटमेंट बुक करें |
 | search | Search | खोजें |
-| searchHint | Search doctor, department or symptom | डॉक्टर, विभाग या लक्षण खोजें |
+| searchHint | Search doctor or symptom | डॉक्टर या लक्षण खोजें |
+| forPatient | For {name} | {name} के लिए |
+| today | Today | आज |
+| tomorrow | Tomorrow | कल |
+| inMinutes | in {count} min | {count} मिनट में |
+| inOneHour | in 1 hour | 1 घंटे में |
+| inHours | in {count} hours | {count} घंटे में |
+| directions | Directions | रास्ता देखें |
 | quickActions | Quick actions | त्वरित विकल्प |
 | findDoctor | Find a doctor | डॉक्टर खोजें |
 | askTheAssistant | Ask the assistant | सहायक से पूछें |
@@ -769,7 +783,14 @@ For developers: this file is made from `src/i18n/strings.ts`. Put corrections th
 | bookAnAppointment | Book an appointment | అపాయింట్‌మెంట్ బుక్ చేయండి |
 | bookAppointment | Book appointment | అపాయింట్‌మెంట్ బుక్ చేయండి |
 | search | Search | వెతకండి |
-| searchHint | Search doctor, department or symptom | డాక్టర్, విభాగం లేదా లక్షణం వెతకండి |
+| searchHint | Search doctor or symptom | డాక్టర్ లేదా లక్షణం వెతకండి |
+| forPatient | For {name} | {name} కోసం |
+| today | Today | ఈరోజు |
+| tomorrow | Tomorrow | రేపు |
+| inMinutes | in {count} min | {count} నిమిషాల్లో |
+| inOneHour | in 1 hour | 1 గంటలో |
+| inHours | in {count} hours | {count} గంటల్లో |
+| directions | Directions | దారి చూపండి |
 | quickActions | Quick actions | త్వరిత ఎంపికలు |
 | findDoctor | Find a doctor | డాక్టర్‌ను కనుగొనండి |
 | askTheAssistant | Ask the assistant | సహాయకుడిని అడగండి |
@@ -1072,7 +1093,14 @@ For developers: this file is made from `src/i18n/strings.ts`. Put corrections th
 | bookAnAppointment | Book an appointment | അപ്പോയിന്റ്മെന്റ് ബുക്ക് ചെയ്യുക |
 | bookAppointment | Book appointment | അപ്പോയിന്റ്മെന്റ് ബുക്ക് ചെയ്യുക |
 | search | Search | തിരയുക |
-| searchHint | Search doctor, department or symptom | ഡോക്ടർ, വിഭാഗം അല്ലെങ്കിൽ രോഗലക്ഷണം തിരയുക |
+| searchHint | Search doctor or symptom | ഡോക്ടർ അല്ലെങ്കിൽ രോഗലക്ഷണം തിരയുക |
+| forPatient | For {name} | {name} എന്നയാൾക്ക് |
+| today | Today | ഇന്ന് |
+| tomorrow | Tomorrow | നാളെ |
+| inMinutes | in {count} min | {count} മിനിറ്റിൽ |
+| inOneHour | in 1 hour | 1 മണിക്കൂറിൽ |
+| inHours | in {count} hours | {count} മണിക്കൂറിൽ |
+| directions | Directions | വഴി കാണുക |
 | quickActions | Quick actions | വേഗത്തിലുള്ള സേവനങ്ങൾ |
 | findDoctor | Find a doctor | ഡോക്ടറെ കണ്ടെത്തുക |
 | askTheAssistant | Ask the assistant | സഹായിയോട് ചോദിക്കുക |
@@ -1375,7 +1403,14 @@ For developers: this file is made from `src/i18n/strings.ts`. Put corrections th
 | bookAnAppointment | Book an appointment | ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ ಬುಕ್ ಮಾಡಿ |
 | bookAppointment | Book appointment | ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ ಬುಕ್ ಮಾಡಿ |
 | search | Search | ಹುಡುಕಿ |
-| searchHint | Search doctor, department or symptom | ವೈದ್ಯರು, ವಿಭಾಗ ಅಥವಾ ರೋಗಲಕ್ಷಣ ಹುಡುಕಿ |
+| searchHint | Search doctor or symptom | ವೈದ್ಯರು ಅಥವಾ ರೋಗಲಕ್ಷಣ ಹುಡುಕಿ |
+| forPatient | For {name} | {name} ಅವರಿಗಾಗಿ |
+| today | Today | ಇಂದು |
+| tomorrow | Tomorrow | ನಾಳೆ |
+| inMinutes | in {count} min | {count} ನಿಮಿಷಗಳಲ್ಲಿ |
+| inOneHour | in 1 hour | 1 ಗಂಟೆಯಲ್ಲಿ |
+| inHours | in {count} hours | {count} ಗಂಟೆಗಳಲ್ಲಿ |
+| directions | Directions | ದಾರಿ ನೋಡಿ |
 | quickActions | Quick actions | ತ್ವರಿತ ಆಯ್ಕೆಗಳು |
 | findDoctor | Find a doctor | ವೈದ್ಯರನ್ನು ಹುಡುಕಿ |
 | askTheAssistant | Ask the assistant | ಸಹಾಯಕರನ್ನು ಕೇಳಿ |
@@ -1678,7 +1713,14 @@ For developers: this file is made from `src/i18n/strings.ts`. Put corrections th
 | bookAnAppointment | Book an appointment | اپائنٹمنٹ بک کریں |
 | bookAppointment | Book appointment | اپائنٹمنٹ بک کریں |
 | search | Search | تلاش کریں |
-| searchHint | Search doctor, department or symptom | ڈاکٹر، شعبہ یا علامت تلاش کریں |
+| searchHint | Search doctor or symptom | ڈاکٹر یا علامت تلاش کریں |
+| forPatient | For {name} | برائے {name} |
+| today | Today | آج |
+| tomorrow | Tomorrow | کل |
+| inMinutes | in {count} min | {count} منٹ میں |
+| inOneHour | in 1 hour | 1 گھنٹے میں |
+| inHours | in {count} hours | {count} گھنٹے میں |
+| directions | Directions | راستہ دیکھیں |
 | quickActions | Quick actions | فوری اختیارات |
 | findDoctor | Find a doctor | ڈاکٹر تلاش کریں |
 | askTheAssistant | Ask the assistant | معاون سے پوچھیں |

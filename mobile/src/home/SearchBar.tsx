@@ -20,10 +20,13 @@ export function SearchBar({ onSearch, disabled }: { onSearch: (text: string) => 
         accessibilityLabel={t('searchHint')}
         placeholder={t('searchHint')}
         placeholderTextColor={palette.placeholder}
+        // Several lines, because one line cuts the hint off when the letters are large. Enter still searches.
+        multiline
+        submitBehavior="blurAndSubmit"
         returnKeyType="search"
         maxLength={200}
         value={text}
-        onChangeText={setText}
+        onChangeText={(next) => setText(next.replace(/\s*\n\s*/g, ' '))}
         onSubmitEditing={search}
         style={styles.input}
       />

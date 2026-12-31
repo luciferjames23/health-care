@@ -23,7 +23,7 @@ export const API_URL_PROBLEM: 'missing' | 'not-https' | null = !raw
 export const API_BASE_URL = API_URL_PROBLEM ? '' : raw.endsWith(API_PREFIX) ? raw : raw + API_PREFIX;
 
 /** Shown in development only, to tell which version a phone has loaded. Change it with each test round. */
-export const DEV_BUILD = '16';
+export const DEV_BUILD = '17';
 
 /** For the sign-in screen in development: what is wrong with the URL, else only its host name. */
 export const API_URL_STATUS = API_URL_PROBLEM ?? raw.slice('https://'.length).split(/[/?#]/)[0].split('@').pop() ?? '';

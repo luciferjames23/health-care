@@ -100,7 +100,7 @@ export default function TabsLayout() {
                   options={{
                     title: t('myAppointments'),
                     tabBarLabel: tabLabel(t('tabAppointments')),
-                    tabBarAccessibilityLabel: t('myAppointments'),
+                    tabBarAccessibilityLabel: t('tabAppointments'),
                     tabBarIcon: tabIcon('calendar'),
                     headerShown: false,
                   }}

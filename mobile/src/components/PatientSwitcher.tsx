@@ -8,8 +8,8 @@ import { Popup } from './Popup';
 import { Chip, palette, radius, space, TOUCH, type, useTheme } from '../ui';
 import { ActionButton, LoadState } from './ui';
 
-/** Chip with the chosen patient. Opens the list of the account's patients. */
-export function PatientSwitcher() {
+/** Chip with the chosen patient. Opens the list of the account's patients. `wrap` shows all of a long name. */
+export function PatientSwitcher({ wrap = false }: { wrap?: boolean }) {
   const t = useTranslate();
   const colors = useTheme();
   const { patients, selected, select, reload, busy, error } = usePatients();
@@ -17,7 +17,7 @@ export function PatientSwitcher() {
 
   return (
     <>
-      <View style={styles.trigger}>
+      <View style={wrap ? styles.whole : styles.trigger}>
         <Chip
           icon="people-outline"
           label={selected?.name ?? t('patient')}
@@ -25,6 +25,7 @@ export function PatientSwitcher() {
           onPress={() => setOpen(true)}
           opensList
           compact
+          wrap={wrap}
         />
       </View>
       <Popup visible={open} onClose={() => setOpen(false)}>
@@ -69,6 +70,7 @@ export function PatientSwitcher() {
 const styles = StyleSheet.create({
   // A long name does not push the title out of a header.
   trigger: { flexShrink: 1, maxWidth: 200 },
+  whole: { flexShrink: 1, maxWidth: '100%' },
   sheet: { maxHeight: '80%', padding: space.l, gap: space.m, borderRadius: radius.l, backgroundColor: palette.card },
   title: { ...type.heading, color: palette.text },
   option: {

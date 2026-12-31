@@ -7,7 +7,9 @@ import { Linking } from 'react-native';
 
 import { api, publicApi } from '../api/client';
 import type { Appointment, ChatLanguage, HospitalConfig } from '../api/types';
+import { nearDay, timeUntil } from '../formatDate';
 import { greetingKey } from '../home/Greeting';
+import { columns } from '../home/QuickActions';
 import { translate, type TextKey } from '../i18n/strings';
 import { firstName } from '../patients/family';
 import { clearLanguage, forgetLastLanguage } from '../storage/chatLanguage';
@@ -131,14 +133,16 @@ test('the top has the logo, the name of the hospital, a greeting and the buttons
   }
 });
 
-test('a logo that cannot be loaded, or is not https, becomes an icon', async () => {
+test('a logo that cannot be loaded, or is not https, becomes the initial of the hospital', async () => {
   await open();
   await fireEvent(screen.getByTestId('hospital-logo'), 'error');
   expect(screen.queryByTestId('hospital-logo')).toBeNull();
+  expect(screen.getByText('E', { includeHiddenElements: true })).toBeTruthy();
   await screen.unmount();
   hospital = { ...HOSPITAL, logo_url: 'http://example.org/logo.png' };
   await open();
   expect(screen.queryByTestId('hospital-logo')).toBeNull();
+  expect(screen.getByText('E', { includeHiddenElements: true })).toBeTruthy();
 });
 
 test('the greeting follows the clock, and the name is the first name', () => {
@@ -155,6 +159,7 @@ test('the next appointment is the soonest one, with Reschedule and Call', async 
   const card = within(screen.getByTestId('next-appointment'));
   for (const text of ['Fri 18 Dec', '5:30 pm', 'Dr. Test', 'Cardiology', 'Confirmed']) expect(card.getByText(text)).toBeTruthy();
   expect(screen.queryByText('Dr. Later')).toBeNull();
+  expect(screen.queryByText(/^For /)).toBeNull(); // the account holder's own
 
   await tap('Call');
   expect(openURL.mock.calls).toEqual([['tel:04400000001']]);
@@ -172,12 +177,12 @@ test('a tap on the next appointment opens it', async () => {
   expect(screen).toHavePathname('/appointments/APT1');
 });
 
-test('no Reschedule when the server does not allow it, and no Call without a number', async () => {
-  hospital = { ...HOSPITAL, support_phone: null };
+test('no Reschedule when the server does not allow it, and no Call or Directions without a number or a map', async () => {
+  hospital = { ...HOSPITAL, support_phone: null, map_url: null };
   coming = { 1: [appointment('APT1', { can_reschedule: false })] };
   await open();
   expect(screen.getByText('Dr. Test')).toBeTruthy();
-  for (const name of ['Reschedule', 'Call']) expect(screen.queryByRole('button', { name })).toBeNull();
+  for (const name of ['Reschedule', 'Call', 'Directions']) expect(screen.queryByRole('button', { name })).toBeNull();
 });
 
 test('without an appointment there is a way to book one', async () => {
@@ -195,6 +200,7 @@ test('another patient has another next appointment', async () => {
   await fireEvent.press(screen.getByRole('radio', { name: 'Kavya Rao' }));
   await settle();
   expect(screen.getByText('Dr. Child')).toBeTruthy();
+  expect(screen.getByText('For Kavya Rao')).toBeTruthy();
   expect(screen.queryByText('Dr. Test')).toBeNull();
   expect(screen.getByText(/, Asha$/)).toBeTruthy(); // the owner is still the one who is greeted
 });
@@ -209,11 +215,46 @@ test('it loads again when the user comes back', async () => {
   expect(screen.getByText('No upcoming appointments.')).toBeTruthy();
 });
 
+test('Directions opens the map of the hospital', async () => {
+  await open();
+  await tap('Directions');
+  expect(openURL.mock.calls).toEqual([['https://maps.example.org/']]);
+});
+
+const en = (key: TextKey, values?: Record<string, string | number>) => translate('en', key, values);
+
+test('Today and Tomorrow are those of the hospital, not of the phone', () => {
+  const day = (now: string, date = '2026-12-18') => nearDay(en, date, new Date(now));
+  expect(day('2026-12-17T18:30:00Z')).toBe('Today'); // midnight in India
+  expect(day('2026-12-17T18:29:00Z')).toBe('Tomorrow');
+  expect(day('2026-12-18T18:30:00Z')).toBeNull();
+  expect(day('2026-12-16T12:00:00Z')).toBeNull();
+  expect(day('2026-12-31T12:00:00Z', '2027-01-01')).toBe('Tomorrow');
+  expect(day('2026-12-18T12:00:00Z', 'soon')).toBeNull();
+});
+
+test('the time until the appointment is there from 3 hours before', () => {
+  const at = (now: string) => timeUntil(en, '2026-12-18', '17:30', new Date(`2026-12-18T${now}+05:30`));
+  expect(['14:29:00', '14:30:00', '15:31:00', '16:00:00', '16:30:00', '16:31:00', '17:29:30', '17:30:00', '18:00:00'].map(at)).toEqual([
+    null, 'in 3 hours', 'in 1 hour', 'in 1 hour', 'in 1 hour', 'in 59 min', 'in 1 min', null, null,
+  ]);
+});
+
+test('the card has the badges, and they follow the clock', async () => {
+  const start = new Date(Date.now() + 330 * 60_000 + 61 * 60_000).toISOString();
+  coming = { 1: [appointment('APT1', { date: start.slice(0, 10), time: start.slice(11, 16) })] };
+  await open();
+  expect(screen.getByText(/^(Today|Tomorrow)$/)).toBeTruthy();
+  expect(screen.getByText('in 1 hour')).toBeTruthy();
+  await act(async () => void (await jest.advanceTimersByTimeAsync(3 * 60_000)));
+  expect(screen.getByText(/^in 5\d min$/)).toBeTruthy();
+});
+
 // ── search ──
 
 test('a symptom opens the chat, which sends it once', async () => {
   await open();
-  const box = screen.getByLabelText('Search doctor, department or symptom');
+  const box = screen.getByLabelText('Search doctor or symptom');
   expect(screen.getByRole('button', { name: 'Search' })).toBeDisabled();
   await fireEvent.changeText(box, '  I have a fever ');
   await fireEvent(box, 'submitEditing');
@@ -223,7 +264,7 @@ test('a symptom opens the chat, which sends it once', async () => {
   expect(screen.getByText('Answer')).toBeTruthy();
 
   await goTo('/');
-  expect(screen.getByLabelText('Search doctor, department or symptom').props.value).toBe('');
+  expect(screen.getByLabelText('Search doctor or symptom').props.value).toBe('');
   await goTo('/chat');
   expect(messages).toHaveLength(1);
 });
@@ -239,7 +280,7 @@ test('a search keeps what was being typed in the chat', async () => {
   await goTo('/chat');
   await fireEvent.changeText(screen.getByLabelText('Message'), 'my draft');
   await goTo('/');
-  await fireEvent.changeText(screen.getByLabelText('Search doctor, department or symptom'), 'cough');
+  await fireEvent.changeText(screen.getByLabelText('Search doctor or symptom'), 'cough');
   await tap('Search');
   expect(messages).toEqual([{ patient_id: 1, text: 'cough', language: 'en' }]);
   expect(screen.getByLabelText('Message').props.value).toBe('my draft');
@@ -249,7 +290,7 @@ test('a question is never sent for another patient', async () => {
   let finish = (_: unknown[]) => {};
   history = () => new Promise((resolve) => (finish = resolve));
   await open();
-  await fireEvent.changeText(screen.getByLabelText('Search doctor, department or symptom'), 'cough');
+  await fireEvent.changeText(screen.getByLabelText('Search doctor or symptom'), 'cough');
   await tap('Search'); // waits for the history
   expect(messages).toEqual([]);
   history = async () => [];
@@ -263,8 +304,15 @@ test('a question is never sent for another patient', async () => {
 
 // ── quick actions ──
 
+test('the tiles have as many columns as their labels allow', () => {
+  expect((['en', 'hi', 'ur', 'ta', 'ml'] as const).map((code) => columns(code, 360, 1))).toEqual([2, 2, 2, 1, 1]);
+  expect(columns('ur', 412, 1)).toBe(4);
+  expect(columns('en', 600, 1)).toBe(4);
+  expect(columns('en', 360, 2)).toBe(1);
+});
+
 test.each([
-  ['Book appointment', '/book'], ['My Appointments', '/appointments'], ['Find a doctor', '/book/doctors'],
+  ['Book appointment', '/book'], ['Appointments', '/appointments'], ['Find a doctor', '/book/doctors'],
   ['Ask the assistant', '/chat'], ['Hospital info', '/help'], ['Talk to staff', '/help'],
 ])('%s opens %s', async (name, path) => {
   await open();

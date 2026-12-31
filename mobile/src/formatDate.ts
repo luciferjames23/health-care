@@ -36,6 +36,34 @@ export function formatClock(t: Translate, time: string): string {
   return t(hour < 12 ? 'timeAm' : 'timePm', { time: `${hour % 12 || 12}:${match[2]}` });
 }
 
+// The server has the dates and times of the hospital, in India unless HOSPITAL_TIMEZONE says otherwise, and does not
+// tell the app its timezone. The phone's own may be another one, when the patient or the family is abroad.
+const HOSPITAL_OFFSET = 330 * 60_000;
+const DAY = 24 * 60 * 60_000;
+const NEAR_MINUTES = 180;
+
+/** "Today", "Tomorrow", or null for any other day. */
+export function nearDay(t: Translate, date: string, now: Date): string | null {
+  const found = parts(date);
+  if (!found) return null;
+  const today = Math.floor((now.getTime() + HOSPITAL_OFFSET) / DAY);
+  const days = Date.UTC(found[0], found[1] - 1, found[2]) / DAY - today;
+  return days === 0 ? t('today') : days === 1 ? t('tomorrow') : null;
+}
+
+/** "in 40 min" or "in 2 hours" up to 3 hours before, else null. Hours are rounded down: nobody should come late. */
+export function timeUntil(t: Translate, date: string, time: string, now: Date): string | null {
+  const found = parts(date);
+  const clock = /^(\d{1,2}):(\d{2})/.exec(time);
+  if (!found || !clock) return null;
+  const at = Date.UTC(found[0], found[1] - 1, found[2], Number(clock[1]), Number(clock[2])) - HOSPITAL_OFFSET;
+  const minutes = Math.ceil((at - now.getTime()) / 60_000);
+  if (minutes <= 0 || minutes > NEAR_MINUTES) return null;
+  if (minutes < 60) return t('inMinutes', { count: minutes });
+  const hours = Math.floor(minutes / 60);
+  return hours === 1 ? t('inOneHour') : t('inHours', { count: hours });
+}
+
 /** The time on the phone's clock. */
 export function formatTime(t: Translate, time: Date): string {
   return formatClock(t, `${time.getHours()}:${String(time.getMinutes()).padStart(2, '0')}`);

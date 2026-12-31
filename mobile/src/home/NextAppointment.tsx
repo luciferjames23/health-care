@@ -4,11 +4,13 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { Appointment } from '../api/types';
 import { StatusBadge } from '../appointments/StatusBadge';
-import { formatClock, formatDate } from '../formatDate';
-import { openDialler, phoneNumber } from '../hospital/contact';
+import { formatClock, formatDate, nearDay, timeUntil } from '../formatDate';
+import { filled, openDialler, openMap, phoneNumber } from '../hospital/contact';
 import { useHospital } from '../hospital/HospitalContext';
 import { useTranslate } from '../i18n/LanguageContext';
-import { Button, Card, EmptyState, palette, SectionTitle, SkeletonCard, space, type, useTheme } from '../ui';
+import { usePatients } from '../patients/PatientContext';
+import { Badge, Button, Card, EmptyState, palette, SectionTitle, SkeletonCard, space, type, useTheme } from '../ui';
+import { useNow } from './useNow';
 
 interface NextAppointmentProps {
   loading: boolean;
@@ -45,8 +47,13 @@ function Details({ appointment }: { appointment: Appointment }) {
   const router = useRouter();
   const { primary } = useTheme();
   const { config } = useHospital();
+  const { selected } = usePatients();
+  const now = useNow();
   const desk = phoneNumber(config?.support_phone);
+  const map = filled(config?.map_url);
   const { booking_id: id, doctor_name, department, date, time, status, can_reschedule } = appointment;
+  const day = date && nearDay(t, date, now);
+  const until = date && time && timeUntil(t, date, time, now);
   return (
     <Card>
       <Pressable
@@ -57,6 +64,12 @@ function Details({ appointment }: { appointment: Appointment }) {
         onPress={() => router.navigate({ pathname: '/appointments/[id]', params: { id } }, { withAnchor: true })}
         style={({ pressed }) => [styles.details, pressed && styles.pressed]}
       >
+        {selected && !selected.is_self && <Text style={styles.patient}>{t('forPatient', { name: selected.name })}</Text>}
+        <View style={styles.badges}>
+          {!!day && <Badge label={day} tone="info" />}
+          {!!until && <Badge label={until} tone="warning" />}
+          <StatusBadge status={status} />
+        </View>
         <View style={styles.when}>
           {!!date && (
             <View style={styles.fact}>
@@ -73,9 +86,8 @@ function Details({ appointment }: { appointment: Appointment }) {
         </View>
         <Text style={styles.doctor}>{doctor_name ?? t('doctor')}</Text>
         {!!department && <Text style={styles.department}>{department}</Text>}
-        <StatusBadge status={status} />
       </Pressable>
-      {(can_reschedule || desk) && (
+      {(can_reschedule || map || desk) && (
         <View style={styles.buttons}>
           {can_reschedule && (
             <View style={styles.button}>
@@ -87,6 +99,11 @@ function Details({ appointment }: { appointment: Appointment }) {
                   router.navigate({ pathname: '/appointments/reschedule/[id]', params: { id } }, { withAnchor: true })
                 }
               />
+            </View>
+          )}
+          {map && (
+            <View style={styles.button}>
+              <Button title={t('directions')} icon="navigate-outline" variant="secondary" onPress={() => void openMap(map, t)} />
             </View>
           )}
           {desk && (
@@ -103,6 +120,8 @@ function Details({ appointment }: { appointment: Appointment }) {
 const styles = StyleSheet.create({
   details: { gap: space.xs },
   pressed: { opacity: 0.6 },
+  patient: { ...type.small, color: palette.muted, fontWeight: '600' },
+  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: space.s },
   when: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.l, rowGap: space.xs },
   fact: { flexDirection: 'row', alignItems: 'center', gap: space.s },
   strong: { ...type.strong, color: palette.text },

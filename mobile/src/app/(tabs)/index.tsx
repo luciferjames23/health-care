@@ -132,7 +132,7 @@ function PatientsDebug() {
 // Every text has its own color: Android's default one turns white when the phone is in dark mode.
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: palette.background },
-  container: { padding: space.l, paddingBottom: space.xxl, gap: space.m },
+  container: { padding: space.l, paddingBottom: 2 * space.xxl, gap: space.m },
   registered: { flexDirection: 'row', alignItems: 'center', gap: space.m },
   registeredText: { ...type.strong, flex: 1, color: palette.text },
 });

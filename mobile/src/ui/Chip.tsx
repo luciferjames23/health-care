@@ -17,6 +17,8 @@ interface ChipProps {
   opensList?: boolean;
   /** Lower, for a header. The area that can be tapped stays 48 dp. */
   compact?: boolean;
+  /** A long label goes on below, where there is room for it, and is not cut off. */
+  wrap?: boolean;
   /** When the text alone does not say what the chip does. */
   accessibilityLabel?: string;
 }
@@ -29,6 +31,7 @@ export function Chip({
   icon,
   opensList = false,
   compact = false,
+  wrap = !opensList,
   accessibilityLabel,
 }: ChipProps) {
   const colors = useTheme();
@@ -50,7 +53,7 @@ export function Chip({
       ]}
     >
       {icon && <Ionicons name={icon} color={color} size={18} />}
-      <Text numberOfLines={opensList ? 1 : undefined} style={[styles.text, { color }]}>
+      <Text numberOfLines={wrap ? undefined : 1} style={[styles.text, { color }]}>
         {label}
       </Text>
       {opensList && <Ionicons name="chevron-down" color={color} size={16} />}
