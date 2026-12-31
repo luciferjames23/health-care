@@ -16,6 +16,7 @@ import type { OtpRequestResult, OtpVerifyNewUser, OtpVerifyResult } from '../api
 import { useAuth } from '../auth/AuthContext';
 import { onlyDigits } from '../auth/phone';
 import { useSingleRequest } from '../auth/useSingleRequest';
+import { InactiveRecord } from '../hospital/InactiveRecord';
 import { getDeviceId } from '../storage/deviceId';
 
 // About the height of the status bar and title bar above this screen.
@@ -98,7 +99,11 @@ function OtpForm({ phone, firstExpiresAt, firstResendAt }: { phone: string; firs
         <Text style={styles.text}>
           {expiresIn > 0 ? `Code expires in ${formatTime(expiresIn)}` : 'This code has expired. Request a new one.'}
         </Text>
-        {error && <Text style={styles.error}>{error.message}</Text>}
+        {error?.error_code === 'RECORD_INACTIVE' ? (
+          <InactiveRecord />
+        ) : (
+          error && <Text style={styles.error}>{error.message}</Text>
+        )}
         <Button title="Verify" onPress={verify} disabled={busy || otp.length !== 6 || expiresIn === 0} />
         <Button
           title={resendIn > 0 ? `Resend code in ${resendIn}s` : 'Resend code'}

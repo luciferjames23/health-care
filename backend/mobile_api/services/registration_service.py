@@ -6,6 +6,7 @@
   same patient and never creates another.
 - The phone number always comes from the token. Patients are created by services.patient_service, which
   also gives WhatsApp registrations their patient ID.
+- A number whose patients are all inactive cannot register: the front desk has to look at the record.
 - Names, dates of birth, phone numbers and tokens are never logged.
 """
 import logging
@@ -14,7 +15,7 @@ import secrets
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
-from mobile_api.errors import NOT_REGISTERED, RATE_LIMITED, UNAUTHORIZED, MobileError
+from mobile_api.errors import NOT_REGISTERED, RATE_LIMITED, RECORD_INACTIVE, UNAUTHORIZED, MobileError
 from mobile_api.services import dependent_service, patient_scope, repo, token_service
 
 logger = logging.getLogger("mobile_api.registration")
@@ -37,8 +38,16 @@ def not_registered() -> MobileError:
     return MobileError(404, NOT_REGISTERED, "This phone number is not registered with the hospital")
 
 
+def _refuse_inactive(cur, phone: str) -> None:
+    """For a number without an active patient. Only after the OTP, so nobody can look up other people's numbers."""
+    if repo.phone_has_any_patient(cur, phone):
+        raise MobileError(403, RECORD_INACTIVE,
+                          "Your record needs the hospital's help. Please contact the front desk.")
+
+
 def issue_token(cur, phone: str, device_id: Optional[str]) -> Dict[str, Any]:
     """The answer to a correct OTP of a number without a patient."""
+    _refuse_inactive(cur, phone)
     token = secrets.token_urlsafe(48)
     now = _now()
     repo.registration_insert(cur, phone, token_service.hash_refresh_token(token), SCOPE, device_id,
@@ -54,6 +63,8 @@ def _signed_in(cur, row: Dict[str, Any], patient_id: int) -> Dict[str, Any]:
     account = patient_scope.load_account_patients(row["phone"], cur=cur)
     patient = next((p for p in account.summaries() if p["id"] == patient_id), None)
     if patient is None:  # deactivated since
+        if account.primary_id is None:
+            _refuse_inactive(cur, row["phone"])
         raise _invalid_token()
     tokens = token_service.issue_tokens(cur, row["phone"], account.primary_id, row.get("device_id"))
     return {**tokens, "patient": patient, "patients": account.summaries()}
@@ -75,6 +86,8 @@ def register(token: str, first_name: str, last_name: str, date_of_birth: date, g
         dependent_service.check_date_of_birth(date_of_birth)
         phone = row["phone"]
         repo.lock_phone(cur, phone)
+        if patient_scope.load_account_patients(phone, cur=cur).primary_id is None:
+            _refuse_inactive(cur, phone)
         patient_id = repo.patient_find_identical(cur, first_name, last_name, date_of_birth, phone)
         if patient_id is None:
             if repo.registration_count_since(cur, phone, now - timedelta(days=1)) >= MAX_PER_PHONE_PER_DAY:

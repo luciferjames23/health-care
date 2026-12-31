@@ -158,14 +158,13 @@ def test_duplicate_signs_in_to_the_existing_patient(client, fake_db, whatsapp):
 
 def test_3_registrations_per_phone_per_day(client, fake_db, whatsapp, clock):
     def one_more(name):
-        for patient in fake_db.patients:
-            patient["status"] = "INACTIVE"
+        fake_db.patients.clear()  # otherwise the number signs in
         clock.advance(hours=1)
         return register(client, new_token(client, whatsapp), first_name=name)
 
     assert [one_more(name).status_code for name in ("Aa", "Bb", "Cc")] == [200] * 3
     assert_error(one_more("Dd"), 429, "RATE_LIMITED")
-    assert len(fake_db.patients) == 3
+    assert fake_db.patients == [] and len(fake_db.registration_audit) == 3
     clock.advance(hours=22)
     assert one_more("Dd").status_code == 200
 
@@ -176,6 +175,46 @@ def test_20_registrations_per_ip_per_hour(client, fake_db):
     assert_error(register(client, "x" * 64), 429, "RATE_LIMITED")
     fake_db.add_patient(1, phone=PHONE)
     assert request_otp(client).status_code == 202  # counted separately
+
+
+# ─── Only inactive patients ──────────────────────────────────────────────────
+
+def assert_needs_the_hospital(response):
+    body = assert_error(response, 403, "RECORD_INACTIVE")
+    assert body["message"] == "Your record needs the hospital's help. Please contact the front desk."
+
+
+@pytest.mark.parametrize("link", [{"phone": NEW}, {"phone": "+919810000001", "whatsapp_number": NEW},
+                                  {"guardian_phone": NEW, "is_dependent": True}])
+def test_number_with_only_inactive_patients_cannot_register(client, fake_db, whatsapp, link):
+    fake_db.add_patient(1, status="INACTIVE", **link)
+    assert request_otp(client, NEW).status_code == 202  # says nothing before the number is verified
+    assert_needs_the_hospital(verify(client, sent_code(whatsapp), NEW))
+    assert fake_db.registrations == [] and fake_db.refresh_tokens == [] and len(fake_db.patients) == 1
+
+
+def test_one_active_patient_is_enough_to_sign_in(client, fake_db, whatsapp):
+    fake_db.add_patient(1, phone=NEW, status="INACTIVE")
+    fake_db.add_patient(2, phone=NEW)
+    assert [p["id"] for p in login(client, whatsapp, NEW)["patients"]] == [2]
+
+
+def test_patients_that_became_inactive_after_the_token(client, fake_db, whatsapp):
+    token = new_token(client, whatsapp)
+    fake_db.add_patient(1, phone=NEW, status="INACTIVE")
+    assert_needs_the_hospital(register(client, token))
+    assert len(fake_db.patients) == 1
+
+    fake_db.patients.clear()
+    assert register(client, token).status_code == 200
+    fake_db.patients[0]["status"] = "INACTIVE"
+    assert_needs_the_hospital(register(client, token))  # a retry
+
+
+def test_switched_off_keeps_the_old_answer_for_inactive_patients(client, fake_db, monkeypatch):
+    monkeypatch.setenv("SELF_REGISTRATION_ENABLED", "false")
+    fake_db.add_patient(1, phone=NEW, status="INACTIVE")
+    assert_error(request_otp(client, NEW), 404, "NOT_REGISTERED")
 
 
 # ─── SELF_REGISTRATION_ENABLED ───────────────────────────────────────────────

@@ -152,6 +152,16 @@ def patients_for_phone(cur, phone: str) -> List[Dict[str, Any]]:
     return [_row(cur, r) for r in cur.fetchall()]
 
 
+def phone_has_any_patient(cur, phone: str) -> bool:
+    """Of any status, by the same phone columns as patients_for_phone."""
+    cur.execute(
+        f"SELECT EXISTS (SELECT 1 FROM patients WHERE {get_phone_query_condition()} "
+        "OR RIGHT(REGEXP_REPLACE(COALESCE(guardian_phone, ''), '[^0-9]', '', 'g'), 10) = %s)",
+        get_phone_query_params(phone) + (normalize_phone(phone) or phone,),
+    )
+    return bool(cur.fetchone()[0])
+
+
 # ─── patient create / update ─────────────────────────────────────────────────
 
 PATIENT_EDITABLE_FIELDS = ("first_name", "last_name", "date_of_birth", "gender", "email", "relationship_to_contact")

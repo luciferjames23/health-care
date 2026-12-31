@@ -10,6 +10,7 @@ import { useSingleRequest } from '../auth/useSingleRequest';
 import { Choice } from '../components/Choice';
 import { DateField } from '../components/DateField';
 import { ActionButton, colors } from '../components/ui';
+import { InactiveRecord } from '../hospital/InactiveRecord';
 import { isRtl, type TextKey } from '../i18n/strings';
 import { checkRegistration, GENDERS, tidy, type MemberValues } from '../patients/family';
 import { phoneLanguage, saveChatLanguage } from '../storage/chatLanguage';
@@ -119,7 +120,8 @@ function RegisterForm({ token }: { token: string }) {
           disabled={busy}
         />
         {fieldError('gender')}
-        {error && (
+        {error?.error_code === 'RECORD_INACTIVE' && <InactiveRecord />}
+        {error && error.error_code !== 'RECORD_INACTIVE' && (
           <Text accessibilityLiveRegion="polite" style={styles.error}>
             {error.error_code === 'NOT_REGISTERED' ? error.message : t(ERRORS[error.error_code] ?? 'registrationFailed')}
           </Text>

@@ -119,6 +119,45 @@ test.each([
   expect(screen.getByLabelText('First name')).toHaveDisplayValue(' Asha ');
 });
 
+describe('a number with only inactive patients', () => {
+  const message = "Your record needs the hospital's help. Please contact the front desk.";
+  const inactive = { error_code: 'RECORD_INACTIVE', message: 'x' };
+  const serve = (support_phone: string | null, refusedUrl: string) => {
+    const others = publicApi.defaults.adapter as AxiosAdapter;
+    publicApi.defaults.adapter = async (config) => {
+      if (config.url === refusedUrl) return reply(config, 403, inactive);
+      if (config.url === '/hospital/config') {
+        return reply(config, 200, { name: 'Hospital', primary_color: '#000000', languages: [], support_phone });
+      }
+      return others(config);
+    };
+  };
+
+  test('is told to contact the front desk, with its number, instead of the form', async () => {
+    serve('+91 44 5550 0100', '/auth/otp/verify');
+    await openForm();
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Call front desk, +91 44 5550 0100' })).toBeTruthy();
+    expect(screen.queryByLabelText('First name')).toBeNull();
+  });
+
+  test('sees the message also when the hospital has no number', async () => {
+    serve(null, '/auth/otp/verify');
+    await openForm();
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.queryByText('Call front desk')).toBeNull();
+  });
+
+  test('is told on the form too', async () => {
+    serve('+91 44 5550 0100', '/auth/register');
+    await openForm();
+    await fillIn();
+    await press('Register');
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Call front desk, +91 44 5550 0100' })).toBeTruthy();
+  });
+});
+
 test('cancel returns to the phone screen', async () => {
   await openForm();
   await press('Cancel');
@@ -146,7 +185,7 @@ test('every text of the registration is translated', () => {
   const keys: TextKey[] = [
     'enterMobileNumber', 'welcome', 'registrationNote', 'register', 'registered', 'nameOnlyLetters',
     'registrationExpired', 'registrationLimit', 'registrationInvalid', 'registrationOffline', 'registrationFailed',
-    'firstName', 'lastName', 'optional', 'dateOfBirth', 'chooseDate', 'gender', 'male', 'female', 'otherGender',
+    'recordInactive', 'callFrontDesk', 'firstName', 'lastName', 'optional', 'dateOfBirth', 'chooseDate', 'gender', 'male', 'female', 'otherGender',
     'enterFirstName', 'nameNeedsLetters', 'enterDateOfBirth', 'dateInFuture', 'dateTooOld', 'chooseGender',
     'cancel', 'done', 'close',
   ];

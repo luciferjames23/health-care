@@ -227,6 +227,10 @@ class FakeDB:
     def registration_count_since(self, cur, phone, since):
         return sum(r["phone"] == phone and r["created_patient"] and r["used_at"] > since for r in self.registrations)
 
+    def phone_has_any_patient(self, cur, phone):
+        return any(last10(phone) in (last10(p["phone"]), last10(p["whatsapp_number"]), last10(p["guardian_phone"]))
+                   for p in self.patients)
+
     def patient_find_identical(self, cur, first_name, last_name, date_of_birth, phone):
         def key(*names):
             return [n.strip().lower() for n in names]
@@ -665,7 +669,7 @@ def connect_appointment_service(monkeypatch, fake_db):
 
 REPO_FUNCTIONS = [
     "registration_insert", "registration_get_for_update", "registration_use", "registration_count_since",
-    "patient_find_identical", "patient_register", "patient_registration_audit",
+    "phone_has_any_patient", "patient_find_identical", "patient_register", "patient_registration_audit",
     "lock_phone", "otp_latest", "otp_count_since", "otp_invalidate_active", "otp_insert", "otp_delete",
     "otp_set_attempts", "otp_consume", "refresh_insert", "refresh_get_for_update", "refresh_rotate",
     "refresh_revoke", "refresh_revoke_all", "patients_for_phone",
