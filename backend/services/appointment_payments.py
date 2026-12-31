@@ -168,10 +168,11 @@ def refund_appointment(appointment_id: int, patient_id: int, amount: Any, reason
     """
     Refunds `amount` for an appointment, allocated across its received payments (newest
     first) so it works when the appointment was paid in several parts (original fee plus
-    a reschedule balance). Each part is recorded through process_mock_refund, linked to the
-    original payment and the appointment. Never refunds more than the net amount paid.
+    a reschedule balance). Each part goes through process_refund (Razorpay or mock), linked to the
+    original payment and the appointment. `pending` is True while Razorpay is still
+    processing a part. Never refunds more than the net amount paid.
     """
-    from services.payment_refund_service import process_mock_refund
+    from services.payment_refund_service import process_refund
 
     requested = to_money(amount)
     if not appointment_id or requested <= 0:
@@ -183,7 +184,7 @@ def refund_appointment(appointment_id: int, patient_id: int, amount: Any, reason
         return [(pid, to_money(amt - refunded.get(pid, Decimal("0.00")))) for pid, amt in reversed(payments)]
 
     remaining = min(requested, get_appointment_amount_paid(appointment_id))
-    references, refunded_total, errors = [], Decimal("0.00"), []
+    references, refunded_total, errors, pending = [], Decimal("0.00"), [], False
     for payment_id, refundable in _with_cursor(_plan):
         if remaining <= 0:
             break
@@ -191,7 +192,7 @@ def refund_appointment(appointment_id: int, patient_id: int, amount: Any, reason
         if part <= 0:
             continue
         try:
-            res = process_mock_refund(
+            res = process_refund(
                 patient_id=patient_id,
                 refund_amount=float(part),
                 refund_reason=reason,
@@ -204,6 +205,7 @@ def refund_appointment(appointment_id: int, patient_id: int, amount: Any, reason
             continue
         if res.get("success"):
             references.append(res.get("refund_reference"))
+            pending = pending or res.get("status") == "PENDING"
             refunded_total += part
             remaining -= part
         else:
@@ -213,5 +215,6 @@ def refund_appointment(appointment_id: int, patient_id: int, amount: Any, reason
         "success": refunded_total > 0 and remaining <= 0,
         "refunded": to_money(refunded_total),
         "references": references,
+        "pending": pending,
         "error": "; ".join(errors) or None,
     }

@@ -3360,6 +3360,13 @@ RAZORPAY_REFUND_TEXTS = {
 }
 
 
+def refund_heading(pending: bool) -> str:
+    """How a chat reply names a refund: simulated, done, or on its way through Razorpay."""
+    if not payment_gateway_service.is_razorpay_enabled():
+        return "Mock Refund Processed"
+    return "Refund Started" if pending else "Refund Processed"
+
+
 def _razorpay_booking_failed_reply(conversation_code: str, state: dict, current_lang: str, row: dict) -> dict:
     """Paid, but the appointment could not be booked (payments.booking_status = FAILED)."""
     refund_text = RAZORPAY_REFUND_TEXTS.get(str(row.get("payment_status") or "").upper(),
@@ -7053,7 +7060,7 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                     )
                     if ref_res["success"]:
                         refund_msg = (
-                            f"\n\n💳 *Mock Refund Successful*\nRefund Amount: {fmt(ref_res['refunded'])}\n"
+                            f"\n\n💳 *{refund_heading(ref_res['pending'])}*\nRefund Amount: {fmt(ref_res['refunded'])}\n"
                             f"New Fee: {fmt(settlement['new_fee'])} (Originally Paid: {fmt(settlement['amount_paid'])})"
                         )
                     else:
@@ -7426,7 +7433,7 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                         conversation_code=conversation_code
                     )
                     if ref_res["success"]:
-                        refund_notice = f"\n\n💳 *Mock Refund Processed: {fmt(ref_res['refunded'])}*\nRefund Reference: {', '.join(ref_res['references'])}"
+                        refund_notice = f"\n\n💳 *{refund_heading(ref_res['pending'])}: {fmt(ref_res['refunded'])}*\nRefund Reference: {', '.join(ref_res['references'])}"
                     else:
                         print(f"[CANCELLATION_REFUND_ERR] appointment={appt_db_id} due={paid_amt} refunded={ref_res['refunded']} error={ref_res['error']}")
                         refund_notice = f"\n\n💳 *Refund of {fmt(paid_amt)} is pending.* Our billing desk will complete it and confirm with you."
@@ -7873,7 +7880,7 @@ def process_agent_message(conversation_code: str, patient_code: str, message_tex
                     settlement = appointment_payments.compute_reschedule_settlement(orig_paid, new_fee)
                     fmt = appointment_payments.format_inr
                     if settlement["refund_due"] > 0:
-                        fee_line = f"\nNew Fee: {fmt(settlement['new_fee'])} | Originally Paid: {fmt(settlement['amount_paid'])}\n💰 *Mock Refund: {fmt(settlement['refund_due'])}*"
+                        fee_line = f"\nNew Fee: {fmt(settlement['new_fee'])} | Originally Paid: {fmt(settlement['amount_paid'])}\n💰 *{'Refund' if payment_gateway_service.is_razorpay_enabled() else 'Mock Refund'}: {fmt(settlement['refund_due'])}*"
                     elif settlement["additional_due"] > 0:
                         fee_line = f"\nNew Fee: {fmt(settlement['new_fee'])} | Originally Paid: {fmt(settlement['amount_paid'])}\n💳 *Balance Due: {fmt(settlement['additional_due'])}*"
                     else:

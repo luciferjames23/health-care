@@ -12,6 +12,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import services.appointment_payments as ap  # noqa: E402
+from config.config import Config, check_payment_mode  # noqa: E402
 
 D = Decimal
 
@@ -118,6 +119,7 @@ def refund_env(monkeypatch, ledger):
         return {"success": True, "refund_reference": f"REF-{pid}-{len(calls)}"}
 
     import services.payment_refund_service as prs
+    monkeypatch.setattr(Config, "PAYMENT_MODE", "mock")
     monkeypatch.setattr(prs, "process_mock_refund", fake_refund)
     monkeypatch.setattr(ap, "get_appointment_amount_paid", lambda appt_id, cur=None: ap._net_paid(None, "appointment_id", appt_id))
     monkeypatch.setattr(ap, "_with_cursor", lambda fn, cur=None: fn(None))
@@ -146,6 +148,7 @@ def test_refund_failure_is_reported_not_hidden(ledger, monkeypatch):
 
     def failing(**kw):
         raise prs.PaymentError("db down", "DATABASE_ERROR")
+    monkeypatch.setattr(Config, "PAYMENT_MODE", "mock")
     monkeypatch.setattr(prs, "process_mock_refund", failing)
     monkeypatch.setattr(ap, "get_appointment_amount_paid", lambda appt_id, cur=None: D("499"))
     monkeypatch.setattr(ap, "_with_cursor", lambda fn, cur=None: fn(None))
@@ -158,3 +161,64 @@ def test_refund_failure_is_reported_not_hidden(ledger, monkeypatch):
 def test_nothing_to_refund():
     res = ap.refund_appointment(appointment_id=7, patient_id=9, amount=0, reason="x")
     assert res["success"] is False and res["error"] == "NOTHING_TO_REFUND"
+
+
+# ---------------------------------------------------------------------------
+# PAYMENT_MODE decides between Razorpay and simulated refunds
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("status, pending", [("SUCCESS", False), ("PENDING", True)])
+def test_razorpay_mode_refunds_through_razorpay(ledger, refund_env, monkeypatch, status, pending):
+    from services import razorpay_refund_service as rrs
+    monkeypatch.setattr(Config, "PAYMENT_MODE", "razorpay")
+    sent = []
+
+    def request_refund(payment_id, patient_id, amount, reason, **kw):
+        sent.append((payment_id, patient_id, amount, kw["appointment_id"]))
+        return {"refund_id": 1, "refund_reference": "REF1", "gateway_refund_id": "rfnd_1", "status": status,
+                "payment_status": "REFUNDED"}
+    monkeypatch.setattr(rrs, "request_refund", request_refund)
+    ledger["payments"] = [(1, 499)]
+    res = ap.refund_appointment(appointment_id=7, patient_id=9, amount=499, reason="cancel")
+    assert res["success"] and res["references"] == ["REF1"] and res["pending"] is pending
+    assert sent == [(1, 9, 499.0, 7)] and refund_env == []  # the mock refund never ran
+
+
+def test_refund_refused_by_razorpay_is_not_reported_as_done(ledger, refund_env, monkeypatch):
+    from services import razorpay_refund_service as rrs
+    monkeypatch.setattr(Config, "PAYMENT_MODE", "razorpay")
+
+    def refuse(*a, **kw):
+        raise rrs.RefundNotPossibleError("not paid through Razorpay", "NOT_A_RAZORPAY_PAYMENT")
+    monkeypatch.setattr(rrs, "request_refund", refuse)
+    ledger["payments"] = [(1, 499)]
+    res = ap.refund_appointment(appointment_id=7, patient_id=9, amount=499, reason="cancel")
+    assert res["success"] is False and "not paid through Razorpay" in res["error"] and refund_env == []
+
+
+def test_mock_functions_refuse_in_razorpay_mode(monkeypatch):
+    import services.payment_refund_service as prs
+    monkeypatch.setattr(Config, "PAYMENT_MODE", "razorpay")
+    monkeypatch.setattr(prs, "_get_conn", lambda: pytest.fail("database used"))
+    for call in (lambda: prs.process_mock_refund(9, 1, "x", original_payment_id=1), lambda: prs.process_mock_payment(9, 1)):
+        with pytest.raises(prs.PaymentError) as e:
+            call()
+        assert e.value.error_code == "MOCK_DISABLED"
+
+
+@pytest.mark.parametrize("environment, mode, starts", [
+    ("production", "mock", False), (" Production ", "mock", False), ("production", "razorpya", False),
+    ("production", "razorpay", True), ("development", "mock", True), ("", "mock", True)])
+def test_production_refuses_simulated_payments(monkeypatch, environment, mode, starts):
+    monkeypatch.setenv("ENVIRONMENT", environment)
+    monkeypatch.setattr(Config, "PAYMENT_MODE", mode)
+    if starts:
+        check_payment_mode()
+    else:
+        with pytest.raises(RuntimeError, match="PAYMENT_MODE"):
+            check_payment_mode()
+
+
+def test_main_checks_the_payment_mode_on_import():
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "main.py")
+    with open(path, encoding="utf-8") as fh:
+        assert "\ncheck_payment_mode()" in fh.read()

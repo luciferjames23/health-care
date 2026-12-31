@@ -23,7 +23,8 @@ if str(BASE_DIR) not in sys.path:
 
 from fastapi import Depends
 from api.auth_helper import get_current_user, require_staff  # refuses to start on an unsafe JWT key
-from config.config import Config
+from config.config import Config, check_payment_mode
+check_payment_mode()  # refuses to start with simulated payments in production
 from connectors.databricks_connector import DatabricksConnector
 # Safely import and mount available routers
 routers_to_mount = []

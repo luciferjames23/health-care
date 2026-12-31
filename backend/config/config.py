@@ -31,3 +31,11 @@ class Config:
 
     # Payment mode: 'mock' (default, existing MOCKTXN flow) or 'razorpay'.
     PAYMENT_MODE = (os.getenv("PAYMENT_MODE", "mock") or "mock").strip().lower()
+
+
+def check_payment_mode() -> None:
+    """Called by main.py on import: production must never take or refund simulated payments."""
+    production = (os.getenv("ENVIRONMENT") or "").strip().lower() == "production"
+    if production and Config.PAYMENT_MODE != "razorpay":
+        raise RuntimeError("PAYMENT_MODE must be 'razorpay' when ENVIRONMENT=production: any other value "
+                           "simulates payments and refunds. Refusing to start.")

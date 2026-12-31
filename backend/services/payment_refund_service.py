@@ -8,12 +8,20 @@ from typing import Optional, Dict, Any, Tuple
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import db_config
+from services import payment_gateway_service
 
 class PaymentError(Exception):
     def __init__(self, message: str, error_code: str = "PAYMENT_ERROR"):
         super().__init__(message)
         self.message = message
         self.error_code = error_code
+
+def _require_mock_mode() -> None:
+    """MOCKTXN payments and simulated refunds exist in PAYMENT_MODE=mock only."""
+    if payment_gateway_service.is_razorpay_enabled():
+        raise PaymentError("Simulated payments and refunds are disabled when PAYMENT_MODE is 'razorpay'.",
+                           "MOCK_DISABLED")
+
 
 def _get_conn():
     return db_config.get_db_connection()
@@ -34,6 +42,7 @@ def process_mock_payment(
     Executes and persists a mock payment atomically into the PostgreSQL database.
     Source of truth: `payments` table.
     """
+    _require_mock_mode()
     if amount <= 0:
         raise PaymentError("Payment amount must be greater than zero.", "INVALID_AMOUNT")
 
@@ -192,6 +201,49 @@ def process_mock_payment(
         conn.close()
 
 
+def process_refund(
+    patient_id: int,
+    refund_amount: float,
+    refund_reason: str,
+    original_payment_id: int,
+    appointment_id: Optional[int] = None,
+    bill_id: Optional[int] = None,
+    conversation_code: Optional[str] = None
+) -> Dict[str, Any]:
+    """
+    Refunds a payment: through the Razorpay refund API when PAYMENT_MODE is razorpay, simulated
+    in mock mode. `status` is SUCCESS, or PENDING while Razorpay is still processing it.
+    Raises PaymentError when nothing was (or will be) refunded.
+    """
+    if not payment_gateway_service.is_razorpay_enabled():
+        return process_mock_refund(
+            patient_id=patient_id, refund_amount=refund_amount, refund_reason=refund_reason,
+            original_payment_id=original_payment_id, appointment_id=appointment_id, bill_id=bill_id,
+            conversation_code=conversation_code)
+
+    if not refund_reason or not refund_reason.strip():
+        raise PaymentError("A valid refund reason is required.", "REFUND_REASON_REQUIRED")
+    from services import razorpay_refund_service
+    try:
+        refund = razorpay_refund_service.request_refund(
+            original_payment_id, patient_id, refund_amount, refund_reason.strip(),
+            appointment_id=appointment_id, bill_id=bill_id, conversation_code=conversation_code)
+    except razorpay_refund_service.RefundNotPossibleError as e:
+        raise PaymentError(str(e), e.code)
+    if refund["status"] == "FAILED":
+        raise PaymentError(f"Refund {refund['refund_reference']} failed at Razorpay.", "REFUND_FAILED")
+    return {
+        "success": True,
+        "refund_id": refund["refund_id"],
+        "refund_reference": refund["refund_reference"],
+        "gateway_refund_id": refund["gateway_refund_id"],
+        "original_payment_id": original_payment_id,
+        "refund_amount": float(refund_amount),
+        "payment_status": refund["payment_status"],
+        "status": refund["status"]
+    }
+
+
 def process_mock_refund(
     patient_id: int,
     refund_amount: float,
@@ -208,6 +260,7 @@ def process_mock_refund(
     Creates row in `refunds` table, links to `payments.id`, updates original payment status,
     and prevents duplicate or over-refunds.
     """
+    _require_mock_mode()
     if refund_amount <= 0:
         raise PaymentError("Refund amount must be greater than zero.", "INVALID_REFUND_AMOUNT")
 
