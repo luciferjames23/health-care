@@ -19,7 +19,7 @@ jest.mock('expo-secure-store', () => {
   };
 });
 
-const DEBUG = /Build|build|Last request|API URL/;
+const DEBUG = /Build|build|Last request|API URL|Reload patients/;
 const globals = globalThis as unknown as { __DEV__: boolean };
 
 const ANSWERS: Record<string, unknown> = {

@@ -163,10 +163,10 @@ test.each([undefined, null, '', '  ', 'undefined', '+91XXXXXXXXXX', '--', '1'])(
 
 // ── Help ──
 
-test('Help opens from the Home header and shows everything', async () => {
+test('Help opens from Home and shows everything', async () => {
   await open('/');
   expect(screen.queryByRole('tab', { name: /help/i })).toBeNull();
-  await tap('Help');
+  await tap('Talk to staff');
   expect(screen).toHavePathname('/help');
   for (const text of ['1 Example Street', '9 am to 5 pm', '4 to 7 pm', 'Pharmacy\nLaboratory', 'Emergency number']) {
     expect(screen.getByText(text)).toBeTruthy();

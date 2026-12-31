@@ -1,13 +1,12 @@
 import { StyleSheet, Text, View } from 'react-native';
 
+import { nameWords } from '../patients/family';
 import { radius } from './theme';
 import { useTheme } from './ThemeContext';
 
-const TITLES = /^(dr|mr|mrs|ms|miss|prof)\.?$/i;
-
 /** "Dr. Asha Rao" -> "AR". Of the first and the last name, in any script. */
 export function initials(name: string): string {
-  const words = name.split(/[\s.]+/).filter((word) => word && !TITLES.test(word));
+  const words = nameWords(name);
   const used = words.length > 1 ? [words[0], words[words.length - 1]] : words;
   // Array.from keeps a character together that takes two places in a string.
   return used.map((word) => Array.from(word)[0].toUpperCase()).join('');

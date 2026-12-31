@@ -51,6 +51,19 @@ export function relationshipName(relationship: string): TextKey {
   return OWN_NAMES[relationship] ?? relationshipLabel(relationship);
 }
 
+const TITLES = /^(dr|mr|mrs|ms|miss|prof)\.?$/i;
+
+/** The words of a name without "Dr." and the like. */
+export function nameWords(name: string): string[] {
+  return name.split(/[\s.]+/).filter((word) => word && !TITLES.test(word));
+}
+
+/** "Mrs. Asha Rao" -> "Asha". An initial alone is no name to call somebody by: "S. Kumar" stays "S Kumar". */
+export function firstName(name: string): string {
+  const words = nameWords(name);
+  return (words[0]?.length === 1 ? words.join(' ') : words[0]) ?? name;
+}
+
 /** Older records also have "M", "F" or "female". */
 export function toGender(value: string | null | undefined): Gender | null {
   const first = value?.trim().charAt(0).toUpperCase();

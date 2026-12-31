@@ -88,7 +88,7 @@ test('a new number registers and lands on Home with a one-time message', async (
   const sent = register.mock.calls[0][0];
   expect(sent.headers.get('Authorization')).toBe('Bearer reg-token');
   expect(JSON.parse(sent.data)).toEqual({ first_name: 'Asha', last_name: 'Rao', date_of_birth: '1991-04-23', gender: 'Female' });
-  expect(screen.getByText('Asha Rao - Self')).toBeTruthy();
+  expect(screen.getByText(/^Good .*, Asha$/)).toBeTruthy();
   expect(await getTokens()).toEqual({ access_token: 'a', refresh_token: 'r' });
 
   const message = 'You are registered. Your Patient ID is MER-PAT-0000005.';

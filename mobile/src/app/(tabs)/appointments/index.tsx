@@ -1,10 +1,11 @@
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useRef, useState, type ComponentRef } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { errorText } from '../../../api/errors';
 import type { Appointment } from '../../../api/types';
 import { useGet } from '../../../api/useGet';
+import { useRefreshOnReturn } from '../../../api/useRefreshOnReturn';
 import { useAppointmentChanges } from '../../../appointments/ChangesContext';
 import { StatusBadge } from '../../../appointments/StatusBadge';
 import { colors, LoadState } from '../../../components/ui';
@@ -117,22 +118,6 @@ export default function AppointmentsScreen() {
         </LoadState>
       </ScrollView>
     </View>
-  );
-}
-
-/** Refreshes when the user comes back to the screen. The first time, the screen loads by itself. */
-function useRefreshOnReturn(refresh: () => Promise<void>) {
-  const current = useRef(refresh);
-  useEffect(() => {
-    current.current = refresh;
-  }, [refresh]);
-
-  const opened = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      if (opened.current) void current.current();
-      opened.current = true;
-    }, []),
   );
 }
 

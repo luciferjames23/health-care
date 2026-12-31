@@ -1,4 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useRef, type ComponentRef } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useAccount } from '../../../account/AccountContext';
@@ -8,14 +9,20 @@ import { EmergencyButton } from '../../../hospital/EmergencyButton';
 import { useHospital } from '../../../hospital/HospitalContext';
 import { numberText, type TextKey } from '../../../i18n/strings';
 
-/** Set after asking for a call back. */
-type Params = { notice?: 'callback' };
+/** `notice` is set after asking for a call back. `section` scrolls to the hospital's details. */
+type Params = { notice?: 'callback'; section?: 'hospital' };
 
 export default function HelpScreen() {
   const router = useRouter();
-  const { notice } = useLocalSearchParams<Params>();
+  const { notice, section } = useLocalSearchParams<Params>();
   const { t, language } = useAccount();
   const { config, emergencyPhone, error, reload } = useHospital();
+
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const hospitalAt = useRef(0);
+  const showSection = () => {
+    if (section === 'hospital') scroll.current?.scrollTo({ y: hospitalAt.current, animated: false });
+  };
 
   const desk = phoneNumber(config?.support_phone);
   const map = filled(config?.map_url);
@@ -31,7 +38,7 @@ export default function HelpScreen() {
   const known = details.filter((detail): detail is [TextKey, string] => detail[1] !== null);
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView ref={scroll} contentContainerStyle={styles.container} onContentSizeChange={showSection}>
       {notice === 'callback' && (
         <Text accessibilityLiveRegion="polite" style={styles.notice}>
           {t('callbackSaved')}
@@ -46,7 +53,14 @@ export default function HelpScreen() {
       <ActionButton title={t('requestCallback')} onPress={() => router.push('/help/callback')} secondary />
       <ActionButton title={t('askInChat')} onPress={() => router.navigate('/chat')} secondary />
 
-      <Text accessibilityRole="header" style={styles.heading}>
+      <Text
+        accessibilityRole="header"
+        style={styles.heading}
+        onLayout={({ nativeEvent }) => {
+          hospitalAt.current = nativeEvent.layout.y;
+          showSection();
+        }}
+      >
         {t('hospitalInformation')}
       </Text>
       <LoadState

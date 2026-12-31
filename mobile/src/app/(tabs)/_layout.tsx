@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Tabs, useRouter } from 'expo-router';
+import { Tabs } from 'expo-router';
 import type { ComponentProps } from 'react';
 import { StyleSheet, Text, View, type ColorValue } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,7 +12,7 @@ import { HospitalProvider } from '../../hospital/HospitalContext';
 import { useTranslate } from '../../i18n/LanguageContext';
 import { NotificationOpener, PushSetup } from '../../notifications/PushSetup';
 import { PatientProvider } from '../../patients/PatientContext';
-import { headerOptions, IconButton, palette, space, useTheme } from '../../ui';
+import { headerOptions, palette, space, useTheme } from '../../ui';
 
 // Without the space below it that the phone keeps free.
 const TAB_BAR = 62;
@@ -42,18 +42,6 @@ function tabLabel(text: string) {
       </Text>
     );
   };
-}
-
-function HomeHeaderRight() {
-  const router = useRouter();
-  const t = useTranslate();
-  return (
-    <View style={styles.header}>
-      <PatientSwitcher />
-      <IconButton icon="help-circle-outline" label={t('help')} onPress={() => router.navigate('/help')} />
-      <IconButton icon="person-circle-outline" label={t('openProfile')} onPress={() => router.navigate('/profile')} />
-    </View>
-  );
 }
 
 function ChatHeaderRight() {
@@ -93,10 +81,10 @@ export default function TabsLayout() {
                     tabBarLabel: tabLabel(t('home')),
                     tabBarAccessibilityLabel: t('home'),
                     tabBarIcon: tabIcon('home'),
-                    headerRight: () => <HomeHeaderRight />,
+                    headerShown: false,
                   }}
                 />
-                {/* This one and the next have their own header, with a back button. */}
+                {/* This one and the next have their own header too, with a back button. */}
                 <Tabs.Screen
                   name="book"
                   options={{
@@ -127,7 +115,7 @@ export default function TabsLayout() {
                     headerRight: () => <ChatHeaderRight />,
                   }}
                 />
-                {/* Opened from the Home header, so without a button in the tab bar. */}
+                {/* Opened from Home, so without a button in the tab bar. */}
                 <Tabs.Screen name="help" options={{ href: null, headerShown: false, popToTopOnBlur: true }} />
                 <Tabs.Screen name="profile" options={{ href: null, headerShown: false, popToTopOnBlur: true }} />
               </Tabs>

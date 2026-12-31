@@ -13,12 +13,15 @@ import type {
   QuickReply,
 } from '../api/types';
 import { toChatError } from './chatError';
+import type { Question } from './question';
 
 /** What the user sends: typed text, or a tap on a quick reply or card (then `text` is its title). */
 interface Outgoing {
   text: string;
   quickReplyId?: string;
   tap?: CardTap;
+  /** Asked on another screen: a text that is being typed here stays. */
+  elsewhere?: boolean;
 }
 
 export interface Message extends Outgoing {
@@ -87,7 +90,7 @@ export function useConversation(patientId: number, language: ChatLanguage) {
   };
 
   /** `failedKey` is the failed message that this is a retry of. */
-  const post = async ({ text, quickReplyId, tap }: Outgoing, failedKey?: string) => {
+  const post = async ({ text, quickReplyId, tap, elsewhere }: Outgoing, failedKey?: string) => {
     if (running.current) return;
     const typed = !quickReplyId && !tap;
     running.current = true;
@@ -98,7 +101,7 @@ export function useConversation(patientId: number, language: ChatLanguage) {
     setSendError(null);
     setQuickReplies([]);
     setMessages((old) => [...old.filter((message) => message.key !== failedKey), sent]);
-    if (typed && !failedKey) setDraft('');
+    if (typed && !failedKey && !elsewhere) setDraft('');
 
     try {
       const body: ChatMessageRequest = {
@@ -157,6 +160,7 @@ export function useConversation(patientId: number, language: ChatLanguage) {
       if (text) void post({ text });
     },
     sendQuickReply: ({ id, title }: QuickReply) => void post({ text: title, quickReplyId: id }),
+    ask: ({ text, quickReplyId }: Question) => void post({ text, quickReplyId, elsewhere: true }),
     /** `title` is shown as the user's message. */
     sendTap: (tap: CardTap, title: string) => void post({ text: title, tap }),
     retry: (message: Message) => void post(message, message.key),

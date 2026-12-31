@@ -155,7 +155,21 @@ For developers: this file is made from `src/i18n/strings.ts`. Put corrections th
 | time | Time | நேரம் |
 | dateAndTime | Date and time | தேதி, நேரம் |
 | bookingNumber | Booking number | முன்பதிவு எண் |
-| languages | Languages | மொழிகள் |
+| goodMorning | Good morning, {name} | காலை வணக்கம், {name} |
+| goodAfternoon | Good afternoon, {name} | மதிய வணக்கம், {name} |
+| goodEvening | Good evening, {name} | மாலை வணக்கம், {name} |
+| nextAppointment | Next appointment | அடுத்த அப்பாயிண்ட்மெண்ட் |
+| call | Call | அழை |
+| bookAnAppointment | Book an appointment | அப்பாயிண்ட்மெண்ட் முன்பதிவு செய் |
+| bookAppointment | Book appointment | அப்பாயிண்ட்மெண்ட் முன்பதிவு |
+| search | Search | தேடு |
+| searchHint | Search doctor, department or symptom | மருத்துவர், துறை அல்லது அறிகுறியைத் தேடு |
+| quickActions | Quick actions | விரைவுச் செயல்கள் |
+| findDoctor | Find a doctor | மருத்துவரைக் கண்டறி |
+| askTheAssistant | Ask the assistant | உதவியாளரிடம் கேள் |
+| healthRecords | Health records | மருத்துவப் பதிவுகள் |
+| bills | Bills | பில்கள் |
+| hospitalInfo | Hospital info | மருத்துவமனை தகவல் |
 | reloadPatients | Reload patients | நோயாளிகளை மீண்டும் ஏற்று |
 | updatedAt | Updated {time} | புதுப்பித்த நேரம்: {time} |
 | signIn | Sign in | உள்நுழை |
@@ -444,7 +458,21 @@ For developers: this file is made from `src/i18n/strings.ts`. Put corrections th
 | time | Time | समय |
 | dateAndTime | Date and time | तारीख और समय |
 | bookingNumber | Booking number | बुकिंग नंबर |
-| languages | Languages | भाषाएँ |
+| goodMorning | Good morning, {name} | सुप्रभात, {name} |
+| goodAfternoon | Good afternoon, {name} | शुभ दोपहर, {name} |
+| goodEvening | Good evening, {name} | शुभ संध्या, {name} |
+| nextAppointment | Next appointment | अगली अपॉइंटमेंट |
+| call | Call | कॉल करें |
+| bookAnAppointment | Book an appointment | अपॉइंटमेंट बुक करें |
+| bookAppointment | Book appointment | अपॉइंटमेंट बुक करें |
+| search | Search | खोजें |
+| searchHint | Search doctor, department or symptom | डॉक्टर, विभाग या लक्षण खोजें |
+| quickActions | Quick actions | त्वरित विकल्प |
+| findDoctor | Find a doctor | डॉक्टर खोजें |
+| askTheAssistant | Ask the assistant | सहायक से पूछें |
+| healthRecords | Health records | स्वास्थ्य रिकॉर्ड |
+| bills | Bills | बिल |
+| hospitalInfo | Hospital info | अस्पताल की जानकारी |
 | reloadPatients | Reload patients | मरीज़ फिर से लोड करें |
 | updatedAt | Updated {time} | अपडेट का समय: {time} |
 | signIn | Sign in | साइन इन करें |
@@ -733,7 +761,21 @@ For developers: this file is made from `src/i18n/strings.ts`. Put corrections th
 | time | Time | సమయం |
 | dateAndTime | Date and time | తేదీ, సమయం |
 | bookingNumber | Booking number | బుకింగ్ నంబర్ |
-| languages | Languages | భాషలు |
+| goodMorning | Good morning, {name} | శుభోదయం, {name} |
+| goodAfternoon | Good afternoon, {name} | శుభ మధ్యాహ్నం, {name} |
+| goodEvening | Good evening, {name} | శుభ సాయంత్రం, {name} |
+| nextAppointment | Next appointment | తదుపరి అపాయింట్‌మెంట్ |
+| call | Call | కాల్ చేయండి |
+| bookAnAppointment | Book an appointment | అపాయింట్‌మెంట్ బుక్ చేయండి |
+| bookAppointment | Book appointment | అపాయింట్‌మెంట్ బుక్ చేయండి |
+| search | Search | వెతకండి |
+| searchHint | Search doctor, department or symptom | డాక్టర్, విభాగం లేదా లక్షణం వెతకండి |
+| quickActions | Quick actions | త్వరిత ఎంపికలు |
+| findDoctor | Find a doctor | డాక్టర్‌ను కనుగొనండి |
+| askTheAssistant | Ask the assistant | సహాయకుడిని అడగండి |
+| healthRecords | Health records | ఆరోగ్య రికార్డులు |
+| bills | Bills | బిల్లులు |
+| hospitalInfo | Hospital info | ఆసుపత్రి సమాచారం |
 | reloadPatients | Reload patients | పేషెంట్‌లను మళ్లీ లోడ్ చేయండి |
 | updatedAt | Updated {time} | అప్‌డేట్ చేసిన సమయం: {time} |
 | signIn | Sign in | సైన్ ఇన్ చేయండి |
@@ -1022,7 +1064,21 @@ For developers: this file is made from `src/i18n/strings.ts`. Put corrections th
 | time | Time | സമയം |
 | dateAndTime | Date and time | തീയതിയും സമയവും |
 | bookingNumber | Booking number | ബുക്കിംഗ് നമ്പർ |
-| languages | Languages | ഭാഷകൾ |
+| goodMorning | Good morning, {name} | സുപ്രഭാതം, {name} |
+| goodAfternoon | Good afternoon, {name} | ശുഭ ഉച്ച, {name} |
+| goodEvening | Good evening, {name} | ശുഭ സായാഹ്നം, {name} |
+| nextAppointment | Next appointment | അടുത്ത അപ്പോയിന്റ്മെന്റ് |
+| call | Call | വിളിക്കുക |
+| bookAnAppointment | Book an appointment | അപ്പോയിന്റ്മെന്റ് ബുക്ക് ചെയ്യുക |
+| bookAppointment | Book appointment | അപ്പോയിന്റ്മെന്റ് ബുക്ക് ചെയ്യുക |
+| search | Search | തിരയുക |
+| searchHint | Search doctor, department or symptom | ഡോക്ടർ, വിഭാഗം അല്ലെങ്കിൽ രോഗലക്ഷണം തിരയുക |
+| quickActions | Quick actions | വേഗത്തിലുള്ള സേവനങ്ങൾ |
+| findDoctor | Find a doctor | ഡോക്ടറെ കണ്ടെത്തുക |
+| askTheAssistant | Ask the assistant | സഹായിയോട് ചോദിക്കുക |
+| healthRecords | Health records | ആരോഗ്യ രേഖകൾ |
+| bills | Bills | ബില്ലുകൾ |
+| hospitalInfo | Hospital info | ആശുപത്രി വിവരങ്ങൾ |
 | reloadPatients | Reload patients | രോഗികളെ വീണ്ടും ലോഡ് ചെയ്യുക |
 | updatedAt | Updated {time} | പുതുക്കിയ സമയം: {time} |
 | signIn | Sign in | സൈൻ ഇൻ ചെയ്യുക |
@@ -1311,7 +1367,21 @@ For developers: this file is made from `src/i18n/strings.ts`. Put corrections th
 | time | Time | ಸಮಯ |
 | dateAndTime | Date and time | ದಿನಾಂಕ, ಸಮಯ |
 | bookingNumber | Booking number | ಬುಕಿಂಗ್ ಸಂಖ್ಯೆ |
-| languages | Languages | ಭಾಷೆಗಳು |
+| goodMorning | Good morning, {name} | ಶುಭೋದಯ, {name} |
+| goodAfternoon | Good afternoon, {name} | ಶುಭ ಮಧ್ಯಾಹ್ನ, {name} |
+| goodEvening | Good evening, {name} | ಶುಭ ಸಂಜೆ, {name} |
+| nextAppointment | Next appointment | ಮುಂದಿನ ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ |
+| call | Call | ಕರೆ ಮಾಡಿ |
+| bookAnAppointment | Book an appointment | ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ ಬುಕ್ ಮಾಡಿ |
+| bookAppointment | Book appointment | ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ ಬುಕ್ ಮಾಡಿ |
+| search | Search | ಹುಡುಕಿ |
+| searchHint | Search doctor, department or symptom | ವೈದ್ಯರು, ವಿಭಾಗ ಅಥವಾ ರೋಗಲಕ್ಷಣ ಹುಡುಕಿ |
+| quickActions | Quick actions | ತ್ವರಿತ ಆಯ್ಕೆಗಳು |
+| findDoctor | Find a doctor | ವೈದ್ಯರನ್ನು ಹುಡುಕಿ |
+| askTheAssistant | Ask the assistant | ಸಹಾಯಕರನ್ನು ಕೇಳಿ |
+| healthRecords | Health records | ಆರೋಗ್ಯ ದಾಖಲೆಗಳು |
+| bills | Bills | ಬಿಲ್‌ಗಳು |
+| hospitalInfo | Hospital info | ಆಸ್ಪತ್ರೆ ಮಾಹಿತಿ |
 | reloadPatients | Reload patients | ರೋಗಿಗಳನ್ನು ಮತ್ತೆ ಲೋಡ್ ಮಾಡಿ |
 | updatedAt | Updated {time} | ನವೀಕರಿಸಿದ ಸಮಯ: {time} |
 | signIn | Sign in | ಸೈನ್ ಇನ್ ಮಾಡಿ |
@@ -1600,7 +1670,21 @@ For developers: this file is made from `src/i18n/strings.ts`. Put corrections th
 | time | Time | وقت |
 | dateAndTime | Date and time | تاریخ اور وقت |
 | bookingNumber | Booking number | بکنگ نمبر |
-| languages | Languages | زبانیں |
+| goodMorning | Good morning, {name} | صبح بخیر، {name} |
+| goodAfternoon | Good afternoon, {name} | سہ پہر بخیر، {name} |
+| goodEvening | Good evening, {name} | شام بخیر، {name} |
+| nextAppointment | Next appointment | اگلی اپائنٹمنٹ |
+| call | Call | کال کریں |
+| bookAnAppointment | Book an appointment | اپائنٹمنٹ بک کریں |
+| bookAppointment | Book appointment | اپائنٹمنٹ بک کریں |
+| search | Search | تلاش کریں |
+| searchHint | Search doctor, department or symptom | ڈاکٹر، شعبہ یا علامت تلاش کریں |
+| quickActions | Quick actions | فوری اختیارات |
+| findDoctor | Find a doctor | ڈاکٹر تلاش کریں |
+| askTheAssistant | Ask the assistant | معاون سے پوچھیں |
+| healthRecords | Health records | صحت کے ریکارڈ |
+| bills | Bills | بل |
+| hospitalInfo | Hospital info | ہسپتال کی معلومات |
 | reloadPatients | Reload patients | مریض دوبارہ لوڈ کریں |
 | updatedAt | Updated {time} | اپ ڈیٹ کا وقت: {time} |
 | signIn | Sign in | سائن ان کریں |

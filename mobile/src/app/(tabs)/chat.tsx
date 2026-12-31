@@ -9,6 +9,7 @@ import { useAppointmentChanges } from '../../appointments/ChangesContext';
 import { CardRenderer } from '../../chat/cards/CardRenderer';
 import { LanguageSelector } from '../../chat/LanguageSelector';
 import { MessageBubble } from '../../chat/MessageBubble';
+import { takeQuestion, useWaitingQuestion } from '../../chat/question';
 import { useConversation } from '../../chat/useConversation';
 import { ActionButton, colors, LoadState } from '../../components/ui';
 import { DEV_BUILD } from '../../config';
@@ -54,6 +55,15 @@ function Conversation({ patientId, language }: { patientId: number; language: Ch
   useEffect(() => {
     if (changes) changed();
   }, [changes, changed]);
+
+  // Asked on Home. Not for another patient: then it is dropped.
+  const question = useWaitingQuestion();
+  const { ask } = chat;
+  useEffect(() => {
+    if (!question || busy) return;
+    const taken = takeQuestion();
+    if (taken?.patientId === patientId) ask(taken);
+  }, [question, busy, patientId, ask]);
 
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const showNewest = () => scroll.current?.scrollToEnd({ animated: false });
