@@ -224,7 +224,7 @@ Auth summary by area:
 | Dependents | agent_service `resolve_or_create_child_patient`; `patient_identification_service.get_dependents_for_parent`, `resolve_dependent_by_input` | Book for son/daughter etc. | patients (guardian_patient_id, relationship_to_contact, is_dependent) |
 | Patient switch/selection | agent_service `handle_switch_patient_flow`, `prompt_patient_selection`, `ensure_patient_selected` | Several patients on one number | patients |
 | Profile update | agent_service `handle_profile_update_flow` | Edit name/DOB/gender/phone | patients |
-| Billing & payments | agent_service `build_billing_response`, `calculate_appointment_balance`, `get_or_create_patient_bill`; `services/appointment_payments.py` | Bill view, balance, simulated UPI/GPay pay | bills, payments, refunds, patient_charges |
+| Billing & payments | agent_service `build_billing_response`, `calculate_appointment_balance`, `get_or_create_patient_bill`; `services/appointment_payments.py` | Bill view, balance, Razorpay payment link for new appointments (simulated pay in `PAYMENT_MODE=mock`) | bills, payments, refunds, patient_charges |
 | Feedback | agent_service `handle_feedback_workflow` + `agent/feedback_agent.py` | Rating + text/voice feedback, AI sentiment | patient_feedback |
 | Knowledge / hospital info | `knowledge/knowledge_service.answer_knowledge_question`, `knowledge_retriever.search` | FAQ / hospital information | knowledge_documents, knowledge_chunks |
 | Safety | `agent/safety_service.check_medical_safety` | Emergency guidance | — |
@@ -256,7 +256,7 @@ Auth summary by area:
 | Patient lookup (general) | `agent_service.resolve_patient_info()` | **Tangled** |
 | Patient registration | `services/patient_service.register_new_patient()`, `find_identical_registered_patient()` | **Reusable** |
 | Dependents | `patient_identification_service.get_dependents_for_parent()` (reusable); `agent_service.resolve_or_create_child_patient()` (**tangled**) | Mixed |
-| Payment amounts / refunds | `services/appointment_payments.py` | **Reusable** |
+| Payment amounts / refunds | `services/appointment_payments.py`, `services/razorpay_refund_service.py` | **Reusable** |
 | Bill creation for an appointment | `agent_service.get_or_create_patient_bill()`, `calculate_appointment_balance()` | **Tangled** |
 | Profile update | `agent_service.handle_profile_update_flow()` | **Tangled** |
 
@@ -290,7 +290,7 @@ Core (`backend/migrations/`):
 | agent_action_logs | conversation_id, patient_id, action_name (enum), intent, input/output_data jsonb, status | →conversations, patients | 015, 048 |
 | escalations | conversation_id, patient_id, escalation_reason, status (OPEN/IN_PROGRESS/RESOLVED), assigned/resolved_by_user_id | →conversations, patients, users | 016 |
 | email_logs | email_type, recipient, appointment_id, doctor_id, subject, status | →appointments, doctors | 017 |
-| payments / refunds | payment_reference, patient_id, appointment_id, amount, currency(INR), payment_method, payment_status | →patients, appointments | 020, 023_enhance_payments… |
+| payments / refunds | payment_reference, patient_id, appointment_id, amount, currency(INR), payment_method, payment_status | →patients, appointments | 020, 023_enhance_payments…, 063–066, 068 (Razorpay) |
 | patient_reports | report_reference, patient_id, report_type, title, date, doctor_id, department_id, summary, file_reference | →patients, doctors, departments | 021 |
 | rag_documents, rag_conversations, rag_messages, rag_query_audit, rag_conversation_context | Hybrid RAG (tsvector + JSONB embeddings) | — | 023–025 |
 | patient_feedback | patient_id, conversation_id, whatsapp_message_id, source, rating 1–10, sentiment, categories, severity, status | →patients, conversations, users | 026 |
@@ -439,7 +439,7 @@ DB CHECK: `BOOKED, CONFIRMED, COMPLETED, CANCELLED, RESCHEDULED, NO_SHOW`.
 | SMS provider | NOT FOUND |
 | Push (FCM/APNs/Expo) | NOT FOUND |
 | Object storage (S3 etc.) | NOT FOUND (files on local disk `backend/scratch`, `static`) |
-| Payment gateway | NOT FOUND (payments are simulated UPI/GPay button flows) |
+| Payment gateway | **Razorpay, Test Mode only** (updated 2026-12-31, branch `mobile`). Payment links for new WhatsApp appointments, signed webhook with duplicate protection, booking after payment, refunds through the refund API, automatic refund when the slot is gone. Bills and reschedule balances are not paid online yet. `PAYMENT_MODE=mock` keeps the simulated flow and is refused in production. See `docs/PAYMENTS.md` |
 
 ---
 
