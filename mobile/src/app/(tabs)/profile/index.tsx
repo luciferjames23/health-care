@@ -16,6 +16,7 @@ import { ageText, GENDERS, relationshipLabel, toGender } from '../../../patients
 import { MAX_DEPENDENTS } from '../../../patients/limits';
 import { usePatients } from '../../../patients/PatientContext';
 import { LANGUAGE_NAMES } from '../../../storage/chatLanguage';
+import { DevLine, useTheme } from '../../../ui';
 
 const NOTICES = { added: 'memberAdded', saved: 'memberSaved' } as const;
 
@@ -95,9 +96,9 @@ export default function ProfileScreen() {
       {!languageSaved && !accountBusy && accountError && <Text style={styles.muted}>{t('languageNotSaved')}</Text>}
       <NotificationsSwitch />
       <ActionButton title={t('signOut')} onPress={() => setDialog('signOut')} secondary />
-      <Text style={styles.version}>
-        {t('version', { version: Constants.expoConfig?.version ?? '-', build: buildNumber() })}
-      </Text>
+      {__DEV__ && (
+        <DevLine>{t('version', { version: Constants.expoConfig?.version ?? '-', build: buildNumber() })}</DevLine>
+      )}
 
       <LanguagePicker visible={dialog === 'language'} onClose={closeDialog} />
       {dialog === 'signOut' && <SignOutDialog onClose={closeDialog} />}
@@ -141,6 +142,7 @@ function MobileNumber() {
 
 /** On: the server setting is on and the phone allows notifications. */
 function NotificationsSwitch() {
+  const { primary } = useTheme();
   const { t, notificationsEnabled, saveNotifications } = useAccount();
   const [allowed, setAllowed] = useState<Awaited<ReturnType<typeof permission>> | null>(null);
   const [busy, setBusy] = useState(false);
@@ -180,7 +182,7 @@ function NotificationsSwitch() {
         {supported && allowed === 'denied' && (
           <>
             <Text style={styles.muted}>{t('notificationsBlocked')}</Text>
-            <Text accessibilityRole="link" style={styles.link} onPress={() => void Linking.openSettings()}>
+            <Text accessibilityRole="link" style={[styles.link, { color: primary }]} onPress={() => void Linking.openSettings()}>
               {t('openSettings')}
             </Text>
           </>
@@ -231,9 +233,8 @@ const styles = StyleSheet.create({
   number: { gap: 6 },
   spinner: { alignSelf: 'flex-start' },
   gap: { height: 12 },
-  version: { marginTop: 12, color: colors.muted, textAlign: 'center' },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 8, backgroundColor: colors.card },
   switchText: { flex: 1, gap: 4 },
   switchTitle: { color: colors.text, fontSize: 16, fontWeight: '600' },
-  link: { color: colors.primary, fontWeight: '600' },
+  link: { fontWeight: '600' },
 });

@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { useGet } from '../api/useGet';
 import { formatClock, formatDate } from '../formatDate';
 import { useTranslate } from '../i18n/LanguageContext';
-import { colors, LoadState } from './ui';
+import { Chip, SectionTitle, space } from '../ui';
+import { LoadState } from './ui';
 
 const DAYS = 14;
 
@@ -33,7 +34,7 @@ export function SlotPicker({ doctorId, version, onTime, onDate, chosenTime, disa
 
   return (
     <>
-      <Text style={styles.heading}>{t('chooseDate')}</Text>
+      <SectionTitle>{t('chooseDate')}</SectionTitle>
       <LoadState
         loading={dates.loading}
         error={dates.error}
@@ -59,7 +60,7 @@ export function SlotPicker({ doctorId, version, onTime, onDate, chosenTime, disa
 
       {date && (
         <>
-          <Text style={styles.heading}>{t('chooseTime')}</Text>
+          <SectionTitle>{t('chooseTime')}</SectionTitle>
           <LoadState
             loading={slots.loading}
             error={slots.error}
@@ -85,42 +86,6 @@ export function SlotPicker({ doctorId, version, onTime, onDate, chosenTime, disa
   );
 }
 
-interface ChipProps {
-  label: string;
-  chosen: boolean;
-  disabled?: boolean;
-  onPress: () => void;
-}
-
-export function Chip({ label, chosen, disabled = false, onPress }: ChipProps) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ selected: chosen, disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [styles.chip, chosen && styles.chosen, (pressed || disabled) && styles.dimmed]}
-    >
-      <Text style={[styles.chipText, chosen && styles.chosenText]}>{label}</Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
-  heading: { color: colors.text, fontSize: 16, fontWeight: '600', marginTop: 20, marginBottom: 10 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: {
-    maxWidth: '100%',
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: colors.primary,
-    backgroundColor: colors.card,
-  },
-  chosen: { backgroundColor: colors.primary },
-  dimmed: { opacity: 0.6 },
-  chipText: { color: colors.primary, fontSize: 15, fontWeight: '600' },
-  chosenText: { color: '#FFFFFF' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.s, marginTop: space.m, marginBottom: space.s },
 });

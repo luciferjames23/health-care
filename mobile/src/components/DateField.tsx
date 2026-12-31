@@ -5,7 +5,8 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatDay } from '../formatDate';
 import { useLanguage } from '../i18n/LanguageContext';
 import { oldestDate, toIsoDate } from '../patients/family';
-import { ActionButton, colors } from './ui';
+import { palette, radius, space, TOUCH, type } from '../ui';
+import { ActionButton } from './ui';
 
 const FIRST_SHOWN = '2000-01-01';
 
@@ -71,8 +72,17 @@ export function DateField({ label, value, onChange, disabled = false }: Props) {
 }
 
 const styles = StyleSheet.create({
-  field: { gap: 8 },
-  box: { padding: 14, borderWidth: 1, borderColor: colors.border, borderRadius: 8, backgroundColor: colors.card },
-  text: { color: colors.text, fontSize: 16 },
-  empty: { color: '#6B7280' },
+  field: { gap: space.s },
+  box: {
+    minHeight: TOUCH,
+    justifyContent: 'center',
+    paddingVertical: space.m,
+    paddingHorizontal: space.l,
+    borderWidth: 1.5,
+    borderColor: palette.border,
+    borderRadius: radius.m,
+    backgroundColor: palette.card,
+  },
+  text: { ...type.body, color: palette.text },
+  empty: { color: palette.placeholder },
 });

@@ -13,6 +13,7 @@ import { useConversation } from '../../chat/useConversation';
 import { ActionButton, colors, LoadState } from '../../components/ui';
 import { DEV_BUILD } from '../../config';
 import { usePatients } from '../../patients/PatientContext';
+import { DevLine, useTheme } from '../../ui';
 
 export default function ChatScreen() {
   const { patients, selected, reload, error } = usePatients();
@@ -42,6 +43,7 @@ export default function ChatScreen() {
 
 function Conversation({ patientId, language }: { patientId: number; language: ChatLanguage }) {
   const { t } = useAccount();
+  const { primary } = useTheme();
   const chat = useConversation(patientId, language);
   const { messages, quickReplies, loading, sending } = chat;
   const busy = loading || sending;
@@ -103,9 +105,9 @@ function Conversation({ patientId, language }: { patientId: number; language: Ch
                 accessibilityRole="button"
                 accessibilityLabel={item.title}
                 onPress={() => chat.sendQuickReply(item)}
-                style={({ pressed }) => [styles.chip, pressed && styles.pressed]}
+                style={({ pressed }) => [styles.chip, { borderColor: primary }, pressed && styles.pressed]}
               >
-                <Text style={styles.chipText}>{item.title}</Text>
+                <Text style={[styles.chipText, { color: primary }]}>{item.title}</Text>
               </Pressable>
             ))}
           </View>
@@ -125,7 +127,7 @@ function Conversation({ patientId, language }: { patientId: number; language: Ch
         />
         <ActionButton title={t('send')} onPress={chat.sendDraft} disabled={busy} />
       </View>
-      {__DEV__ && <Text style={styles.build}>Build {DEV_BUILD}</Text>}
+      {__DEV__ && <DevLine>Build {DEV_BUILD}</DevLine>}
     </>
   );
 }
@@ -149,12 +151,10 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: colors.primary,
     backgroundColor: colors.card,
   },
   pressed: { opacity: 0.6 },
-  chipText: { color: colors.primary, fontSize: 15, fontWeight: '600' },
-  build: { paddingBottom: 4, color: colors.muted, fontSize: 11, textAlign: 'center', backgroundColor: colors.card },
+  chipText: { fontSize: 15, fontWeight: '600' },
   error: { paddingHorizontal: 16, paddingVertical: 6, color: colors.error, textAlign: 'center' },
   composer: {
     flexDirection: 'row',

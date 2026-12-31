@@ -6,6 +6,7 @@ import type { AppError } from '../api/errors';
 import type { HospitalConfig } from '../api/types';
 import { useSingleRequest } from '../auth/useSingleRequest';
 import { getSavedHospital, saveHospital } from '../storage/hospitalConfig';
+import { useSetBrand } from '../ui';
 import { phoneNumber } from './contact';
 
 interface HospitalState {
@@ -43,6 +44,11 @@ export function HospitalProvider({ children }: { children: ReactNode }) {
     });
     void reload();
   }, [reload]);
+
+  const setBrand = useSetBrand();
+  useEffect(() => {
+    if (config) setBrand(config.primary_color);
+  }, [config, setBrand]);
 
   // The connection is often back when the user returns to the app.
   useEffect(() => {

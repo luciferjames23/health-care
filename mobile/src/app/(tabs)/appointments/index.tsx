@@ -11,6 +11,7 @@ import { colors, LoadState } from '../../../components/ui';
 import { formatWhen } from '../../../formatDate';
 import { useTranslate } from '../../../i18n/LanguageContext';
 import { usePatients } from '../../../patients/PatientContext';
+import { useTheme } from '../../../ui';
 
 type Scope = 'upcoming' | 'past';
 
@@ -23,6 +24,7 @@ type Params = { booked?: string };
 export default function AppointmentsScreen() {
   const router = useRouter();
   const t = useTranslate();
+  const { primary } = useTheme();
   const { booked } = useLocalSearchParams<Params>();
   const { patients, selected, reload: reloadPatients, error: patientsError } = usePatients();
   const { version } = useAppointmentChanges();
@@ -70,7 +72,7 @@ export default function AppointmentsScreen() {
 
   return (
     <View style={styles.screen}>
-      <View style={styles.segments}>
+      <View style={[styles.segments, { borderColor: primary }]}>
         {(['upcoming', 'past'] as const).map((item) => (
           <Pressable
             key={item}
@@ -78,9 +80,9 @@ export default function AppointmentsScreen() {
             accessibilityLabel={t(item)}
             accessibilityState={{ selected: item === scope }}
             onPress={() => setScope(item)}
-            style={[styles.segment, item === scope && styles.chosen]}
+            style={[styles.segment, item === scope && { backgroundColor: primary }]}
           >
-            <Text style={[styles.segmentText, item === scope && styles.chosenText]}>{t(item)}</Text>
+            <Text style={[styles.segmentText, { color: item === scope ? colors.card : primary }]}>{t(item)}</Text>
           </Pressable>
         ))}
       </View>
@@ -144,6 +146,7 @@ interface CardProps {
 
 function Card({ appointment, withYear, highlighted, onLayout, onPress }: CardProps) {
   const t = useTranslate();
+  const { primary } = useTheme();
   const { booking_id, doctor_name, department, date, time, status } = appointment;
   return (
     <Pressable
@@ -152,7 +155,7 @@ function Card({ appointment, withYear, highlighted, onLayout, onPress }: CardPro
       testID={`appointment-${booking_id}`}
       onLayout={onLayout && ((event) => onLayout(event.nativeEvent.layout.y))}
       onPress={onPress}
-      style={({ pressed }) => [styles.card, highlighted && styles.highlighted, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.card, highlighted && { borderColor: primary, borderWidth: 2 }, pressed && styles.pressed]}
     >
       <Text style={styles.doctor}>{doctor_name ?? t('doctor')}</Text>
       {!!department && <Text style={styles.department}>{department}</Text>}
@@ -170,14 +173,11 @@ const styles = StyleSheet.create({
     marginBottom: 0,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: colors.primary,
     backgroundColor: colors.card,
     overflow: 'hidden',
   },
   segment: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 12 },
-  chosen: { backgroundColor: colors.primary },
-  segmentText: { color: colors.primary, fontSize: 15, fontWeight: '600', textAlign: 'center' },
-  chosenText: { color: '#FFFFFF' },
+  segmentText: { fontSize: 15, fontWeight: '600', textAlign: 'center' },
   list: { flexGrow: 1, padding: 16, gap: 10 },
   error: { color: colors.error, textAlign: 'center' },
   card: {
@@ -188,7 +188,6 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: colors.card,
   },
-  highlighted: { borderColor: colors.primary, borderWidth: 2 },
   pressed: { opacity: 0.6 },
   doctor: { color: colors.text, fontSize: 16, fontWeight: '700' },
   department: { color: colors.muted },

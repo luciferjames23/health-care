@@ -13,6 +13,7 @@ import { ActionButton, colors } from '../components/ui';
 import { API_BASE_URL, API_URL_STATUS, DEV_BUILD } from '../config';
 import { useTranslate } from '../i18n/LanguageContext';
 import type { TextKey } from '../i18n/strings';
+import { DevLine } from '../ui';
 
 export default function PhoneScreen() {
   const router = useRouter();
@@ -88,7 +89,7 @@ export default function PhoneScreen() {
           </View>
           {message && <Text style={styles.error}>{message}</Text>}
           <ActionButton title={t('sendCode')} onPress={sendCode} disabled={busy || !number || !API_BASE_URL} />
-          {__DEV__ && <Text style={styles.devNote}>API URL: {API_URL_STATUS} | Build {DEV_BUILD}</Text>}
+          {__DEV__ && <DevLine>API URL: {API_URL_STATUS} | Build {DEV_BUILD}</DevLine>}
           {busy && <ActivityIndicator />}
         </ScrollView>
       </KeyboardAvoidingView>
@@ -116,5 +117,4 @@ const styles = StyleSheet.create({
   code: { width: 64, textAlign: 'center' },
   number: { flex: 1 },
   error: { color: '#B91C1C' },
-  devNote: { color: '#6B7280', fontSize: 12, textAlign: 'center' },
 });

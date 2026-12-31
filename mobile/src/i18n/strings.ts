@@ -127,7 +127,7 @@ export const en = {
   book: 'Book',
   myAppointments: 'My Appointments',
   /** Short: the space below an icon is small. */
-  tabAppointments: 'My Appointments',
+  tabAppointments: 'Appointments',
   chat: 'Chat',
   back: 'Back',
   tryAgain: 'Try again',

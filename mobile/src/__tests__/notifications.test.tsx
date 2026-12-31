@@ -240,7 +240,7 @@ test('a tapped notification without a booking opens My Appointments', async () =
   mockPhone.permission = 'granted';
   mockPhone.response = tapped({ type: 'BOOKING_CONFIRMED', booking_id: '../../x' });
   await open();
-  expect(screen.getAllByText('My Appointments').length).toBeGreaterThan(0);
+  expect(screen).toHavePathname('/appointments');
   expect(calls.some((c) => c.startsWith('GET /appointments/'))).toBe(false);
 });
 

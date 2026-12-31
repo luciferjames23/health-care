@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useTranslate } from '../i18n/LanguageContext';
 import type { TextKey } from '../i18n/strings';
-import { colors } from './ui';
+import { palette, radius, space, TOUCH, type, useTheme } from '../ui';
 
 interface ChoiceProps<T> {
   label: string;
@@ -15,6 +15,7 @@ interface ChoiceProps<T> {
 /** One of a few options, as chips. */
 export function Choice<T extends string>({ label, options, value, onChange, disabled }: ChoiceProps<T>) {
   const t = useTranslate();
+  const colors = useTheme();
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
@@ -29,7 +30,7 @@ export function Choice<T extends string>({ label, options, value, onChange, disa
               accessibilityState={{ checked: chosen, disabled }}
               disabled={disabled}
               onPress={() => onChange(option.value)}
-              style={[styles.option, chosen && styles.chosen]}
+              style={[styles.option, chosen && { borderColor: colors.primary, backgroundColor: colors.primary }]}
             >
               <Text style={[styles.optionText, chosen && styles.chosenText]}>{t(option.label)}</Text>
             </Pressable>
@@ -41,19 +42,20 @@ export function Choice<T extends string>({ label, options, value, onChange, disa
 }
 
 const styles = StyleSheet.create({
-  field: { gap: 6 },
-  label: { color: colors.muted },
-  options: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  field: { gap: space.xs },
+  label: { ...type.small, color: palette.muted, fontWeight: '600' },
+  options: { flexDirection: 'row', flexWrap: 'wrap', gap: space.s },
   option: {
     maxWidth: '100%',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    minHeight: TOUCH,
+    justifyContent: 'center',
+    paddingHorizontal: space.l,
+    paddingVertical: space.s,
     borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 20,
-    backgroundColor: colors.card,
+    borderColor: palette.border,
+    borderRadius: radius.pill,
+    backgroundColor: palette.card,
   },
-  chosen: { borderColor: colors.primary, backgroundColor: colors.primary },
-  optionText: { color: colors.text, fontSize: 15 },
-  chosenText: { color: '#FFFFFF', fontWeight: '600' },
+  optionText: { ...type.body, color: palette.text },
+  chosenText: { color: palette.onPrimary, fontWeight: '600' },
 });

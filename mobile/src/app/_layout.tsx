@@ -4,6 +4,7 @@ import { ActivityIndicator, View } from 'react-native';
 
 import { AuthProvider, useAuth } from '../auth/AuthContext';
 import { Direction, LanguageProvider, useTranslate } from '../i18n/LanguageContext';
+import { headerOptions, ThemeProvider } from '../ui';
 
 function RootNavigator() {
   const { loading, signedIn } = useAuth();
@@ -16,7 +17,7 @@ function RootNavigator() {
     );
   }
   return (
-    <Stack screenOptions={{ headerShown: false }}>
+    <Stack screenOptions={{ ...headerOptions, headerShown: false }}>
       {/* redirectTo is needed: without it expo-router picks the fallback by its own route order,
           which is "otp" and not "login". */}
       <Stack.Protected guard={signedIn} redirectTo="login">
@@ -34,12 +35,14 @@ function RootNavigator() {
 export default function RootLayout() {
   return (
     <LanguageProvider>
-      <AuthProvider>
-        <StatusBar style="dark" />
-        <Direction>
-          <RootNavigator />
-        </Direction>
-      </AuthProvider>
+      <ThemeProvider>
+        <AuthProvider>
+          <StatusBar style="dark" />
+          <Direction>
+            <RootNavigator />
+          </Direction>
+        </AuthProvider>
+      </ThemeProvider>
     </LanguageProvider>
   );
 }

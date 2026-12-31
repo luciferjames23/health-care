@@ -1,10 +1,11 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { colors } from '../components/ui';
 import { useLanguage } from '../i18n/LanguageContext';
 import { numberText } from '../i18n/strings';
+import { palette, radius, shadow, space, TOUCH, type } from '../ui';
 import { NATIONAL_EMERGENCY, openDialler } from './contact';
 import { useHospital } from './HospitalContext';
 
@@ -20,10 +21,10 @@ export function EmergencyButton({ small = false }: { small?: boolean }) {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t('emergency')}
-        hitSlop={small ? 8 : 0}
         onPress={() => setOpen(true)}
         style={({ pressed }) => [styles.button, small && styles.small, pressed && styles.pressed]}
       >
+        <Ionicons name="call" color={palette.onPrimary} size={small ? 16 : 20} />
         <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[styles.text, small && styles.smallText]}>
           {t('emergency')}
         </Text>
@@ -47,9 +48,19 @@ export function EmergencyButton({ small = false }: { small?: boolean }) {
 }
 
 const styles = StyleSheet.create({
-  button: { alignItems: 'center', padding: 14, borderRadius: 8, backgroundColor: colors.error },
-  small: { marginEnd: 10, paddingVertical: 6, paddingHorizontal: 10 },
+  button: {
+    minHeight: TOUCH,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space.s,
+    paddingHorizontal: space.l,
+    borderRadius: radius.m,
+    backgroundColor: palette.danger,
+    ...shadow,
+  },
+  small: { flexShrink: 1, gap: space.xs, paddingHorizontal: space.m, borderRadius: radius.pill },
   pressed: { opacity: 0.6 },
-  text: { color: '#FFFFFF', fontSize: 17, fontWeight: '700' },
+  text: { ...type.strong, flexShrink: 1, color: palette.onPrimary, fontWeight: '700' },
   smallText: { fontSize: 14 },
 });

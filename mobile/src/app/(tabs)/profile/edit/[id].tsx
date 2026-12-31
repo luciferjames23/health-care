@@ -13,6 +13,7 @@ import { numberText } from '../../../../i18n/strings';
 import { changedDetails, toGender, toRelationship, type MemberValues } from '../../../../patients/family';
 import { MemberForm } from '../../../../patients/MemberForm';
 import { usePatients } from '../../../../patients/PatientContext';
+import { tones } from '../../../../ui';
 
 /** The details of the signed-in patient or of a family member. */
 export default function EditDetailsScreen() {
@@ -102,5 +103,5 @@ const styles = StyleSheet.create({
   message: { padding: 24, color: colors.text, textAlign: 'center' },
   locked: { padding: 14, gap: 8, borderRadius: 8, backgroundColor: '#E5E7EB' },
   muted: { color: colors.muted },
-  note: { padding: 12, borderRadius: 8, backgroundColor: '#EFF6FF', color: colors.text },
+  note: { padding: 12, borderRadius: 8, backgroundColor: tones.info.background, color: colors.text },
 });

@@ -4,6 +4,7 @@ import { errorText } from '../api/errors';
 import { colors } from '../components/ui';
 import { formatTime } from '../formatDate';
 import { useTranslate } from '../i18n/LanguageContext';
+import { useTheme } from '../ui';
 import { FileButton } from './FileButton';
 import type { Message } from './useConversation';
 
@@ -16,11 +17,12 @@ interface Props {
 
 export function MessageBubble({ message, onRetry, retryDisabled }: Props) {
   const t = useTranslate();
+  const { primary } = useTheme();
   const { role, text, time, status, error, attachments } = message;
   const own = role === 'user';
   return (
     <View style={[styles.message, own ? styles.right : styles.left]}>
-      <View style={[styles.bubble, own ? styles.own : styles.other, status && styles.unanswered]}>
+      <View style={[styles.bubble, own ? { backgroundColor: primary } : styles.other, status && styles.unanswered]}>
         <Text selectable style={[styles.text, own && styles.ownText]}>
           {text}
         </Text>
@@ -39,7 +41,7 @@ export function MessageBubble({ message, onRetry, retryDisabled }: Props) {
             hitSlop={12}
             onPress={onRetry}
           >
-            <Text style={[styles.retry, retryDisabled && styles.unanswered]}>{t('retry')}</Text>
+            <Text style={[styles.retry, { color: primary }, retryDisabled && styles.unanswered]}>{t('retry')}</Text>
           </Pressable>
         </View>
       ) : (
@@ -54,7 +56,6 @@ const styles = StyleSheet.create({
   left: { alignSelf: 'flex-start', alignItems: 'flex-start' },
   right: { alignSelf: 'flex-end', alignItems: 'flex-end' },
   bubble: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 14 },
-  own: { backgroundColor: colors.primary },
   other: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
   unanswered: { opacity: 0.6 },
   text: { color: colors.text, fontSize: 16 },
@@ -62,5 +63,5 @@ const styles = StyleSheet.create({
   time: { color: colors.muted, fontSize: 12 },
   failure: { alignItems: 'flex-end', gap: 4 },
   error: { color: colors.error, textAlign: 'center' },
-  retry: { color: colors.primary, fontSize: 15, fontWeight: '700' },
+  retry: { fontSize: 15, fontWeight: '700' },
 });

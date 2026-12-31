@@ -14,12 +14,12 @@ import type {
   SlotPickerCard,
 } from '../../api/types';
 import { StatusBadge } from '../../appointments/StatusBadge';
-import { Chip } from '../../components/SlotPicker';
 import { ActionButton, colors, Detail, ReasonInput, Row } from '../../components/ui';
 import { formatAmount, formatClock, formatDate } from '../../formatDate';
 import { useTranslate } from '../../i18n/LanguageContext';
 import type { TextKey, Translate } from '../../i18n/strings';
 import { yearsText } from '../../patients/family';
+import { Chip, useTheme } from '../../ui';
 import { FileButton } from '../FileButton';
 import { AppointmentTable } from './AppointmentTable';
 import { BillingDetails } from './BillingDetails';
@@ -239,8 +239,9 @@ interface SideProps {
 
 /** The old or the new details of a change, next to each other. */
 function Side({ label, lines, isNew = false }: SideProps) {
+  const { primary } = useTheme();
   return (
-    <View style={[styles.side, isNew && styles.newSide]}>
+    <View style={[styles.side, isNew && { borderColor: primary }]}>
       <Text style={styles.label}>{label}</Text>
       {lines.filter(Boolean).map((line, index) => (
         <Text key={index} style={styles.item}>
@@ -348,6 +349,5 @@ const styles = StyleSheet.create({
   item: { color: colors.text, fontSize: 15, fontWeight: '600' },
   sides: { flexDirection: 'row', gap: 8 },
   side: { flex: 1, gap: 4, padding: 10, borderRadius: 8, borderWidth: 1, borderColor: colors.border },
-  newSide: { borderColor: colors.primary },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 });

@@ -1,7 +1,8 @@
 import { ScrollView, StyleSheet, Text } from 'react-native';
 
 import { Popup } from './Popup';
-import { ActionButton, colors } from './ui';
+import { palette, radius, space, type } from '../ui';
+import { ActionButton } from './ui';
 
 interface Props {
   title: string;
@@ -42,8 +43,8 @@ export function ConfirmDialog({
 }
 
 const styles = StyleSheet.create({
-  sheet: { flexGrow: 0, borderRadius: 12, backgroundColor: colors.card },
-  content: { padding: 20, gap: 12 },
-  title: { color: colors.text, fontSize: 18, fontWeight: '700' },
-  text: { color: colors.text },
+  sheet: { flexGrow: 0, borderRadius: radius.l, backgroundColor: palette.card },
+  content: { padding: space.l, gap: space.m },
+  title: { ...type.heading, color: palette.text },
+  text: { ...type.body, color: palette.text },
 });

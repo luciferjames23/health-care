@@ -5,6 +5,7 @@ import { StatusBadge } from '../../appointments/StatusBadge';
 import { colors } from '../../components/ui';
 import { formatClock, formatDate } from '../../formatDate';
 import { useTranslate } from '../../i18n/LanguageContext';
+import { useTheme } from '../../ui';
 
 interface AppointmentTableProps {
   card: AppointmentTableCard;
@@ -15,6 +16,7 @@ interface AppointmentTableProps {
 /** The appointments of one patient as a grid. Long names wrap inside their column. */
 export function AppointmentTable({ card, disabled, onPress }: AppointmentTableProps) {
   const t = useTranslate();
+  const { primary } = useTheme();
   const { columns } = card;
   return (
     <View style={styles.table}>
@@ -53,9 +55,9 @@ export function AppointmentTable({ card, disabled, onPress }: AppointmentTablePr
                   accessibilityState={{ disabled }}
                   disabled={disabled}
                   onPress={() => onPress(button, item.booking_id)}
-                  style={({ pressed }) => [styles.button, (pressed || disabled) && styles.dimmed]}
+                  style={({ pressed }) => [styles.button, { borderColor: primary }, (pressed || disabled) && styles.dimmed]}
                 >
-                  <Text style={styles.buttonText}>{button.title}</Text>
+                  <Text style={[styles.buttonText, { color: primary }]}>{button.title}</Text>
                 </Pressable>
               ))}
             </View>
@@ -98,8 +100,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: colors.primary,
   },
-  buttonText: { color: colors.primary, fontSize: 15, fontWeight: '600' },
+  buttonText: { fontSize: 15, fontWeight: '600' },
   dimmed: { opacity: 0.6 },
 });

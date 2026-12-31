@@ -134,7 +134,7 @@ For developers: this file is made from `src/i18n/strings.ts`. Put corrections th
 | home | Home | முகப்பு |
 | book | Book | முன்பதிவு |
 | myAppointments | My Appointments | என் அப்பாயிண்ட்மெண்ட்கள் |
-| tabAppointments | My Appointments | அப்பாயிண்ட்மெண்ட் |
+| tabAppointments | Appointments | அப்பாயிண்ட்மெண்ட் |
 | chat | Chat | அரட்டை |
 | back | Back | பின்செல் |
 | tryAgain | Try again | மீண்டும் முயற்சி செய் |
@@ -423,7 +423,7 @@ For developers: this file is made from `src/i18n/strings.ts`. Put corrections th
 | home | Home | होम |
 | book | Book | बुक करें |
 | myAppointments | My Appointments | मेरी अपॉइंटमेंट |
-| tabAppointments | My Appointments | अपॉइंटमेंट |
+| tabAppointments | Appointments | अपॉइंटमेंट |
 | chat | Chat | चैट |
 | back | Back | वापस |
 | tryAgain | Try again | फिर कोशिश करें |
@@ -712,7 +712,7 @@ For developers: this file is made from `src/i18n/strings.ts`. Put corrections th
 | home | Home | హోమ్ |
 | book | Book | బుక్ చేయండి |
 | myAppointments | My Appointments | నా అపాయింట్‌మెంట్‌లు |
-| tabAppointments | My Appointments | అపాయింట్‌మెంట్ |
+| tabAppointments | Appointments | అపాయింట్‌మెంట్ |
 | chat | Chat | చాట్ |
 | back | Back | వెనక్కి |
 | tryAgain | Try again | మళ్లీ ప్రయత్నించండి |
@@ -1001,7 +1001,7 @@ For developers: this file is made from `src/i18n/strings.ts`. Put corrections th
 | home | Home | ഹോം |
 | book | Book | ബുക്ക് ചെയ്യുക |
 | myAppointments | My Appointments | എന്റെ അപ്പോയിന്റ്മെന്റുകൾ |
-| tabAppointments | My Appointments | അപ്പോയിന്റ്മെന്റ് |
+| tabAppointments | Appointments | അപ്പോയിന്റ്മെന്റ് |
 | chat | Chat | ചാറ്റ് |
 | back | Back | തിരികെ |
 | tryAgain | Try again | വീണ്ടും ശ്രമിക്കുക |
@@ -1290,7 +1290,7 @@ For developers: this file is made from `src/i18n/strings.ts`. Put corrections th
 | home | Home | ಮುಖಪುಟ |
 | book | Book | ಬುಕ್ ಮಾಡಿ |
 | myAppointments | My Appointments | ನನ್ನ ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್‌ಗಳು |
-| tabAppointments | My Appointments | ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ |
+| tabAppointments | Appointments | ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ |
 | chat | Chat | ಚಾಟ್ |
 | back | Back | ಹಿಂದೆ |
 | tryAgain | Try again | ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ |
@@ -1579,7 +1579,7 @@ For developers: this file is made from `src/i18n/strings.ts`. Put corrections th
 | home | Home | ہوم |
 | book | Book | بک کریں |
 | myAppointments | My Appointments | میری اپائنٹمنٹس |
-| tabAppointments | My Appointments | اپائنٹمنٹ |
+| tabAppointments | Appointments | اپائنٹمنٹ |
 | chat | Chat | چیٹ |
 | back | Back | واپس |
 | tryAgain | Try again | دوبارہ کوشش کریں |

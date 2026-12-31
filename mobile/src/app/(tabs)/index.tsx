@@ -12,6 +12,7 @@ import { useTranslate } from '../../i18n/LanguageContext';
 import { relationshipName } from '../../patients/family';
 import { usePatients } from '../../patients/PatientContext';
 import { isLanguage, LANGUAGE_NAMES } from '../../storage/chatLanguage';
+import { DevLine, useTheme } from '../../ui';
 
 // A reload often takes about 100 ms, too short to notice, so the spinner stays at least this long.
 const SPINNER_MS = 600;
@@ -79,9 +80,10 @@ export default function HomeScreen() {
 function Registered() {
   const { newPatientCode, clearNewPatientCode } = useAuth();
   const t = useTranslate();
+  const { primary } = useTheme();
   if (!newPatientCode) return null;
   return (
-    <View accessibilityLiveRegion="polite" style={styles.registered}>
+    <View accessibilityLiveRegion="polite" style={[styles.registered, { borderColor: primary }]}>
       <Text style={styles.registeredText}>{t('registered', { id: newPatientCode })}</Text>
       <ActionButton title={t('close')} onPress={clearNewPatientCode} secondary />
     </View>
@@ -90,6 +92,7 @@ function Registered() {
 
 function Patients() {
   const t = useTranslate();
+  const { primary } = useTheme();
   const { patients, updatedAt, busy, error, debug, reload } = usePatients();
   const [lingering, setLingering] = useState(false);
   if (busy && !lingering) setLingering(true);
@@ -113,7 +116,7 @@ function Patients() {
         accessibilityRole="button"
         accessibilityLabel={t('reloadPatients')}
         accessibilityState={{ disabled: busy, busy }}
-        style={({ pressed }) => [styles.reload, (pressed || spinning) && styles.reloadDimmed]}
+        style={({ pressed }) => [styles.reload, { backgroundColor: primary }, (pressed || spinning) && styles.reloadDimmed]}
         onPress={() => void reload()}
         disabled={busy}
       >
@@ -127,9 +130,9 @@ function Patients() {
         updatedAt && <Text style={styles.status}>{t('updatedAt', { time: formatTime(t, updatedAt) })}</Text>
       )}
       {__DEV__ && (
-        <Text style={styles.debug}>
+        <DevLine>
           Last request: {debug ?? 'none'} | {updatedAt ? 'from server' : 'from login'} | Build {DEV_BUILD}
-        </Text>
+        </DevLine>
       )}
     </>
   );
@@ -140,7 +143,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   emergency: { paddingHorizontal: 24, paddingTop: 12 },
   container: { padding: 24, gap: 8 },
-  registered: { padding: 16, gap: 12, borderRadius: 8, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.card },
+  registered: { padding: 16, gap: 12, borderRadius: 8, borderWidth: 1, backgroundColor: colors.card },
   registeredText: { color: colors.text, fontSize: 16, fontWeight: '600' },
   title: { fontSize: 26, fontWeight: '700' },
   text: { color: colors.text },
@@ -155,10 +158,8 @@ const styles = StyleSheet.create({
     marginTop: 8,
     padding: 12,
     borderRadius: 8,
-    backgroundColor: '#1D4ED8',
   },
   reloadDimmed: { opacity: 0.6 },
   reloadText: { flexShrink: 1, color: '#FFFFFF', fontWeight: '600', textAlign: 'center' },
   status: { color: colors.text, textAlign: 'center' },
-  debug: { textAlign: 'center', color: '#6B7280', fontSize: 12 },
 });

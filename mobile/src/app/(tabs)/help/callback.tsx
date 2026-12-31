@@ -8,10 +8,10 @@ import { api } from '../../../api/client';
 import { errorText } from '../../../api/errors';
 import type { CallbackRequest, CallbackTime } from '../../../api/types';
 import { useSingleRequest } from '../../../auth/useSingleRequest';
-import { Chip } from '../../../components/SlotPicker';
 import { ActionButton, colors, LoadState } from '../../../components/ui';
 import type { TextKey } from '../../../i18n/strings';
 import { usePatients } from '../../../patients/PatientContext';
+import { Chip } from '../../../ui';
 
 const TIMES: { value: CallbackTime; label: TextKey }[] = [
   { value: 'NOW', label: 'timeNow' },
